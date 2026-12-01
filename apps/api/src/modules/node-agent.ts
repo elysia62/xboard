@@ -1,0 +1,554 @@
+import { Hono, type Context } from "hono";
+import { z } from "zod";
+import {
+  onlinePayload,
+  trafficPayload,
+  safeInt,
+  effectiveRate,
+  rateTimeRanges,
+  sip003Options,
+} from "@xboard/contracts";
+import { bill_bytes } from "@xboard/wasm/worker";
+import type { AppEnv, Env, NodeContext } from "../env";
+import { machineGuard } from "./machines";
+import { readProtocolSettings } from "../lib/node-protocol";
+import { nodeIntervals } from "../lib/node-intervals";
+import {
+  ApiError,
+  body,
+  constantEqual,
+  db,
+  digest,
+  matchesEtag,
+  now,
+} from "../lib";
+
+export const nodeRoutes = new Hono<AppEnv>();
+function billedBytes(bytes: number, rate: number): number {
+  try {
+    return Number(bill_bytes(String(bytes), rate));
+  } catch {
+    throw new ApiError(422, "流量计费结果超出整数范围");
+  }
+}
+export type AuthenticatedNode = NodeContext & { last_seen_at: number | null };
+export async function authenticateNode(
+  env: Env,
+  id: number,
+  token: string,
+): Promise<AuthenticatedNode> {
+  if (
+    !Number.isInteger(id) ||
+    id < 1 ||
+    id > 2147483647 ||
+    token.length < 16 ||
+    token.length > 256
+  )
+    throw new ApiError(403, "节点鉴权失败");
+  const node = await db(env).first<AuthenticatedNode>(
+    "SELECT s.*,n.last_seen_at FROM v2_server s LEFT JOIN node_status n ON n.node_id=s.id WHERE s.id=? AND s.enabled=1 AND s.deleted_at IS NULL AND s.parent_id IS NULL",
+    [id],
+  );
+  if (!node) throw new ApiError(403, "节点鉴权失败");
+  const supplied = await digest(token),
+    expected = node.token_hash ?? (await digest(env.NODE_TOKEN ?? ""));
+  if (
+    !constantEqual(supplied, expected) ||
+    (!node.token_hash && !env.NODE_TOKEN)
+  )
+    throw new ApiError(403, "节点鉴权失败");
+  return node;
+}
+export async function touchNode(
+  env: Env,
+  node: AuthenticatedNode,
+): Promise<void> {
+  if ((node.last_seen_at ?? 0) > now() - 60) return;
+  const auth = node.machine_auth
+    ? machineGuard(node.machine_auth, node.id)
+    : { sql: "1=1", values: [] };
+  const gate = {
+    sql: `(${auth.sql}) AND EXISTS(SELECT 1 FROM v2_server WHERE id=? AND revision=? AND parent_id IS NULL AND deleted_at IS NULL AND enabled=1)`,
+    values: [...auth.values, node.id, node.revision],
+  };
+  await db(env).run(
+    `INSERT INTO node_status(node_id,last_seen_at) SELECT ?,? WHERE ${gate.sql} ON CONFLICT(node_id)
+    DO UPDATE SET last_seen_at=excluded.last_seen_at WHERE node_status.last_seen_at<=excluded.last_seen_at-60`,
+    [node.id, now(), ...gate.values],
+  );
+}
+nodeRoutes.use("*", async (c, next) => {
+  if (c.req.query("machine_id") !== undefined)
+    throw new ApiError(
+      403,
+      "机器模式请使用 V2 节点接口",
+      "machine_auth_failed",
+    );
+  const node = await authenticateNode(
+    c.env,
+    Number(c.req.query("node_id")),
+    c.req.header("authorization")?.replace(/^Bearer\s+/i, "") ??
+      c.req.query("token") ??
+      "",
+  );
+  const type = c.req.query("node_type"),
+    aliases: Record<string, string> = { v2ray: "vmess", hysteria: "hysteria2" };
+  if (type && type !== "v2node" && (aliases[type] ?? type) !== node.type)
+    throw new ApiError(422, "节点协议不匹配");
+  c.set("node", node);
+  await next();
+  if (
+    c.res.status < 400 &&
+    !["push", "alive", "status"].includes(c.req.path.split("/").at(-1) ?? "")
+  )
+    await touchNode(c.env, node);
+});
+async function jsonEtag(c: Context<AppEnv>, value: unknown) {
+  const text = JSON.stringify(value),
+    etag = '"' + (await digest(text)) + '"';
+  c.header("ETag", etag);
+  if (matchesEtag(c.req.header("if-none-match"), etag))
+    return c.body(null, 304);
+  return c.body(text, 200, { "Content-Type": "application/json" });
+}
+export async function nodeConfiguration(
+  env: Env,
+  n: NodeContext,
+  intervals?: Awaited<ReturnType<typeof nodeIntervals>>,
+) {
+  const p = readProtocolSettings(n.protocol_settings);
+  const routes = await db(env).all<{
+    id: number;
+    match: string;
+    action: string;
+    action_value: string | null;
+  }>(
+    "SELECT r.id,r.match,r.action,r.action_value FROM server_route_binding b JOIN v2_server_route r ON r.id=b.route_id WHERE b.server_id=? AND r.deleted_at IS NULL ORDER BY b.position",
+    [n.id],
+  );
+  const reality = !!p.tls.reality_public_key;
+  const config = {
+    protocol: n.type === "hysteria2" ? "hysteria" : n.type,
+    listen_ip: "0.0.0.0",
+    server_port: n.server_port,
+    host: n.host,
+    network: p.transport.kind,
+    networkSettings:
+      p.transport.kind === "ws"
+        ? {
+            // Xray reads early data from the path and consumes this query itself.
+            path:
+              p.transport.path +
+              (p.transport.max_early_data > 0
+                ? `${p.transport.path.includes("?") ? "&" : "?"}ed=${p.transport.max_early_data}`
+                : ""),
+            headers: { Host: p.transport.host },
+          }
+        : p.transport.kind === "grpc"
+          ? { serviceName: p.transport.service_name }
+          : p.transport.kind === "httpupgrade" || p.transport.kind === "xhttp"
+            ? {
+                path: p.transport.path,
+                host: p.transport.host,
+                ...(p.transport.kind === "xhttp"
+                  ? {
+                      mode: p.transport.mode,
+                      ...(Object.keys(p.transport.extra).length
+                        ? { extra: p.transport.extra }
+                        : {}),
+                    }
+                  : {}),
+              }
+            : null,
+    tls: reality ? 2 : p.tls.enabled ? 1 : 0,
+    tls_settings: reality
+      ? {
+          server_name: p.tls.server_name,
+          server_port: p.reality_server_port,
+          private_key: p.reality_private_key,
+          public_key: p.tls.reality_public_key,
+          short_id: p.tls.reality_short_id,
+        }
+      : {
+          server_name: p.tls.server_name,
+          allow_insecure: p.tls.insecure,
+          ...(n.type === "anytls" ? { alpn: p.tls.alpn } : {}),
+          ...(p.tls.ech.enabled
+            ? {
+                ech: {
+                  ...p.tls.ech,
+                  ...(p.ech_private_key ? { key: p.ech_private_key } : {}),
+                },
+              }
+            : {}),
+        },
+    server_name: p.tls.server_name,
+    flow: p.flow,
+    ...(n.type === "vless" && p.encryption.enabled
+      ? { decryption: p.encryption.decryption }
+      : {}),
+    cipher: p.cipher,
+    ...(n.type === "shadowsocks" && p.cipher.startsWith("2022-")
+      ? { server_key: p.ss2022.server_key }
+      : {}),
+    plugin: p.sip003.enabled ? "v2ray-plugin" : null,
+    plugin_opts: p.sip003.enabled ? sip003Options(p.sip003) : null,
+    ...(n.type === "hysteria2"
+      ? {
+          version: 2,
+          up_mbps: p.hysteria2.up_mbps,
+          down_mbps: p.hysteria2.down_mbps,
+          obfs: p.hysteria2.obfs.enabled ? "salamander" : null,
+          "obfs-password": p.hysteria2.obfs.enabled
+            ? p.hysteria2.obfs.password
+            : null,
+        }
+      : {}),
+    ...(n.type === "anytls" ? { padding_scheme: p.anytls.padding_scheme } : {}),
+    ...(n.type === "mieru"
+      ? {
+          transport: p.mieru.transport,
+          traffic_pattern: p.mieru.traffic_pattern,
+        }
+      : {}),
+    ...(n.type === "tuic"
+      ? {
+          version: 5,
+          congestion_control: p.tuic.congestion_control,
+          udp_relay_mode: p.tuic.udp_relay_mode,
+          auth_timeout: "3s",
+          zero_rtt_handshake: false,
+          heartbeat: "3s",
+        }
+      : {}),
+    ...(routes.length
+      ? {
+          routes: routes.map((route) => ({
+            ...route,
+            match: JSON.parse(route.match) as string[],
+          })),
+        }
+      : {}),
+    base_config: intervals ?? (await nodeIntervals(env)),
+  };
+  return config;
+}
+export async function nodeConfig(c: Context<AppEnv>) {
+  return jsonEtag(c, await nodeConfiguration(c.env, c.get("node")));
+}
+nodeRoutes.get("/config", nodeConfig);
+export async function nodeUserList(env: Env, node: NodeContext) {
+  const users = await db(env).all<{
+    id: number;
+    uuid: string;
+    speed_limit: number;
+    device_limit: number;
+  }>(
+    "SELECT u.id,u.uuid,u.speed_limit,u.device_limit FROM v2_user u JOIN server_group_members g ON g.group_id=u.group_id WHERE g.server_id=? AND u.banned=0 AND (u.expired_at IS NULL OR u.expired_at>?) AND u.plan_id IS NOT NULL AND u.u<u.transfer_enable-u.d ORDER BY u.id LIMIT 5001",
+    [node.id, now()],
+  );
+  if (users.length > 5000)
+    throw new ApiError(413, "节点授权用户超过 5000，请拆分权限组");
+  return users;
+}
+export async function nodeUsers(c: Context<AppEnv>) {
+  return jsonEtag(c, { users: await nodeUserList(c.env, c.get("node")) });
+}
+nodeRoutes.get("/user", nodeUsers);
+nodeRoutes.post("/push", async (c) => {
+  const id = await ingestNodeUpdate(
+    c.env,
+    c.get("node"),
+    { traffic: await body(c, trafficPayload) },
+    c.req.raw.headers.get("x-report-id") ?? undefined,
+  );
+  c.header("X-Report-Id", id);
+  return c.json({ data: true });
+});
+nodeRoutes.post("/alive", async (c) => {
+  await ingestNodeUpdate(c.env, c.get("node"), {
+    alive: await body(c, onlinePayload),
+  });
+  return c.json({ data: true });
+});
+export async function nodeAliveList(c: Context<AppEnv>) {
+  const rows = await db(c.env).all<{ user_id: number; count: number }>(
+    `SELECT o.user_id,COUNT(DISTINCT o.ip) AS count FROM online_device o
+     JOIN v2_user u ON u.id=o.user_id
+     JOIN server_group_members g ON g.group_id=u.group_id AND g.server_id=?
+     JOIN server_group_members source ON source.server_id=o.node_id AND source.group_id=u.group_id
+     JOIN v2_server s ON s.id=o.node_id AND s.enabled=1 AND s.deleted_at IS NULL AND s.parent_id IS NULL
+     WHERE u.device_limit>0 AND o.seen_at>? AND u.banned=0
+     AND u.plan_id IS NOT NULL
+     AND (u.expired_at IS NULL OR u.expired_at>?) AND u.u<u.transfer_enable-u.d GROUP BY o.user_id`,
+    [c.get("node").id, now() - 180, now()],
+  );
+  return c.json({
+    alive: Object.fromEntries(rows.map((r) => [String(r.user_id), r.count])),
+  });
+}
+nodeRoutes.get("/alivelist", nodeAliveList);
+const memory = z.object({ total: safeInt, used: safeInt });
+export const nodeStatusSchema = z.object({
+  cpu: z.number().min(0).max(100),
+  mem: memory,
+  swap: memory,
+  disk: memory,
+});
+nodeRoutes.post("/status", async (c) => {
+  await ingestNodeUpdate(c.env, c.get("node"), {
+    status: await body(c, nodeStatusSchema),
+  });
+  return c.json({ data: true, code: 0, message: "success" });
+});
+
+export interface NodeUpdate {
+  traffic?: z.infer<typeof trafficPayload>;
+  alive?: z.infer<typeof onlinePayload>;
+  online?: Record<string, number>;
+  status?: Record<string, unknown>;
+  metrics?: Record<string, unknown>;
+}
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+  if (value !== null && typeof value === "object")
+    return (
+      "{" +
+      Object.entries(value)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, item]) => JSON.stringify(key) + ":" + canonical(item))
+        .join(",") +
+      "}"
+    );
+  return JSON.stringify(value);
+}
+export function validateReportId(provided?: string): string {
+  if (provided !== undefined && !/^[a-zA-Z0-9_.:-]{1,100}$/.test(provided))
+    throw new ApiError(422, "上报批次编号无效");
+  // Legacy clients cannot distinguish retries from equal new deltas without an ID.
+  return provided ?? crypto.randomUUID();
+}
+/** Shared atomic ingestion for V1 push/alive/status and V2 combined reports. */
+export async function ingestNodeUpdate(
+  env: Env,
+  node: NodeContext,
+  value: NodeUpdate,
+  provided?: string,
+  combined = false,
+  fingerprint?: unknown,
+): Promise<string> {
+  const batch = validateReportId(provided),
+    owner = crypto.randomUUID(),
+    time = now(),
+    d = db(env);
+  const statements: D1PreparedStatement[] = [];
+  const reportGate = combined
+    ? "EXISTS(SELECT 1 FROM node_report_batch WHERE node_id=? AND report_id=? AND ingest_owner=?)"
+    : "1=1";
+  const auth = node.machine_auth
+    ? machineGuard(node.machine_auth, node.id)
+    : { sql: "1=1", values: [] };
+  const live =
+    "EXISTS(SELECT 1 FROM v2_server WHERE id=? AND revision=? AND enabled=1 AND deleted_at IS NULL AND parent_id IS NULL)";
+  const gate = `(${reportGate}) AND (${auth.sql}) AND (${live})`;
+  const gateValues = [
+    ...(combined ? [node.id, batch, owner] : []),
+    ...auth.values,
+    node.id,
+    node.revision,
+  ];
+  statements.push(
+    d.statement(`SELECT ${live} AS authorized`, [node.id, node.revision]),
+  );
+  if (node.machine_auth)
+    statements.push(
+      d.statement(`SELECT ${auth.sql} AS authorized`, auth.values),
+    );
+  if (combined)
+    statements.push(
+      d.statement(
+        `INSERT INTO node_report_batch(node_id,report_id,payload_hash,ingest_owner,created_at) SELECT ?,?,?,?,? WHERE ${auth.sql} AND ${live} ON CONFLICT(node_id,report_id) DO NOTHING`,
+        [
+          node.id,
+          batch,
+          await digest(canonical(fingerprint ?? value)),
+          owner,
+          time,
+          ...auth.values,
+          node.id,
+          node.revision,
+        ],
+      ),
+    );
+  if (value.traffic !== undefined) {
+    // Time is server UTC; only the first accepted batch applies its multiplier.
+    const rate = effectiveRate(
+      node.rate_bps,
+      node.rate_time_enable,
+      rateTimeRanges.parse(JSON.parse(node.rate_time_ranges)),
+      time,
+    );
+    // All arithmetic and payload validation finish before the first write.
+    const rows = Object.entries(value.traffic)
+      .sort(([a], [b]) => Number(a) - Number(b))
+      .map(([uid, [u, down]]) => [
+        Number(uid),
+        u,
+        down,
+        billedBytes(u, rate),
+        billedBytes(down, rate),
+      ]);
+    const hash = await digest(
+      JSON.stringify(rows.map((row) => row.slice(0, 3))),
+    );
+    // Zero deltas still belong to the batch identity, but need no accounting
+    // event. Keep raw bytes in the predicate: a zero-rate node still has usage.
+    statements.push(
+      d.statement(
+        `INSERT INTO traffic_batch(node_id,batch_id,payload_hash,created_at,ingest_owner) SELECT ?,?,?,?,? WHERE ${gate} ON CONFLICT(node_id,batch_id) DO NOTHING`,
+        [node.id, batch, hash, time, owner, ...gateValues],
+      ),
+    );
+    statements.push(
+      d.statement(
+        `INSERT INTO traffic_event(node_id,batch_id,user_id,raw_u,raw_d,billed_u,billed_d,created_at)
+      SELECT ?,?,u.id,json_extract(j.value,'$[1]'),json_extract(j.value,'$[2]'),json_extract(j.value,'$[3]'),json_extract(j.value,'$[4]'),?
+      FROM json_each(?) j CROSS JOIN v2_user u ON u.id=json_extract(j.value,'$[0]')
+      CROSS JOIN server_group_members g ON g.server_id=? AND g.group_id=u.group_id
+      WHERE (json_extract(j.value,'$[1]')>0 OR json_extract(j.value,'$[2]')>0)
+      AND EXISTS(SELECT 1 FROM traffic_batch WHERE node_id=? AND batch_id=? AND payload_hash=? AND ingest_owner=?) AND ${gate}
+      ON CONFLICT(node_id,batch_id,user_id) DO NOTHING`,
+        [
+          node.id,
+          batch,
+          time,
+          JSON.stringify(rows),
+          node.id,
+          node.id,
+          batch,
+          hash,
+          owner,
+          ...gateValues,
+        ],
+      ),
+    );
+    // Count accepted raw traffic once per batch, independently of user billing
+    // and node configuration revisions. Replays retain their original owner.
+    if (rows.some((row) => row[1]! > 0 || row[2]! > 0))
+      statements.push(
+        d.statement(
+          `INSERT INTO node_traffic(node_id,u,d)
+          SELECT ?,SUM(raw_u),SUM(raw_d) FROM traffic_event
+          WHERE node_id=? AND batch_id=?
+          AND EXISTS(SELECT 1 FROM traffic_batch WHERE node_id=? AND batch_id=? AND ingest_owner=?)
+          AND ${gate} HAVING COUNT(*)>0
+          ON CONFLICT(node_id) DO UPDATE SET u=node_traffic.u+excluded.u,d=node_traffic.d+excluded.d`,
+          [node.id, node.id, batch, node.id, batch, owner, ...gateValues],
+        ),
+      );
+  }
+  if (value.alive !== undefined) {
+    const rows = Object.entries(value.alive).flatMap(([uid, ips]) =>
+      [...new Set(ips)].map((ip) => [
+        Number(uid),
+        ip.includes(":")
+          ? new URL("http://[" + ip + "]/").hostname.slice(1, -1)
+          : ip,
+      ]),
+    );
+    const snapshot = JSON.stringify(rows);
+    // CROSS JOIN fixes the loop order: report rows -> user primary key -> group
+    // membership. A normal JOIN can scan every group user once per report row.
+    const eligible = `FROM json_each(?) j
+      CROSS JOIN v2_user u ON u.id=json_extract(j.value,'$[0]')
+      CROSS JOIN server_group_members g ON g.server_id=? AND g.group_id=u.group_id
+      WHERE u.banned=0 AND u.plan_id IS NOT NULL
+      AND (u.expired_at IS NULL OR u.expired_at>?) AND u.u<u.transfer_enable-u.d`;
+    // Preserve retained rows and refresh seen_at below. A scalar JSON key makes
+    // this an indexed set lookup. Tuple NOT IN can rescan the complete set for
+    // every changed IP to handle SQL's three-valued NULL comparison semantics.
+    statements.push(
+      d.statement(
+        `DELETE FROM online_device WHERE node_id=? AND ${gate}
+        AND json_array(user_id,ip) NOT IN (SELECT json_array(u.id,json_extract(j.value,'$[1]')) ${eligible})`,
+        [node.id, ...gateValues, snapshot, node.id, time],
+      ),
+    );
+    statements.push(
+      d.statement(
+        `INSERT INTO online_device(node_id,user_id,ip,seen_at)
+      SELECT ?,u.id,json_extract(j.value,'$[1]'),? ${eligible} AND ${gate}
+      ON CONFLICT(node_id,user_id,ip) DO UPDATE SET seen_at=excluded.seen_at`,
+        [node.id, time, snapshot, node.id, time, ...gateValues],
+      ),
+    );
+  }
+  if (value.online !== undefined) {
+    const snapshot = JSON.stringify(value.online);
+    const eligible = `FROM json_each(?) j
+      CROSS JOIN v2_user u ON u.id=CAST(j.key AS INTEGER)
+      CROSS JOIN server_group_members g ON g.server_id=? AND g.group_id=u.group_id
+      WHERE u.banned=0 AND u.plan_id IS NOT NULL
+      AND (u.expired_at IS NULL OR u.expired_at>?) AND u.u<u.transfer_enable-u.d`;
+    statements.push(
+      d.statement(
+        `DELETE FROM node_online_connection WHERE node_id=? AND ${gate}
+        AND user_id NOT IN (SELECT u.id ${eligible})`,
+        [node.id, ...gateValues, snapshot, node.id, time],
+      ),
+    );
+    statements.push(
+      d.statement(
+        `INSERT INTO node_online_connection(node_id,user_id,connections,seen_at)
+      SELECT ?,u.id,CAST(j.value AS INTEGER),? ${eligible} AND ${gate}
+      ON CONFLICT(node_id,user_id) DO UPDATE SET connections=excluded.connections,seen_at=excluded.seen_at`,
+        [node.id, time, snapshot, node.id, time, ...gateValues],
+      ),
+    );
+  }
+  if (value.metrics !== undefined)
+    statements.push(
+      d.statement(
+        `INSERT INTO node_metrics(node_id,metrics_json,updated_at) SELECT ?,?,? WHERE ${gate} ON CONFLICT(node_id) DO UPDATE SET metrics_json=excluded.metrics_json,updated_at=excluded.updated_at`,
+        [node.id, JSON.stringify(value.metrics), time, ...gateValues],
+      ),
+    );
+  const status = value.status === undefined ? {} : value.status;
+  statements.push(
+    d.statement(
+      `INSERT INTO node_status(node_id,last_seen_at,status_json) SELECT ?,?,? WHERE ${gate} ON CONFLICT(node_id) DO UPDATE SET last_seen_at=excluded.last_seen_at${value.status === undefined ? "" : ",status_json=excluded.status_json"}`,
+      [node.id, time, JSON.stringify(status), ...gateValues],
+    ),
+  );
+  try {
+    const result = await d.batch(statements);
+    if (
+      (result[0]?.results[0] as { authorized?: number } | undefined)
+        ?.authorized !== 1
+    )
+      throw new ApiError(
+        409,
+        "节点配置已变化，请重新拉取配置后重试",
+        "node_config_changed",
+      );
+    if (
+      node.machine_auth &&
+      (result[1]?.results[0] as { authorized?: number } | undefined)
+        ?.authorized !== 1
+    )
+      throw new ApiError(
+        403,
+        "机器凭据或节点绑定已失效",
+        "machine_auth_failed",
+      );
+  } catch (error) {
+    if (/node_report_conflict|traffic_report_conflict/.test(String(error)))
+      throw new ApiError(
+        409,
+        "同一上报编号不能携带不同内容",
+        "report_id_conflict",
+      );
+    throw error;
+  }
+  return batch;
+}

@@ -1,0 +1,264 @@
+import { noticeAdminRoutes } from "./notice-admin";
+import { Hono } from "hono";
+import { readProtocolSettings } from "../lib/node-protocol";
+import { z } from "zod";
+import {
+  id,
+  planInput,
+  resetPolicy,
+  serverInput,
+  ss2022Cipher,
+  tlsDnsName,
+  serverPushInterval,
+  serverPullInterval,
+} from "@xboard/contracts";
+import type { ServerRow } from "@xboard/database";
+import type { AppEnv } from "../env";
+import {
+  ApiError,
+  audit,
+  body,
+  db,
+  digest,
+  page,
+  randomToken,
+  settings,
+} from "../lib";
+import { mailAvailable } from "./mail";
+import { intervalSettings } from "../lib/node-intervals";
+import {
+  registrationConfigFields,
+  registrationPolicy,
+  validatedRegistrationConfig,
+} from "./registration";
+import { plans } from "./catalog";
+import { encodeBase64, realityKeys } from "../lib/node-keys";
+import { echKeys } from "../lib/advanced-tls";
+
+import { saveNode } from "./node-admin";
+
+export const adminRoutes = new Hono<AppEnv>();
+adminRoutes.get("/stat/overview", async (c) =>
+  c.json({
+    data: await db(c.env).first(`SELECT
+  (SELECT COUNT(*) FROM v2_user) AS users,
+  (SELECT COUNT(*) FROM v2_user WHERE banned=0 AND plan_id IS NOT NULL AND (expired_at IS NULL OR expired_at>unixepoch())) AS active_users,
+  (SELECT COUNT(*) FROM v2_server WHERE enabled=1 AND deleted_at IS NULL AND parent_id IS NULL) AS servers,
+  (SELECT COUNT(*) FROM node_status n JOIN v2_server s ON s.id=n.node_id WHERE s.enabled=1 AND s.deleted_at IS NULL AND s.parent_id IS NULL AND n.last_seen_at>unixepoch()-180) AS online_servers,
+  (SELECT COUNT(*) FROM v2_plan) AS plans,
+  (SELECT COUNT(*) FROM renewal_redemption WHERE created_at>=unixepoch()/86400*86400) AS renewals_today,
+  (SELECT COUNT(DISTINCT o.user_id) FROM online_device o JOIN v2_server s ON s.id=o.node_id JOIN v2_user u ON u.id=o.user_id
+   JOIN server_group_members g ON g.server_id=o.node_id AND g.group_id=u.group_id
+   WHERE s.enabled=1 AND s.deleted_at IS NULL AND s.parent_id IS NULL AND o.seen_at>unixepoch()-180 AND u.banned=0
+   AND u.plan_id IS NOT NULL AND (u.expired_at IS NULL OR u.expired_at>unixepoch()) AND u.u<u.transfer_enable-u.d) AS online_users,
+  (SELECT COALESCE(SUM(u+d),0) FROM user_traffic_daily WHERE day=unixepoch()/86400*86400) AS today_traffic`),
+  }),
+);
+adminRoutes.get("/plan/fetch", async (c) =>
+  c.json({
+    data: await plans(c.env, true, c.req.query("all") === "1" ? null : page(c)),
+  }),
+);
+adminRoutes.post("/plan/save", async (c) => {
+  const v = await body(c, planInput),
+    d = db(c.env);
+  await d.batch([
+    d.statement(
+      `INSERT INTO v2_plan(id,name,content,group_id,transfer_enable,speed_limit,device_limit,reset_traffic_method,renew,sort,reset_policy,capacity_limit)
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,content=excluded.content,group_id=excluded.group_id,transfer_enable=excluded.transfer_enable,speed_limit=excluded.speed_limit,device_limit=excluded.device_limit,reset_traffic_method=excluded.reset_traffic_method,reset_policy=excluded.reset_policy,renew=excluded.renew,sort=excluded.sort,capacity_limit=excluded.capacity_limit,updated_at=unixepoch()`,
+      [
+        v.id ?? null,
+        v.name,
+        v.content,
+        v.group_id,
+        v.transfer_enable,
+        v.speed_limit,
+        v.device_limit,
+        v.reset_traffic_method === "never" ? "never" : "monthly",
+        Number(v.renew),
+        v.sort,
+        v.reset_traffic_method,
+        v.capacity_limit,
+      ],
+    ),
+    audit(c.env, c.get("user").id, "plan.save", String(v.id ?? v.name)),
+  ]);
+  return c.json({ data: true });
+});
+adminRoutes.get("/server/group/fetch", async (c) => {
+  const all = c.req.query("all") === "1";
+  const rows = await db(c.env).all(
+    "SELECT * FROM v2_server_group ORDER BY id LIMIT ? OFFSET ?",
+    [all ? 2001 : 50, all ? 0 : page(c)],
+  );
+  if (rows.length > 2000)
+    throw new ApiError(413, "分组数量超过目录上限，请使用分页查询");
+  return c.json({ data: rows });
+});
+adminRoutes.post("/server/group/save", async (c) => {
+  const v = await body(
+    c,
+    z.object({ id: id.optional(), name: z.string().min(1).max(100) }),
+  );
+  const d = db(c.env);
+  await d.batch([
+    d.statement(
+      "INSERT INTO v2_server_group(id,name) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name",
+      [v.id ?? null, v.name],
+    ),
+    audit(c.env, c.get("user").id, "group.save", String(v.id ?? v.name)),
+  ]);
+  return c.json({ data: true });
+});
+adminRoutes.get("/server/manage/getNodes", async (c) => {
+  const rows = await db(c.env).all<
+    ServerRow & { last_seen_at: number | null; status_json: string | null }
+  >(
+    "SELECT s.*,n.last_seen_at,n.status_json,COALESCE(t.u,0) AS u,COALESCE(t.d,0) AS d,COALESCE(t.revision,1) AS traffic_revision,t.reset_at AS traffic_reset_at FROM v2_server s LEFT JOIN node_status n ON n.node_id=COALESCE(s.parent_id,s.id) LEFT JOIN node_traffic t ON t.node_id=COALESCE(s.parent_id,s.id) WHERE s.deleted_at IS NULL ORDER BY sort,s.id LIMIT ? OFFSET ?",
+    [
+      c.req.query("all") === "1" ? 2001 : 50,
+      c.req.query("all") === "1" ? 0 : page(c),
+    ],
+  );
+  if (rows.length > 2000)
+    throw new ApiError(413, "节点数量超过目录上限，请使用分页查询");
+  return c.json({
+    data: rows.map(({ token_hash, ...r }) => ({
+      ...r,
+      has_token: !!token_hash,
+      group_ids: JSON.parse(r.group_ids) as number[],
+      route_ids: JSON.parse(r.route_ids) as number[],
+      rate_time_ranges: JSON.parse(r.rate_time_ranges) as unknown[],
+      tags: JSON.parse(r.tags) as string[],
+      protocol_settings: readProtocolSettings(r.protocol_settings),
+    })),
+  });
+});
+adminRoutes.post("/server/manage/save", async (c) => {
+  const v = await body(c, serverInput);
+  await saveNode(c.env, c.get("user").id, v);
+  return c.json({ data: true });
+});
+adminRoutes.post("/server/manage/generateKey", async (c) => {
+  const value = await body(
+    c,
+    z.discriminatedUnion("kind", [
+      z.strictObject({ kind: z.literal("reality") }),
+      z.strictObject({ kind: z.literal("ss2022"), cipher: ss2022Cipher }),
+      z.strictObject({ kind: z.literal("ech"), public_name: tlsDnsName }),
+      z.strictObject({
+        kind: z.literal("vless"),
+        appearance: z.enum(["native", "xorpub", "random"]).default("native"),
+        rtt: z.enum(["0rtt", "1rtt"]).default("0rtt"),
+        ticket_seconds: z.number().int().min(0).max(86400).default(600),
+      }),
+    ]),
+  );
+  // Candidate keys are returned only to this administrator; generation does not mutate a node.
+  const data =
+    value.kind === "ech"
+      ? echKeys(value.public_name)
+      : value.kind === "vless"
+        ? await (async () => {
+            const pair = await realityKeys();
+            return {
+              encryption: `mlkem768x25519plus.${value.appearance}.${value.rtt}.${pair.public_key}`,
+              decryption: `mlkem768x25519plus.${value.appearance}.${value.ticket_seconds}s.${pair.private_key}`,
+            };
+          })()
+        : value.kind === "reality"
+          ? await realityKeys()
+          : {
+              server_key: encodeBase64(
+                crypto.getRandomValues(
+                  new Uint8Array(
+                    value.cipher === "2022-blake3-aes-128-gcm" ? 16 : 32,
+                  ),
+                ),
+              ),
+            };
+  return c.json({ data });
+});
+adminRoutes.post("/server/manage/generateEchKey", async (c) => {
+  const value = await body(c, z.strictObject({ public_name: tlsDnsName }));
+  return c.json({ data: echKeys(value.public_name) });
+});
+adminRoutes.post("/server/manage/rotateToken", async (c) => {
+  const v = await body(c, z.object({ id })),
+    token = randomToken(),
+    d = db(c.env);
+  if (
+    !(await d.first(
+      "SELECT id FROM v2_server WHERE id=? AND deleted_at IS NULL AND parent_id IS NULL",
+      [v.id],
+    ))
+  )
+    throw new ApiError(404, "节点不存在");
+  await d.batch([
+    d.statement(
+      "UPDATE v2_server SET token_hash=?,revision=revision+1 WHERE id=? AND deleted_at IS NULL AND parent_id IS NULL",
+      [await digest(token), v.id],
+    ),
+    audit(c.env, c.get("user").id, "server.rotate_token", String(v.id)),
+  ]);
+  return c.json({ data: { token } });
+});
+adminRoutes.get("/stat/traffic", async (c) =>
+  c.json({
+    data: await db(c.env).all(
+      "SELECT day,SUM(u) AS u,SUM(d) AS d FROM user_traffic_daily GROUP BY day ORDER BY day DESC LIMIT 30",
+    ),
+  }),
+);
+adminRoutes.get("/config/fetch", async (c) => {
+  const { revision: _, ...registration } = await registrationPolicy(c.env);
+  const value = await settings(c.env);
+  return c.json({
+    data: {
+      site_name: value.site_name ?? "Xboard Edge",
+      reset_traffic_method: value.reset_traffic_method ?? "monthly",
+      ...registration,
+      ...intervalSettings(value),
+      mail_available: mailAvailable(c.env),
+    },
+  });
+});
+adminRoutes.post("/config/save", async (c) => {
+  const v = await body(
+    c,
+    z.strictObject({
+      site_name: z.string().min(1).max(100),
+      registration_open: z.boolean(),
+      email_verify_required: z.boolean().optional(),
+      reset_traffic_method: resetPolicy.optional(),
+      server_push_interval: serverPushInterval.optional(),
+      server_pull_interval: serverPullInterval.optional(),
+      ...registrationConfigFields,
+    }),
+  );
+  if (v.email_verify_required && !mailAvailable(c.env))
+    throw new ApiError(422, "请先配置邮件服务");
+  const registration = await validatedRegistrationConfig(c.env, v),
+    d = db(c.env);
+  await d.batch([
+    ...Object.entries({ ...v, ...registration })
+      .filter(([, value]) => value !== undefined)
+      .map(([k, value]) =>
+        d.statement(
+          "INSERT INTO v2_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=unixepoch()",
+          [k, JSON.stringify(value)],
+        ),
+      ),
+    audit(c.env, c.get("user").id, "settings.save", "system"),
+  ]);
+  return c.json({ data: true });
+});
+adminRoutes.route("/", noticeAdminRoutes);
+adminRoutes.get("/audit/fetch", async (c) =>
+  c.json({
+    data: await db(c.env).all(
+      "SELECT * FROM audit_log ORDER BY id DESC LIMIT 50 OFFSET ?",
+      [page(c)],
+    ),
+  }),
+);

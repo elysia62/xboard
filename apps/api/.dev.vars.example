@@ -1,0 +1,9 @@
+ENVIRONMENT=development
+APP_URL=http://localhost:5173
+API_URL=http://localhost:8787
+ALLOWED_ORIGINS=http://localhost:5173,http://localhost:5174
+# Generate with bun run setup:local. This is the legacy UniProxy shared secret.
+NODE_TOKEN=replace-with-32-random-bytes
+# Set these with wrangler secret put for Stripe Checkout.
+# STRIPE_SECRET_KEY=sk_test_...
+# STRIPE_WEBHOOK_SECRET=whsec_...

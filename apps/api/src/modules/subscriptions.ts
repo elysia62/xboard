@@ -1,0 +1,304 @@
+import { Hono } from "hono";
+import {
+  format,
+  protocol,
+  type SubscriptionNode,
+  type SubscriptionOutput,
+} from "@xboard/contracts";
+import type { ServerRow, UserRow } from "@xboard/database";
+import { generate_subscription } from "@xboard/wasm/worker";
+import type { AppEnv, Env } from "../env";
+import { activeTemplates } from "./templates";
+import { readProtocolSettings } from "../lib/node-protocol";
+import { REVISION_CACHE_TTL } from "../lib/cache-policy";
+import {
+  ApiError,
+  available,
+  db,
+  digest,
+  matchesEtag,
+  userColumns,
+} from "../lib";
+
+export function publicNode(s: ServerRow): SubscriptionNode {
+  const p = readProtocolSettings(s.protocol_settings);
+  return {
+    id: s.id,
+    subscription_id: s.subscription_id,
+    name: s.name,
+    protocol: protocol.parse(s.type),
+    host: s.host,
+    port: s.port,
+    tags: JSON.parse(s.tags) as string[],
+    tls: p.tls,
+    transport: p.transport,
+    cipher: p.cipher,
+    flow: p.flow,
+    ...(s.type === "vless" && p.encryption.enabled
+      ? { encryption: p.encryption.encryption }
+      : {}),
+    ...(s.type === "shadowsocks" && p.cipher.startsWith("2022-")
+      ? { ss2022: p.ss2022 }
+      : {}),
+    ...(s.type === "shadowsocks" && p.sip003.enabled
+      ? { sip003: p.sip003 }
+      : {}),
+    ...(s.type === "hysteria2" ? { hysteria2: p.hysteria2 } : {}),
+    ...(s.type === "tuic" ? { tuic: p.tuic } : {}),
+    ...(s.type === "mieru" ? { mieru: p.mieru } : {}),
+  };
+}
+export async function visibleNodes(
+  env: Env,
+  user: UserRow,
+  revision: number,
+): Promise<SubscriptionNode[]> {
+  const key = "nodes:v11:" + revision + ":" + user.group_id;
+  try {
+    const cached = await env.CACHE.get<SubscriptionNode[]>(key, "json");
+    if (cached) return cached;
+  } catch {
+    /* Cache outages must not hide authoritative data. */
+  }
+  const rows = await db(env).all<ServerRow>(
+    "SELECT s.* FROM v2_server s JOIN server_group_members g ON g.server_id=s.id WHERE g.group_id=? AND s.show=1 AND s.enabled=1 AND s.deleted_at IS NULL AND (s.transfer_enable=0 OR NOT EXISTS(SELECT 1 FROM node_traffic t WHERE t.node_id=COALESCE(s.parent_id,s.id) AND t.u>=s.transfer_enable-t.d)) AND (s.parent_id IS NULL OR EXISTS(SELECT 1 FROM v2_server p WHERE p.id=s.parent_id AND p.enabled=1 AND p.deleted_at IS NULL)) ORDER BY s.sort,s.id LIMIT 2001",
+    [user.group_id],
+  );
+  if (rows.length > 2000) throw new ApiError(413, "节点数量超过单次订阅上限");
+  const result = rows.map(publicNode);
+  try {
+    await env.CACHE.put(key, JSON.stringify(result), {
+      expirationTtl: REVISION_CACHE_TTL,
+    });
+  } catch {
+    /* best effort cache */
+  }
+  return result;
+}
+const split = (s: string | undefined) =>
+  (s ?? "")
+    .split(/[|,｜]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+export const subscriptionRoutes = new Hono<AppEnv>();
+interface CachedSubscription {
+  output: SubscriptionOutput;
+  etag: string;
+}
+subscriptionRoutes.get("/subscribe", async (c) => {
+  const token = c.req.query("token");
+  if (!token || !/^[a-f0-9]{32,64}$/i.test(token))
+    throw new ApiError(403, "订阅令牌无效");
+  // Authorization and revision are always read from D1, even on a content-cache hit.
+  const user = await db(c.env).first<
+    UserRow & { node_revision: number; template_revision: number }
+  >(
+    `SELECT ${userColumns},r.value AS node_revision,tr.value AS template_revision FROM v2_user u CROSS JOIN revisions r CROSS JOIN revisions tr WHERE u.token=? AND r.key='nodes' AND tr.key='subscription_templates'`,
+    [token],
+  );
+  if (!user || !available(user))
+    throw new ApiError(403, "订阅已到期、流量耗尽或账户不可用");
+  const ua = (c.req.header("user-agent") ?? "").toLowerCase();
+  const aliases: Record<string, string> = {
+    "sing-box": "sing_box",
+    singbox: "sing_box",
+    quantumult: "quantumult_x",
+    quantumultx: "quantumult_x",
+    "quantumult-x": "quantumult_x",
+    "quantumult x": "quantumult_x",
+    "quantumult%20x": "quantumult_x",
+    mihomo: "clash",
+    clashmeta: "clash",
+    v2ray: "base64",
+    sip008: "shadowsocks",
+  };
+  const flag = (
+    c.req.query("flag") ??
+    c.req.query("format") ??
+    (ua.includes("sing-box")
+      ? "sing_box"
+      : ua.includes("stash")
+        ? "stash"
+        : ua.includes("loon")
+          ? "loon"
+          : ua.includes("surfboard")
+            ? "surfboard"
+            : ua.includes("shadowrocket")
+              ? "shadowrocket"
+              : ua.includes("clash") || ua.includes("mihomo")
+                ? "clash"
+                : ua.includes("surge")
+                  ? "surge"
+                  : ua.includes("quantumult")
+                    ? "quantumult_x"
+                    : "base64")
+  ).toLowerCase();
+  const target = format.parse(aliases[flag] ?? flag);
+  const include = split(c.req.query("filter")),
+    exclude = split(c.req.query("exclude"));
+  const types = split(c.req.query("types"))
+    .filter((v) => v !== "all")
+    .map((v) =>
+      protocol.parse(
+        v === "hysteria" ? "hysteria2" : v === "v2ray" ? "vmess" : v,
+      ),
+    );
+  if (
+    include.length > 20 ||
+    exclude.length > 20 ||
+    [...include, ...exclude].some((v) => v.length > 100)
+  )
+    throw new ApiError(422, "过滤条件过多或过长");
+  // Arbitrary filters can create unbounded personalized cache keys. Render those
+  // requests directly while reusing the shared, revisioned node projection.
+  const key =
+    include.length || exclude.length || types.length
+      ? null
+      : "subscription:v13:" +
+        (await digest(
+          JSON.stringify([
+            user.id,
+            user.config_version,
+            user.node_revision,
+            user.template_revision,
+            user.group_id,
+            target,
+            include,
+            exclude,
+            types,
+          ]),
+        ));
+  let cached: CachedSubscription | null = null;
+  if (key) {
+    try {
+      cached = await c.env.CACHE.get<CachedSubscription>(key, "json");
+    } catch {
+      /* fall through */
+    }
+  }
+  const cacheHit = cached !== null;
+  if (!cached) {
+    const nodes = await visibleNodes(c.env, user, user.node_revision);
+    const template =
+      target === "clash" || target === "sing_box"
+        ? (await activeTemplates(c.env)).templates.find(
+            (t) => t.format === target,
+          )?.content
+        : undefined;
+    let output: SubscriptionOutput;
+    try {
+      output = JSON.parse(
+        generate_subscription(
+          JSON.stringify({
+            format: target,
+            credential: user.uuid,
+            nodes,
+            include,
+            exclude,
+            types,
+            ...(template ? { template } : {}),
+          }),
+        ),
+      ) as SubscriptionOutput;
+    } catch (e) {
+      throw new ApiError(
+        422,
+        e instanceof Error ? e.message : "订阅模板无法用于当前线路",
+        "invalid_subscription_template",
+      );
+    }
+    // Hash large profiles once per render, not again for every cached/304 response.
+    cached = { output, etag: '"' + (await digest(output.content)) + '"' };
+  }
+  const { output } = cached;
+  let { etag } = cached;
+  if (output.count === 0)
+    throw new ApiError(
+      422,
+      "没有匹配且兼容当前客户端的线路，请调整格式或过滤条件",
+    );
+  if (!cacheHit && key) {
+    // Failed/empty profiles never consume persistent personalized cache writes.
+    c.executionCtx.waitUntil(
+      c.env.CACHE.put(key, JSON.stringify(cached), {
+        expirationTtl: REVISION_CACHE_TTL,
+      }).catch(() => {}),
+    );
+  }
+  // Only the static server list is cached. SIP008 clients read usage from the
+  // JSON body, so attach the authoritative counters before evaluating the ETag.
+  let content = output.content;
+  if (target === "shadowsocks") {
+    content = JSON.stringify({
+      ...(JSON.parse(content) as Record<string, unknown>),
+      bytes_used: user.u + user.d,
+      bytes_remaining: user.transfer_enable - user.u - user.d,
+    });
+    etag = '"' + (await digest(content)) + '"';
+  }
+  const headers: Record<string, string> = {
+    "Content-Type": output.content_type + "; charset=utf-8",
+    "Cache-Control": "private, no-store",
+    ETag: etag,
+    "subscription-userinfo":
+      "upload=" +
+      user.u +
+      "; download=" +
+      user.d +
+      "; total=" +
+      user.transfer_enable +
+      (user.expired_at === null ? "" : "; expire=" + user.expired_at),
+    "profile-update-interval": "6",
+    "X-Subscription-Skipped": String(output.warnings.length),
+    "X-Subscription-Template-Revision": String(user.template_revision),
+    "Content-Disposition":
+      'inline; filename="subscription.' +
+      (target === "clash" || target === "stash"
+        ? "yaml"
+        : target === "sing_box" || target === "shadowsocks"
+          ? "json"
+          : "txt") +
+      '"',
+  };
+  // Hono merges headers set by middleware over a returned Response.
+  c.header("Cache-Control", "private, no-store");
+  if (matchesEtag(c.req.header("if-none-match"), etag))
+    return new Response(null, { status: 304, headers });
+  return new Response(content, { headers });
+});
+
+export const userSubscriptionRoutes = new Hono<AppEnv>();
+userSubscriptionRoutes.get("/subscribe/templates", async (c) =>
+  c.json({ data: await activeTemplates(c.env) }),
+);
+userSubscriptionRoutes.get("/getSubscribe", (c) =>
+  c.json({
+    data: {
+      subscribe_url:
+        c.env.API_URL + "/api/v1/client/subscribe?token=" + c.get("user").token,
+      uuid: c.get("user").uuid,
+      transfer_enable: c.get("user").transfer_enable,
+      u: c.get("user").u,
+      d: c.get("user").d,
+      expired_at: c.get("user").expired_at,
+    },
+  }),
+);
+userSubscriptionRoutes.get("/server/fetch", async (c) => {
+  const user = c.get("user");
+  if (!available(user)) return c.json({ data: [] });
+  const revision = await db(c.env).first<{ value: number }>(
+    "SELECT value FROM revisions WHERE key='nodes'",
+  );
+  return c.json({
+    data: await visibleNodes(c.env, user, revision?.value ?? 0),
+  });
+});
+userSubscriptionRoutes.get("/stat/getTrafficLog", async (c) =>
+  c.json({
+    data: await db(c.env).all(
+      "SELECT day,SUM(u) AS u,SUM(d) AS d FROM user_traffic_daily WHERE user_id=? GROUP BY day ORDER BY day DESC LIMIT 30",
+      [c.get("user").id],
+    ),
+  }),
+);

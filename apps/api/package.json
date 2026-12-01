@@ -1,0 +1,12 @@
+{
+  "name": "@xboard/api",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@xboard/contracts": "workspace:*",
+    "@xboard/database": "workspace:*",
+    "@xboard/wasm": "workspace:*",
+    "hono": "4.13.23",
+    "zod": "4.6.7"
+  }
+}

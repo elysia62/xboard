@@ -1,0 +1,338 @@
+import { DEFAULT_NODE_INTERVAL_SECONDS } from "@xboard/contracts";
+import { TrafficRanking } from "./TrafficRanking";
+import { useState, type FormEvent } from "react";
+import {
+  api,
+  ADMIN,
+  type AdminConfig,
+  type AuditLog,
+  type ResetPolicy,
+} from "@xboard/api-client";
+import {
+  useQuery,
+  PageHeader,
+  Panel,
+  Button,
+  QueryState,
+  Empty,
+  Pager,
+  Modal,
+  Alert,
+  Input,
+  Field,
+  date,
+  messageOf,
+  resetPolicyNames,
+  resetPolicyDescriptions,
+} from "@xboard/ui";
+
+export function TrafficPage() {
+  return <TrafficRanking />;
+}
+export { NoticesPage } from "./NoticesPage";
+
+function SettingsForm({
+  config,
+  onSaved,
+}: {
+  config: AdminConfig;
+  onSaved: () => void;
+}) {
+  const [policy, setPolicy] = useState<ResetPolicy>(
+      config.reset_traffic_method ?? "monthly",
+    ),
+    [restrictDomains, setRestrictDomains] = useState(
+      !!config.email_whitelist_enable,
+    ),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const save = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      await api.post(ADMIN + "/config/save", {
+        site_name: String(form.get("site_name")).trim(),
+        registration_open: form.get("registration_open") === "on",
+        email_verify_required: form.get("email_verify_required") === "on",
+        reset_traffic_method: policy,
+        server_push_interval: Number(form.get("server_push_interval")),
+        server_pull_interval: Number(form.get("server_pull_interval")),
+        email_whitelist_enable: restrictDomains,
+        email_whitelist_suffix: String(form.get("email_whitelist_suffix") ?? "")
+          .split(/[\s,，;；]+/)
+          .map((value) => value.trim())
+          .filter(Boolean),
+      });
+      onSaved();
+    } catch (error) {
+      setError(messageOf(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="grid-main">
+      <Panel title="基本设置">
+        <form
+          className="stack"
+          onSubmit={(event) => {
+            void save(event);
+          }}
+        >
+          {error && <Alert>{error}</Alert>}
+          <Field label="站点名称">
+            <Input
+              name="site_name"
+              defaultValue={config.site_name}
+              required
+              minLength={1}
+              maxLength={100}
+            />
+          </Field>
+          <Field
+            label="默认流量重置策略"
+            hint={resetPolicyDescriptions[policy]}
+          >
+            <select
+              value={policy}
+              onChange={(event) => setPolicy(event.target.value as ResetPolicy)}
+            >
+              {Object.entries(resetPolicyNames).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <p className="tiny muted">
+            采用「跟随系统默认」的套餐在手动载入套餐默认值时使用此策略。续费码保留用户已有策略；不限时套餐不自动重置。日期统一使用
+            UTC。
+          </p>
+          <label className="checkbox">
+            <input
+              name="registration_open"
+              type="checkbox"
+              defaultChecked={config.registration_open}
+            />
+            开放新用户注册
+          </label>
+          <label className="checkbox">
+            <input
+              name="email_verify_required"
+              type="checkbox"
+              defaultChecked={config.email_verify_required}
+            />
+            注册必须验证邮箱
+          </label>
+          {!config.mail_available && (
+            <Alert kind="info">
+              尚未配置邮件服务，启用邮箱验证后用户将无法完成注册。
+            </Alert>
+          )}
+          <div className="divider" />
+          <h3>注册规则</h3>
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={restrictDomains}
+              onChange={(event) => setRestrictDomains(event.target.checked)}
+            />
+            限制注册邮箱域名
+          </label>
+          <Field
+            label="允许注册的邮箱域名"
+            hint="每行一个完整域名，例如 gmail.com。不含 @、通配符或网址；忽略大小写，不自动包含子域名。关闭限制后保留名单。"
+          >
+            <textarea
+              name="email_whitelist_suffix"
+              rows={4}
+              defaultValue={config.email_whitelist_suffix?.join("\n") ?? ""}
+              required={restrictDomains}
+              placeholder={"gmail.com\noutlook.com"}
+            />
+          </Field>
+          <div className="divider" />
+          <h3>节点同步</h3>
+          <Field
+            label="节点上报间隔（秒）"
+            hint="30–120 秒，默认 120 秒。较长间隔减少上报次数，也会延迟流量与设备状态更新；在线记录有效期为 180 秒。"
+          >
+            <Input
+              name="server_push_interval"
+              type="number"
+              min={30}
+              max={120}
+              step={1}
+              required
+              defaultValue={
+                config.server_push_interval ?? DEFAULT_NODE_INTERVAL_SECONDS
+              }
+            />
+          </Field>
+          <Field
+            label="节点拉取间隔（秒）"
+            hint="30–3600 秒，默认 120 秒。增大后节点获知封禁、限速及权限变更的延迟也会增加，建议保持 60–120 秒。"
+          >
+            <Input
+              name="server_pull_interval"
+              type="number"
+              min={30}
+              max={3600}
+              step={1}
+              required
+              defaultValue={
+                config.server_pull_interval ?? DEFAULT_NODE_INTERVAL_SECONDS
+              }
+            />
+          </Field>
+          <p className="tiny muted">
+            节点在下一次拉取配置后收到新间隔，实际执行取决于节点端支持；WebSocket
+            的同步周期独立。增加间隔不能消除免费版 CPU 限制。
+          </p>
+          <Button type="submit" loading={busy}>
+            保存设置
+          </Button>
+        </form>
+      </Panel>
+      <Panel title="服务与账户">
+        <div className="stack">
+          <p className="text-small muted">
+            新注册账户等待管理员分配套餐。管理员可以按套餐模板设置权限组、流量、有效期及使用限制，用户凭续费码延长当前套餐。
+          </p>
+          <Alert kind="info">
+            邮件服务配置由部署环境管理。开启邮箱验证前，请确认邮件服务可用。
+          </Alert>
+          <p className="tiny muted">
+            套餐权益、续费码及流量重置操作均保留审计记录。
+          </p>
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+export function SettingsPage() {
+  const query = useQuery<AdminConfig>(ADMIN + "/config/fetch");
+  const [saved, setSaved] = useState(false);
+  return (
+    <>
+      <PageHeader
+        eyebrow="MAKE IT YOURS"
+        title="系统设置"
+        description="管理站点信息、注册规则、流量重置与节点同步间隔。"
+      />
+      {saved && (
+        <div className="section-gap">
+          <Alert kind="success">系统设置已保存。</Alert>
+        </div>
+      )}
+      <QueryState
+        loading={query.loading}
+        error={query.error}
+        retry={query.reload}
+      >
+        {query.data && (
+          <SettingsForm
+            config={query.data}
+            onSaved={() => {
+              setSaved(true);
+              query.reload();
+            }}
+          />
+        )}
+      </QueryState>
+    </>
+  );
+}
+
+export function AuditPage() {
+  const [page, setPage] = useState(1),
+    query = useQuery<AuditLog[]>(ADMIN + "/audit/fetch?page=" + page),
+    [selected, setSelected] = useState<AuditLog | null>(null);
+  return (
+    <>
+      <PageHeader
+        eyebrow="A RECORD YOU CAN RELY ON"
+        title="操作审计"
+        description="追踪管理员对用户、套餐、节点与系统配置的变更。"
+      />
+      <Panel>
+        <QueryState
+          loading={query.loading}
+          error={query.error}
+          retry={query.reload}
+        >
+          {query.data?.length ? (
+            <>
+              <div className="table-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>时间</th>
+                      <th>操作者</th>
+                      <th>操作</th>
+                      <th>目标</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {query.data.map((a) => (
+                      <tr key={a.id}>
+                        <td>{date(a.created_at, true)}</td>
+                        <td>{a.actor_id ? "#" + a.actor_id : "系统"}</td>
+                        <td>
+                          <code>{a.action}</code>
+                        </td>
+                        <td>{a.target}</td>
+                        <td>
+                          <Button
+                            variant="ghost"
+                            onClick={() => setSelected(a)}
+                          >
+                            详情
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : (
+            <Empty
+              title="暂无操作记录"
+              description="管理员执行操作后，相应记录会显示在这里。"
+            />
+          )}
+          <Pager
+            page={page}
+            count={query.data?.length ?? 0}
+            onChange={setPage}
+          />
+        </QueryState>
+      </Panel>
+      {selected && (
+        <Modal title="操作详情" onClose={() => setSelected(null)}>
+          <div className="stack">
+            <code>{selected.action}</code>
+            <p className="muted tiny">
+              {date(selected.created_at, true)} · 操作者 #
+              {selected.actor_id ?? "系统"}
+            </p>
+            <pre className="preview">
+              {(() => {
+                try {
+                  return JSON.stringify(JSON.parse(selected.detail), null, 2);
+                } catch {
+                  return selected.detail;
+                }
+              })()}
+            </pre>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}

@@ -1,0 +1,30 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "xboard-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-17",
+  "preview_urls": false,
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "not_found_handling": "none",
+    "run_worker_first": ["/api", "/api/*", "/health", "/admin"],
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "xboard",
+      "migrations_dir": "../../packages/database/migrations",
+    },
+  ],
+  "kv_namespaces": [{ "binding": "CACHE" }],
+  "vars": {
+    "ENVIRONMENT": "production",
+    "APP_URL": "https://panel.example.com",
+    "API_URL": "https://panel.example.com",
+    "ALLOWED_ORIGINS": "https://panel.example.com",
+  },
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "observability": { "logs": { "enabled": true, "invocation_logs": false } },
+}

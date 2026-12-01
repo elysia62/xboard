@@ -1,0 +1,84 @@
+# Xboard 旧库导入
+
+`scripts/import-xboard.ts` 将约定 JSON 转换成参数已转义的原子 D1 SQL。默认仅预检和生成文件；只允许显式 `--apply --local` 写入业务空库，不直接执行 MySQL dump，不支持自动远端导入。
+
+## 导出合同
+
+```json
+{
+  "format": "xboard-export-v1",
+  "exported_at": 1800000000,
+  "source_timezone": "UTC",
+  "units": {
+    "plan_transfer_enable": "GiB",
+    "user_traffic": "bytes",
+    "timestamps": "unix_seconds"
+  },
+  "default_reset_traffic_method": 1,
+  "server_push_interval": 120,
+  "server_pull_interval": 120,
+  "groups": [{ "id": 1, "name": "会员" }],
+  "plans": [
+    {
+      "id": 1,
+      "group_id": 1,
+      "name": "标准套餐",
+      "transfer_enable": 100,
+      "reset_traffic_method": 1
+    }
+  ],
+  "users": [],
+  "servers": [],
+  "routes": []
+}
+```
+
+用户记录需要 id、email、受支持的 password、uuid 和十六进制 token；权益包括 plan_id、group_id、transfer_enable、u、d、expired_at、next_reset_at、speed_limit、device_limit 等。UUID 和订阅 token 原样保留，拒绝重复、无效引用与不安全数值。用户邮箱规范为小写。
+
+套餐流量按 GiB 精确转成字节，节点倍率转成 rate_bps（10000 为一倍），不四舍五入。时间为 UTC Unix 秒，拒绝毫秒和日期字符串。源时区必须显式声明；首次计划重置时刻保留，后续日历使用 UTC，非 UTC 源会产生待审阅提示。重置枚举 0/1/2/3/4 映射为月初 / 按月 / 不重置 / 年初 / 按年，套餐 null 跟随导出系统默认。
+
+旧信封中的 currency、units.money、units.plan_prices 可存在但不会导入。套餐 prices、旧 *_price、show、sell 和用户 balance、commission_balance、invite_user_id 等字段被明确排除，仅在报告的 excluded_fields 中计数，不保存其数值。导入不创建钱包流水或邀请关系；这些业务的完整历史应留在源数据库的备份中。
+
+最大文件 25 MiB、主实体总数 50000。字段未知会生成不含原始值的 unmapped_field 提示，应用前需要审阅。bcrypt 与受限资源参数的 Argon2id 可直接验证；其他密码需要 `--allow-password-reset`，导入随机不可登录哈希，并要求邮箱恢复。
+
+节点导入支持 VMess、VLESS、Trojan、SS AEAD/SS2022 AES、Hy2、TUIC 5；兼容 v2ray/hysteria 别名及受支持传输参数。Reality 校验私钥与公钥配对，无法表达的协议参数会拒绝或报告，不静默降级。AnyTLS（含 padding_scheme）和 TLS Naive 现已支持受校验的上游参数导入。SOCKS5、HTTP/HTTPS 与 Mieru 原生 TCP/UDP 已支持；Mieru `traffic_pattern` 必须为有效规范 Base64 Protobuf，完整保留到服务端与订阅。固定认证覆盖、非空自定义 path/headers、UDP-over-TCP 或端口范围不能用 `--allow-unmapped` 丢弃，须明确转换。机器 token 与绑定不从源站导入。节点 `transfer_enable` 为字节上限（0/null/省略表示不限），`u`、`d` 为原始累计字节数；配额与当前计数同时保留。别名配额须与父节点一致，非零别名计数需先人工归并到父节点，不自动重复累加。
+
+`network` 支持 tcp/ws/grpc/httpupgrade/xhttp，XHTTP 仅 VLESS；`network_settings` 的 path/host/serviceName/mode 映射到显式传输合同。WebSocket 的 `?ed=2048`（包括编码键）或 `maxEarlyData` / `max_early_data` 转成 0–4096 的 `max_early_data`，启用时只接受 Sec-WebSocket-Protocol。原路径中的其它查询参数和编码保持原样；含查询参数的 WS 不下发到 Sing-box，含查询参数的 XHTTP 不下发到 Mihomo。HTTPUpgrade 的不同节点端和客户端对查询参数解释不一致，因此拒绝含 `?` 或 `%` 的路径。两处 Early Data 值不一致、大小越界、不同 Host 来源冲突或顶层非 Host 自定义请求头都会拒绝。XHTTP `network_settings.extra` 支持对象或 JSON 字符串，严格映射到 `transport.extra`；受支持的请求头应放在 `extra.headers`。填充/POST 范围与 XMUX 的整数输入会规范为字符串，独立下载的地址、端口、TLS 与路径必须明确。未知字段、递归下载、服务端私钥、非法范围和冲突选项即使指定 `--allow-unmapped` 也会失败，避免丢掉影响连接的配置；完整字段见 [XHTTP 高级配置](xhttp-advanced.md)。具体支持矩阵见 [传输兼容](transports.md)。
+
+## 节点运营配置
+
+可选顶层 `server_push_interval` / `server_pull_interval` 是整数秒，省略均为 120。上报范围 30–120、拉取范围 30–3600，随业务实体在同一原子导入中保存；无效值记入 `report.json` 的 `invalid_node_interval`，不生成 SQL，不能用 `--allow-unmapped` 绕过。范围与在线时效的关系见 [节点同步间隔](node-intervals.md)。
+
+可选顶层 `routes` 导出 `v2_server_route` 的 `{id,remarks,match,action,action_value,created_at?,updated_at?}`，节点 `route_ids` 保持给定顺序；先导入规则再导入节点，缺失规则、未知动作和无效目标拒绝生成 SQL。
+
+`parent_id` 允许单层线路别名，导出顺序不限，导入按父节点在前排序。父子必须具有一致的协议参数、服务端端口、权限组、路由和倍率，每父最多 100 个别名；客户端地址/端口、名称、标签和显示仍独立。循环、多层、缺失父节点或不一致配置会明确拒绝，不自动覆盖子节点配置。SS2022 子节点应显式提供与父节点一致的 server_key，避免从不同创建时间推导错误密钥。
+
+上游 `rate_time_ranges` 每项 `{start,end,rate}` 采用 H:i，包含结束分钟且重叠时先出现的规则优先。转换器展开最多 1440 个分钟位置后合并为本项目的半开 UTC 区间。例如源 `08:00–09:00` 转为 `[08:00,09:01)`，`23:59–23:59` 转为 `[23:59,24:00)`，保留倍率和优先级。源区间不得跨午夜；规范化结果最多 24 段，超过需要人工整理。只有 source_timezone 为 UTC 才能直接导入时段；本地时区、夏令时需要操作者先显式转换和审阅，不能仅改时区标签。
+
+## 预检与应用
+
+```sh
+bun run import:xboard --input /secure/export.json --out /secure/import-review
+# 审阅 report.json、受保护的 import.sql，确认保留源备份
+bun run setup:local --persist-to /tmp/xboard-import-check
+bun run import:xboard --input /secure/export.json --out /secure/import-apply \
+  --apply --local --persist-to /tmp/xboard-import-check
+```
+
+输出目录不能已存在，目录权限 0700，SQL / 报告权限 0600。报告包含输入 SHA-256、实体数量、排除字段、源单位与问题，不包含密码和 token 值。SQL 含敏感凭据，应离线保存。应用时有未处理提示会拒绝打开数据库；明确接受时才使用 `--allow-unmapped`。
+
+空库守卫与全部插入在一个 D1 batch 中执行；任何引用、约束或非空检查失败都会回滚。不能逐句执行。导入后检查外键、实体数、原有效期、流量和订阅凭据，再创建管理员。
+
+## 全新目标数据库
+
+本项目尚未发布，不维护旧开发版本的数据库升级链。当前基线只有 `0001_schema.sql` 与 `0002_invariants.sql`，不建立订单、钱包、邀请、工单、附件或可编辑邮件模板，也没有旧表冻结触发器。导入目标必须完整应用当前基线，并且所有业务表为空；`v2_settings`、`revisions` 和任务扫描/租约元数据可有初始值。
+
+已有早期本地开发目录不自动清空，也不适用于此基线。保留原目录，另用 `--persist-to` 指向新的目录验证；不要把源 Xboard 库或旧开发库当作导入目标。源站完整备份仍应保留，被排除的商业或工单记录只留在源备份，不写入本产品。
+
+`tests/import.mjs` 验证真实 D1 导入、单位/协议/密码预检、文件权限、非空库拒绝和失败原子性；失败不能修改目标已有账户、权益、会话或审计。`tests/noncommercial.mjs` 检查全新基线没有排除业务结构，并验证现行业务正常运作；真实备份恢复见 [数据库说明](database.md)。
+
+## ECH 与 VLESS 新加密
+
+导入映射上游 `tls_settings.ech`（AnyTLS 为 `tls.ech`）的 enabled/config/query_server_name/key，私钥单独保存为 `ech_private_key`。静态 ECHConfigList 可输入 PEM 或标准 Base64；Rust 规范化为 PEM 并验证 ECH KEYS 中的 X25519 公私钥与配置逐项匹配。仅支持 VMess/VLESS/Trojan/AnyTLS 的验证证书 TLS。文件路径不能复制到 Workers，非空 key_path/config_path 会直接拒绝，即使指定 `--allow-unmapped`。DNS 模式不在导入期间访问域名，运行时还需要对应订阅模板提供解析器。
+
+VLESS `encryption` 对象按上游保留 enabled/encryption/decryption。当前支持单个 X25519 认证密钥的 `mlkem768x25519plus` 配置，Rust 检查 appearance、票据范围和公私钥配对；自定义填充、多个认证密钥和 ML-KEM 认证密钥明确拒绝。未启用但仍残留的配置会报告 inactive_setting，且不进入新记录。详见 [高级 TLS 与加密](advanced-tls.md)。导入命令使用构建后的服务器 WASM，请先执行 `bun run build`。

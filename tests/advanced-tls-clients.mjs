@@ -1,0 +1,756 @@
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID, generateKeyPairSync } from "node:crypto";
+import { createServer, createConnection } from "node:net";
+import { createSocket } from "node:dgram";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtemp, readFile, writeFile, mkdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
+import { waitForSocksListener } from "./native-client-helpers.mjs";
+import {
+  initSync,
+  generate_subscription,
+} from "../packages/wasm/generated/browser/xboard_wasm.js";
+import * as browserWasm from "../packages/wasm/generated/browser/xboard_wasm.js";
+
+for (const name of [
+  "generate_ech_keypair",
+  "validate_ech_keypair",
+  "validate_vless_keypair",
+])
+  assert.equal(
+    browserWasm[name],
+    undefined,
+    "Server key functions must not enter browser WASM",
+  );
+
+const sing = process.env.SING_BOX_BIN,
+  mihomo = process.env.MIHOMO_BIN;
+assert.ok(
+  sing && mihomo,
+  "Set SING_BOX_BIN and MIHOMO_BIN to installed official binaries.",
+);
+initSync({
+  module: await readFile(
+    new URL(
+      "../packages/wasm/generated/browser/xboard_wasm_bg.wasm",
+      import.meta.url,
+    ),
+  ),
+});
+const temporary = await mkdtemp(join(tmpdir(), "xboard-advanced-tls-"));
+const children = new Set(),
+  sockets = new Set();
+let tcpEcho, udpEcho, dnsServer;
+function tracked(socket) {
+  sockets.add(socket);
+  socket.on("close", () => sockets.delete(socket));
+  return socket;
+}
+async function freePort(udp = false) {
+  if (udp) {
+    const socket = createSocket("udp4");
+    socket.bind(0, "127.0.0.1");
+    await once(socket, "listening");
+    const port = socket.address().port;
+    await new Promise((resolve) => socket.close(resolve));
+    return port;
+  }
+  const server = createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const port = server.address().port;
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+async function stop(process) {
+  if (process.exitCode === null && process.signalCode === null) {
+    process.kill("SIGTERM");
+    await Promise.race([once(process, "exit"), delay(1500)]);
+    if (process.exitCode === null && process.signalCode === null) {
+      process.kill("SIGKILL");
+      await once(process, "exit");
+    }
+  }
+  children.delete(process);
+}
+async function start(binary, args, ready) {
+  const process = spawn(binary, args, { stdio: ["ignore", "pipe", "pipe"] });
+  children.add(process);
+  let log = "";
+  process.fixtureLog = () => log;
+  for (const stream of [process.stdout, process.stderr])
+    stream.on("data", (v) => {
+      log = (log + v).slice(-12000);
+    });
+  for (let i = 0; i < 200; i++) {
+    if (process.exitCode !== null)
+      throw new Error(`Local proxy exited: ${log}`);
+    if (ready.test(log)) return process;
+    await delay(25);
+  }
+  throw new Error(`Local proxy did not become ready: ${log}`);
+}
+function reader(socket) {
+  let buffered = Buffer.alloc(0),
+    failure,
+    wake;
+  socket.on("data", (data) => {
+    buffered = Buffer.concat([buffered, data]);
+    wake?.();
+  });
+  socket.on("error", (error) => {
+    failure = error;
+    wake?.();
+  });
+  socket.on("end", () => {
+    failure = new Error("Unexpected TCP end");
+    wake?.();
+  });
+  return async function read(length) {
+    const deadline = Date.now() + 8000;
+    while (buffered.length < length) {
+      if (failure) throw failure;
+      if (Date.now() >= deadline)
+        throw new Error("Local SOCKS/echo read timeout");
+      await Promise.race([
+        new Promise((resolve) => {
+          wake = resolve;
+        }),
+        delay(100),
+      ]);
+    }
+    const result = buffered.subarray(0, length);
+    buffered = buffered.subarray(length);
+    return result;
+  };
+}
+function ipv4Port(port) {
+  const header = Buffer.from([1, 127, 0, 0, 1, 0, 0]);
+  header.writeUInt16BE(port, 5);
+  return header;
+}
+async function socks(port, command, destination) {
+  const socket = tracked(createConnection({ host: "127.0.0.1", port }));
+  const read = reader(socket);
+  await once(socket, "connect");
+  socket.write(Buffer.from([5, 1, 0]));
+  assert.deepEqual(
+    await read(2).catch((e) => {
+      throw new Error("SOCKS greeting: " + e.message);
+    }),
+    Buffer.from([5, 0]),
+  );
+  socket.write(
+    Buffer.concat([Buffer.from([5, command, 0]), ipv4Port(destination)]),
+  );
+  const header = await read(4).catch((e) => {
+    throw new Error("SOCKS command " + command + ": " + e.message);
+  });
+  assert.equal(header[0], 5);
+  assert.equal(header[1], 0, "SOCKS connect/UDP associate failed");
+  let address;
+  if (header[3] === 1) address = await read(4);
+  else if (header[3] === 4) address = await read(16);
+  else if (header[3] === 3) address = await read((await read(1))[0]);
+  else throw new Error("Invalid SOCKS address");
+  void address;
+  return { socket, read, port: (await read(2)).readUInt16BE(0) };
+}
+async function transfer(clientPort, tcpPort, udpPort, name, tcpOnly = false) {
+  const connection = await socks(clientPort, 1, tcpPort);
+  try {
+    const payload = Buffer.concat([
+      Buffer.from("xboard-tcp:" + name + ":"),
+      randomBytes(32768),
+    ]);
+    connection.socket.write(payload);
+    assert.deepEqual(await connection.read(payload.length), payload);
+  } finally {
+    connection.socket.destroy();
+  }
+  if (tcpOnly) return;
+  const udp = tracked(createSocket("udp4"));
+  udp.bind(0, "127.0.0.1");
+  await once(udp, "listening");
+  let association;
+  try {
+    association = await socks(clientPort, 3, udp.address().port);
+    const payload = Buffer.concat([
+      Buffer.from("xboard-udp:" + name + ":"),
+      randomBytes(256),
+    ]);
+    const packet = Buffer.concat([
+      Buffer.from([0, 0, 0]),
+      ipv4Port(udpPort),
+      payload,
+    ]);
+    const received = Promise.race([
+      once(udp, "message"),
+      delay(8000, undefined, { ref: false }).then(() => {
+        throw new Error("Local UDP echo timeout: " + name);
+      }),
+    ]);
+    udp.send(packet, association.port, "127.0.0.1");
+    const [reply, peer] = await received;
+    assert.equal(peer.address, "127.0.0.1");
+    assert.equal(reply[2], 0);
+    assert.equal(reply[3], 1);
+    assert.equal(reply.readUInt16BE(8), udpPort);
+    assert.deepEqual(reply.subarray(10), payload);
+  } finally {
+    association?.socket.destroy();
+    udp.close();
+  }
+}
+
+import {
+  initSync as initServer,
+  generate_ech_keypair,
+  validate_ech_keypair,
+  validate_vless_keypair,
+} from "../packages/wasm/generated/worker/xboard_wasm.js";
+initServer({
+  module: await readFile(
+    new URL(
+      "../packages/wasm/generated/worker/xboard_wasm_bg.wasm",
+      import.meta.url,
+    ),
+  ),
+});
+
+function generated(format, node, credential, template) {
+  const output = JSON.parse(
+    generate_subscription(
+      JSON.stringify({
+        format,
+        credential,
+        nodes: [node],
+        ...(template ? { template } : {}),
+      }),
+    ),
+  );
+  assert.equal(output.count, 1, output.warnings.join("; "));
+  assert.ok(!output.content.includes("ECH KEYS"));
+  return JSON.parse(output.content);
+}
+function dnsTemplate(format, port) {
+  if (format === "clash")
+    return {
+      "mixed-port": 7890,
+      "allow-lan": false,
+      "bind-address": "127.0.0.1",
+      dns: {
+        enable: true,
+        "use-hosts": false,
+        "use-system-hosts": false,
+        nameserver: [`udp://127.0.0.1:${port}`],
+      },
+      "proxy-groups": [{ name: "PROXY", type: "select", proxies: ["$nodes"] }],
+      rules: ["MATCH,PROXY"],
+    };
+  return {
+    log: { level: "warn" },
+    inbounds: [
+      {
+        type: "mixed",
+        tag: "mixed-in",
+        listen: "127.0.0.1",
+        listen_port: 7890,
+      },
+    ],
+    dns: {
+      servers: [
+        {
+          type: "udp",
+          tag: "bootstrap",
+          server: "127.0.0.1",
+          server_port: port,
+        },
+      ],
+    },
+    outbounds: [
+      { type: "selector", tag: "PROXY", outbounds: ["$nodes"] },
+      { type: "direct", tag: "direct" },
+    ],
+    route: { final: "PROXY", default_domain_resolver: "bootstrap" },
+  };
+}
+
+try {
+  const publicConfig =
+    "AEn+DQBFKwAgACABWIHUGj4u+PIggYXcR5JF0gYk3dCRioBW8uJq9H4mKAAIAAEAAQABAANAEnB1YmxpYy50bHMtZWNoLmRldgAA";
+  const capabilityNode = {
+    id: 1,
+    name: "Capabilities",
+    protocol: "vless",
+    host: "127.0.0.1",
+    port: 12345,
+    tls: {
+      enabled: true,
+      server_name: "inner.example.test",
+      ech: { enabled: true, config: publicConfig },
+    },
+  };
+  const render = (format, node, template) =>
+    JSON.parse(
+      generate_subscription(
+        JSON.stringify({
+          format,
+          credential: "550e8400-e29b-41d4-a716-446655440000",
+          nodes: [node],
+          ...(template ? { template } : {}),
+        }),
+      ),
+    );
+  for (const format of [
+    "clash",
+    "sing_box",
+    "base64",
+    "surge",
+    "quantumult_x",
+    "stash",
+    "loon",
+    "surfboard",
+    "shadowrocket",
+  ])
+    assert.equal(
+      render(format, capabilityNode).count,
+      ["clash", "sing_box"].includes(format) ? 1 : 0,
+    );
+  capabilityNode.tls.ech.config = "";
+  for (const format of ["clash", "sing_box"]) {
+    assert.equal(render(format, capabilityNode).count, 0);
+    assert.equal(
+      render(format, capabilityNode, dnsTemplate(format, 5353)).count,
+      1,
+    );
+  }
+  const osDependent = dnsTemplate("sing_box", 5353);
+  osDependent.dns.servers = [{ type: "local", tag: "bootstrap" }];
+  assert.equal(render("sing_box", capabilityNode, osDependent).count, 0);
+  capabilityNode.tls.ech = { enabled: false };
+  capabilityNode.encryption =
+    "mlkem768x25519plus.native.1rtt.AT6iu3dKdkNUf_MuZCWz_YrdN7pqRjJv2S7_dDBvf1w";
+  for (const format of [
+    "clash",
+    "sing_box",
+    "base64",
+    "surge",
+    "quantumult_x",
+    "stash",
+    "loon",
+    "surfboard",
+    "shadowrocket",
+  ])
+    assert.equal(
+      render(format, capabilityNode).count,
+      ["clash", "base64"].includes(format) ? 1 : 0,
+    );
+  console.log(
+    "✓ final WASM capability matrix, explicit network DNS resolver requirement and absence of server key exports in browser",
+  );
+  if (!process.argv.includes("--capabilities-only")) {
+    const key = join(temporary, "key.pem"),
+      certificate = join(temporary, "cert.pem");
+    const cert = spawnSync(
+      "openssl",
+      [
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-sha256",
+        "-nodes",
+        "-days",
+        "1",
+        "-subj",
+        "/CN=inner.example.test",
+        "-addext",
+        "subjectAltName=DNS:inner.example.test,DNS:public.example.test",
+        "-keyout",
+        key,
+        "-out",
+        certificate,
+      ],
+      { encoding: "utf8", timeout: 10000 },
+    );
+    assert.equal(cert.status, 0, cert.stderr);
+    const certificatePEM = await readFile(certificate, "utf8");
+    const ech = JSON.parse(
+      generate_ech_keypair("public.example.test", randomBytes(32), 17),
+    );
+    validate_ech_keypair(ech.config, ech.key);
+    const rawECH = Buffer.from(
+      ech.config.replace(/-----[^\n]+-----/g, "").replace(/\s/g, ""),
+      "base64",
+    );
+    const dnsQueries = [];
+    dnsServer = createSocket("udp4");
+    dnsServer.on("message", (data, sender) => {
+      assert.equal(sender.address, "127.0.0.1");
+      if (data.length < 17 || data.readUInt16BE(4) !== 1) return;
+      let offset = 12;
+      const labels = [];
+      while (data[offset]) {
+        const len = data[offset++];
+        if (len > 63 || offset + len >= data.length) return;
+        labels.push(data.subarray(offset, offset + len).toString());
+        offset += len;
+      }
+      offset++;
+      if (offset + 4 > data.length) return;
+      const name = labels.join("."),
+        type = data.readUInt16BE(offset);
+      offset += 4;
+      dnsQueries.push({ name, type });
+      const response = Buffer.from(data.subarray(0, offset));
+      response.writeUInt16BE(0x8180, 2);
+      response.writeUInt16BE(0, 6);
+      response.writeUInt16BE(0, 8);
+      response.writeUInt16BE(0, 10);
+      const records = [];
+      if (type === 65 && name === "ech.example.test") {
+        const rdata = Buffer.concat([
+          Buffer.from([0, 1, 0, 0, 5]),
+          Buffer.from([rawECH.length >>> 8, rawECH.length & 255]),
+          rawECH,
+        ]);
+        const header = Buffer.from([
+          0xc0, 0x0c, 0, 65, 0, 1, 0, 0, 0, 60, 0, 0,
+        ]);
+        header.writeUInt16BE(rdata.length, 10);
+        records.push(header, rdata);
+        response.writeUInt16BE(1, 6);
+      }
+      dnsServer.send(
+        Buffer.concat([response, ...records]),
+        sender.port,
+        "127.0.0.1",
+      );
+    });
+    dnsServer.bind(0, "127.0.0.1");
+    await once(dnsServer, "listening");
+    tcpEcho = createServer((socket) => {
+      tracked(socket);
+      socket.on("data", (data) => socket.write(data));
+    });
+    tcpEcho.listen(0, "127.0.0.1");
+    await once(tcpEcho, "listening");
+    udpEcho = createSocket("udp4");
+    udpEcho.on("message", (data, sender) => {
+      assert.equal(sender.address, "127.0.0.1");
+      udpEcho.send(data, sender.port, "127.0.0.1");
+    });
+    udpEcho.bind(0, "127.0.0.1");
+    await once(udpEcho, "listening");
+
+    const cases = [
+      ...["vmess", "vless", "trojan", "anytls"].map((protocol) => ({
+        name: `ECH static ${protocol}`,
+        protocol,
+        ech: true,
+      })),
+      {
+        name: "ECH uTLS chrome",
+        protocol: "vless",
+        ech: true,
+        fingerprint: "chrome",
+      },
+      { name: "ECH DNS HTTPS query", protocol: "vless", ech: true, dns: true },
+      {
+        name: "ECH refusal without server support",
+        protocol: "vless",
+        ech: true,
+        rejection: true,
+      },
+      ...["native", "xorpub", "random"].flatMap((appearance) =>
+        ["0rtt", "1rtt"].map((rtt) => ({
+          name: `VLESS Encryption ${appearance} ${rtt}`,
+          protocol: "vless",
+          appearance,
+          rtt,
+        })),
+      ),
+      {
+        name: "VLESS Encryption and ECH",
+        protocol: "vless",
+        appearance: "native",
+        rtt: "1rtt",
+        ech: true,
+      },
+    ];
+    let completed = 0,
+      rejected = 0;
+    for (const [index, test] of cases.entries()) {
+      const credential = randomUUID(),
+        serverPort = await freePort();
+      let encryption = "none",
+        decryption;
+      if (test.appearance) {
+        const pair = generateKeyPairSync("x25519");
+        const priv = pair.privateKey.export({ format: "jwk" }).d,
+          pub = pair.publicKey.export({ format: "jwk" }).x;
+        encryption = `mlkem768x25519plus.${test.appearance}.${test.rtt}.${pub}`;
+        decryption = `mlkem768x25519plus.${test.appearance}.600s.${priv}`;
+        validate_vless_keypair(encryption, decryption);
+      }
+      const node = {
+        id: index + 1,
+        name: test.name,
+        protocol: test.protocol,
+        host: "127.0.0.1",
+        port: serverPort,
+        encryption,
+        tls: {
+          enabled: !!test.ech,
+          server_name: "inner.example.test",
+          insecure: false,
+          fingerprint: test.fingerprint ?? "",
+          ...(test.ech
+            ? {
+                ech: {
+                  enabled: true,
+                  config: test.dns ? "" : ech.config,
+                  query_server_name: test.dns ? "ech.example.test" : "",
+                },
+              }
+            : {}),
+        },
+      };
+      const listener = {
+        type: test.protocol,
+        listen: "127.0.0.1",
+        listen_port: serverPort,
+        users: [
+          ["vmess", "vless"].includes(test.protocol)
+            ? { name: "fixture", uuid: credential }
+            : { name: "fixture", password: credential },
+        ],
+        tls: {
+          enabled: true,
+          server_name: "inner.example.test",
+          certificate_path: certificate,
+          key_path: key,
+          ech: { enabled: true, key: [ech.key] },
+        },
+      };
+      if (test.rejection) delete listener.tls.ech;
+      const serverConfig = test.appearance
+        ? {
+            "mixed-port": 0,
+            "allow-lan": false,
+            "bind-address": "127.0.0.1",
+            "log-level": "debug",
+            "find-process-mode": "off",
+            dns: { enable: false },
+            listeners: [
+              {
+                name: "advanced-local",
+                type: "vless",
+                listen: "127.0.0.1",
+                port: serverPort,
+                users: [{ username: "fixture", uuid: credential }],
+                decryption,
+                "allow-insecure": !test.ech,
+                ...(test.ech
+                  ? {
+                      certificate: certificatePEM,
+                      "private-key": await readFile(key, "utf8"),
+                      "ech-key": ech.key,
+                    }
+                  : {}),
+              },
+            ],
+            rules: ["IP-CIDR,127.0.0.0/8,DIRECT,no-resolve", "MATCH,REJECT"],
+          }
+        : {
+            log: { level: "info" },
+            inbounds: [listener],
+            outbounds: [{ type: "direct", tag: "local-only" }],
+            route: {
+              rules: [
+                {
+                  ip_cidr: ["127.0.0.0/8"],
+                  action: "route",
+                  outbound: "local-only",
+                },
+                { action: "reject" },
+              ],
+              final: "local-only",
+            },
+          };
+      const serverFile = join(temporary, `server-${index}.json`),
+        serverWork = join(temporary, `server-work-${index}`);
+      await mkdir(serverWork, { mode: 0o700 });
+      await writeFile(serverFile, JSON.stringify(serverConfig), {
+        mode: 0o600,
+      });
+      const server = await start(
+        test.appearance ? mihomo : sing,
+        test.appearance
+          ? ["-d", serverWork, "-f", serverFile]
+          : ["run", "-c", serverFile],
+        test.appearance
+          ? /Vless\[advanced-local\] proxy listening at/
+          : /sing-box started/,
+      );
+      try {
+        for (const format of test.appearance
+          ? ["clash"]
+          : ["sing_box", "clash"]) {
+          const clientPort = await freePort(),
+            controllerPort = format === "clash" ? await freePort() : null,
+            secret = randomBytes(24).toString("hex");
+          const beforeQueries = dnsQueries.length;
+          const config = generated(
+            format,
+            node,
+            credential,
+            test.dns
+              ? dnsTemplate(format, dnsServer.address().port)
+              : undefined,
+          );
+          if (format === "sing_box") {
+            config.inbounds[0].listen_port = clientPort;
+            config.log.level = "info";
+            config.outbounds.find(
+              (o) => o.type === test.protocol,
+            ).tls.certificate = [certificatePEM];
+          } else {
+            Object.assign(config, {
+              "mixed-port": clientPort,
+              "allow-lan": false,
+              "bind-address": "127.0.0.1",
+              "log-level": "debug",
+              "find-process-mode": "off",
+              "external-controller": `127.0.0.1:${controllerPort}`,
+              secret,
+            });
+            if (!test.dns) config.dns = { enable: false };
+            if (test.ech)
+              config.tls = { "custom-certifactes": [certificatePEM] };
+          }
+          const clientFile = join(temporary, `client-${index}-${format}.json`),
+            work = join(temporary, `client-work-${index}-${format}`);
+          await mkdir(work, { mode: 0o700 });
+          await writeFile(clientFile, JSON.stringify(config), { mode: 0o600 });
+          const check = spawnSync(
+            format === "clash" ? mihomo : sing,
+            format === "clash"
+              ? ["-t", "-d", work, "-f", clientFile]
+              : ["check", "-c", clientFile],
+            { encoding: "utf8", timeout: 20000 },
+          );
+          assert.equal(
+            check.status,
+            0,
+            `${test.name} ${format} config: ${check.stdout} ${check.stderr}`,
+          );
+          const client = await start(
+            format === "clash" ? mihomo : sing,
+            format === "clash"
+              ? ["-d", work, "-f", clientFile]
+              : ["run", "-c", clientFile],
+            format === "clash"
+              ? /Start initial compatible provider PROXY/
+              : /sing-box started/,
+          );
+          try {
+            if (format === "clash") {
+              let ready = false;
+              for (let i = 0; i < 100; i++) {
+                const r = await fetch(
+                  `http://127.0.0.1:${controllerPort}/proxies/PROXY`,
+                  {
+                    headers: { authorization: "Bearer " + secret },
+                    signal: AbortSignal.timeout(1000),
+                  },
+                );
+                const v = await r.json();
+                if (r.ok && v.now === config.proxies[0].name) {
+                  ready = true;
+                  break;
+                }
+                await delay(25);
+              }
+              assert.ok(ready, "Generated proxy must be selected");
+            }
+            await waitForSocksListener(clientPort);
+            if (test.rejection) {
+              await assert.rejects(
+                transfer(
+                  clientPort,
+                  tcpEcho.address().port,
+                  udpEcho.address().port,
+                  test.name,
+                ),
+              );
+              assert.match(
+                client.fixtureLog(),
+                /(?:ECH|encrypted client hello)/i,
+              );
+              rejected++;
+              console.log(
+                `✓ ${format}: ECH server rejection does not downgrade to plaintext ClientHello`,
+              );
+              continue;
+            }
+            await transfer(
+              clientPort,
+              tcpEcho.address().port,
+              udpEcho.address().port,
+              test.name,
+            );
+            // Repeat VLESS 0-RTT scenarios so the same client can reuse server tickets.
+            if (test.rtt === "0rtt")
+              await transfer(
+                clientPort,
+                tcpEcho.address().port,
+                udpEcho.address().port,
+                test.name + " repeat",
+              );
+            if (test.dns)
+              assert.ok(
+                dnsQueries
+                  .slice(beforeQueries)
+                  .some((q) => q.name === "ech.example.test" && q.type === 65),
+                "Must resolve explicit ECH HTTPS RR on local DNS",
+              );
+            completed++;
+            console.log(
+              `✓ ${format}: ${test.name}, verified certificate where TLS, real TCP + UDP`,
+            );
+          } catch (error) {
+            throw new Error(
+              `${test.name} ${format}: ${error.message}\nclient:${client.fixtureLog()}\nserver:${server.fixtureLog()}`,
+              { cause: error },
+            );
+          } finally {
+            await stop(client);
+          }
+        }
+      } finally {
+        await stop(server);
+      }
+    }
+    console.log(
+      `${completed} advanced TLS loopback and ${rejected} ECH rejection checks passed; only 127.0.0.1, ephemeral credentials and explicitly trusted local certificates.`,
+    );
+  }
+} finally {
+  for (const socket of sockets) {
+    if ("destroy" in socket) socket.destroy();
+    else
+      try {
+        socket.close();
+      } catch {}
+  }
+  for (const child of children) await stop(child);
+  if (tcpEcho) await new Promise((resolve) => tcpEcho.close(resolve));
+  if (udpEcho) await new Promise((resolve) => udpEcho.close(resolve));
+  if (dnsServer) await new Promise((resolve) => dnsServer.close(resolve));
+  await rm(temporary, { recursive: true, force: true });
+}

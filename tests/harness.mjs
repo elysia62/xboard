@@ -1,0 +1,154 @@
+import { fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { Miniflare } from "miniflare";
+import { statements } from "./sql.mjs";
+import { createAssets } from "./worker-server.mjs";
+export const U = "/api/v1/user",
+  A = "/api/v2/admin";
+export const now = () => Math.floor(Date.now() / 1000);
+export const digest = (s) => createHash("sha256").update(s).digest("hex");
+export async function harness(
+  count = 6,
+  bindings = {},
+  { assets = false, outboundService } = {},
+) {
+  const build = fileURLToPath(new URL("../build/worker/", import.meta.url));
+  const files = (await readdir(build)).filter((n) =>
+    /\.(js|mjs|wasm)$/.test(n),
+  );
+  const entry = files.find((n) => /^index\.(?:m?js)$/.test(n));
+  assert.ok(entry, "Run bun run check:bundle first");
+  const tokens = Array.from({ length: count }, () =>
+    randomBytes(32).toString("hex"),
+  );
+  const nodeToken = randomBytes(32).toString("hex");
+  const mf = new Miniflare({
+    modulesRoot: build,
+    modules: [entry, ...files.filter((n) => n !== entry)].map((n) => ({
+      type: n.endsWith(".wasm") ? "CompiledWasm" : "ESModule",
+      path: join(build, n),
+    })),
+    compatibilityDate: "2026-11-17",
+    ...(assets ? { serviceBindings: { ASSETS: await createAssets() } } : {}),
+    d1Databases: ["DB"],
+    kvNamespaces: ["CACHE"],
+    bindings: {
+      ENVIRONMENT: "development",
+      APP_URL: "https://panel.test",
+      API_URL: "https://api.test",
+      ALLOWED_ORIGINS: "https://panel.test,https://admin.test",
+      NODE_TOKEN: nodeToken,
+      ...bindings,
+    },
+    outboundService:
+      outboundService ??
+      (() => {
+        throw new Error(
+          "External requests are prohibited in integration tests",
+        );
+      }),
+  });
+  const db = await mf.getD1Database("DB");
+  const run = (sql, ...values) =>
+    db
+      .prepare(sql)
+      .bind(...values)
+      .run();
+  const one = (sql, ...values) =>
+    db
+      .prepare(sql)
+      .bind(...values)
+      .first();
+  const dir = new URL("../packages/database/migrations/", import.meta.url);
+  for (const name of (await readdir(dir))
+    .filter((n) => n.endsWith(".sql"))
+    .sort()) {
+    await db.batch(
+      statements(await readFile(new URL(name, dir), "utf8")).map((sql) =>
+        db.prepare(sql),
+      ),
+    );
+  }
+  await run(
+    "INSERT INTO v2_server_group(id,name) VALUES(1,'Assigned'),(2,'Custom')",
+  );
+  await run(
+    "INSERT INTO v2_plan(id,name,group_id,transfer_enable,renew,reset_policy) VALUES(1,'Assigned',1,1000000,1,'monthly'),(2,'Limited',1,1000000,1,'yearly')",
+  );
+  for (let id = 1; id <= count; id++) {
+    await run(
+      "INSERT INTO v2_user(id,email,password,uuid,token,is_admin) VALUES(?,?,?,?,?,?)",
+      id,
+      `user${id}@example.test`,
+      "unused-fixture-hash",
+      randomUUID(),
+      randomBytes(32).toString("hex"),
+      +(id === 1),
+    );
+    await run(
+      "INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES(?,?,unixepoch(),unixepoch()+3600)",
+      digest(tokens[id - 1]),
+      id,
+    );
+  }
+  const request = (path, uid = 2, data, headers = {}) =>
+    mf.dispatchFetch("https://api.test" + path, {
+      method: data === undefined ? "GET" : "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(uid ? { authorization: "Bearer " + tokens[uid - 1] } : {}),
+        ...headers,
+      },
+      ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+    });
+  const api = async (path, uid = 2, data, expected = 200) => {
+    const response = await request(path, uid, data),
+      value = await response.json();
+    assert.equal(
+      response.status,
+      expected,
+      path + ": " + JSON.stringify(value),
+    );
+    if (!response.ok)
+      assert.equal(
+        value.error.request_id,
+        response.headers.get("x-request-id"),
+      );
+    return value.data;
+  };
+  const grant = async (uid, fields = {}) => {
+    const user = await api(A + "/user/detail?id=" + uid, 1);
+    const input = {
+      id: uid,
+      config_version: user.config_version,
+      request_id: randomUUID(),
+      note: "Administrator assigned entitlement",
+      plan_id: 1,
+      group_id: 1,
+      transfer_enable: 2000000,
+      expired_at: now() + 5 * 86400,
+      speed_limit: 50,
+      device_limit: 3,
+      reset_traffic_method: "monthly",
+      reset_usage: true,
+      ...fields,
+    };
+    await api(A + "/user/update", 1, input);
+    return input;
+  };
+  return {
+    mf,
+    db,
+    run,
+    one,
+    request,
+    api,
+    grant,
+    tokens,
+    nodeToken,
+    dispose: () => mf.dispose(),
+  };
+}

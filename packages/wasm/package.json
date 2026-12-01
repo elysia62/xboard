@@ -1,0 +1,12 @@
+{
+  "name": "@xboard/wasm",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./worker": "./src/worker.ts",
+    "./browser": "./src/browser.ts"
+  },
+  "dependencies": {
+    "@xboard/contracts": "workspace:*"
+  }
+}

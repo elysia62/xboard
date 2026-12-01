@@ -1,0 +1,20 @@
+[package]
+name = "xboard-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+server = ["xboard-core/server"]
+
+[dependencies]
+xboard-core = { path = "../xboard-core" }
+wasm-bindgen.workspace = true
+serde_json.workspace = true
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/cedar2025/Xboard",
+  "branch": "master",
+  "commit": "d826a3b32f73bde24acce2a3ab033c6538ce121d",
+  "verified_on": "2026-12-01",
+  "verification": "git ls-remote --symref https://github.com/cedar2025/Xboard.git HEAD",
+  "policy": "Target the current upstream source and supported current client contracts. This project is unpublished and uses a clean installation baseline; internal development schemas have no upgrade guarantee. User-requested exclusions override upstream scope."
+}

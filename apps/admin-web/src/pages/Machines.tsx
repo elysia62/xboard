@@ -1,0 +1,493 @@
+import { useState, type FormEvent } from "react";
+import {
+  ADMIN,
+  api,
+  type Machine,
+  type MachineCredential,
+  type MachineNode,
+  type MachineLoadSample,
+} from "@xboard/api-client";
+import {
+  Alert,
+  Badge,
+  Button,
+  CopyButton,
+  Empty,
+  Field,
+  Input,
+  Modal,
+  PageHeader,
+  Pager,
+  Panel,
+  QueryState,
+  date,
+  messageOf,
+  useQuery,
+} from "@xboard/ui";
+
+const base = ADMIN + "/server/machine";
+const percentage = (used: number, total: number) =>
+  total > 0 ? `${Math.round((used / total) * 100)}%` : "—";
+function Editor({
+  machine,
+  onClose,
+  onSaved,
+}: {
+  machine: Machine | null;
+  onClose: () => void;
+  onSaved: (credential?: MachineCredential) => void;
+}) {
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const save = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api.post<MachineCredential | boolean>(
+        base + "/save",
+        {
+          ...(machine ? { id: machine.id } : {}),
+          name: String(form.get("name")),
+          notes: String(form.get("notes")) || null,
+          is_active: form.get("is_active") === "on",
+        },
+      );
+      onSaved(typeof result === "object" ? result : undefined);
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title={machine ? "编辑机器" : "创建机器"}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+    >
+      <form
+        className="stack"
+        onSubmit={(event) => {
+          void save(event);
+        }}
+      >
+        {error && <Alert>{error}</Alert>}
+        <Field label="机器名称">
+          <Input
+            name="name"
+            required
+            maxLength={255}
+            defaultValue={machine?.name ?? ""}
+          />
+        </Field>
+        <Field label="备注">
+          <textarea
+            name="notes"
+            rows={3}
+            maxLength={4000}
+            defaultValue={machine?.notes ?? ""}
+          />
+        </Field>
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            name="is_active"
+            defaultChecked={machine?.is_active ?? true}
+          />
+          启用机器模式
+        </label>
+        <p className="tiny muted">
+          停用后，机器凭据立即失效。已配置的独立节点密钥和共享节点密钥继续可用；若需停止所有接入，请同时停用对应节点。
+        </p>
+        <div className="modal-actions">
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
+            取消
+          </Button>
+          <Button type="submit" loading={busy}>
+            保存机器
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+function Details({
+  machine,
+  onClose,
+}: {
+  machine: Machine;
+  onClose: () => void;
+}) {
+  const [hours, setHours] = useState(24),
+    nodes = useQuery<MachineNode[]>(base + "/nodes?machine_id=" + machine.id),
+    history = useQuery<MachineLoadSample[]>(
+      base + `/history?machine_id=${machine.id}&range_hours=${hours}&limit=60`,
+    );
+  return (
+    <Modal title={machine.name + " · 节点与负载"} wide onClose={onClose}>
+      <div className="stack">
+        <div className="row-between">
+          <h3>绑定节点</h3>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              nodes.reload();
+              history.reload();
+            }}
+          >
+            刷新
+          </Button>
+        </div>
+        <QueryState
+          loading={nodes.loading}
+          error={nodes.error}
+          retry={nodes.reload}
+        >
+          {nodes.data?.length ? (
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>节点</th>
+                    <th>协议 / 地址</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {nodes.data.map((node) => (
+                    <tr key={node.id}>
+                      <td>
+                        #{node.id} · {node.name}
+                      </td>
+                      <td>
+                        {node.type.toUpperCase()} · {node.host}:{node.port}
+                      </td>
+                      <td>
+                        <Badge tone={node.enabled ? "green" : "neutral"}>
+                          {node.enabled ? "启用" : "停用"}
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Empty
+              title="尚未绑定节点"
+              description="在节点管理中编辑节点并选择所属机器。"
+            />
+          )}
+        </QueryState>
+        <div className="row-between">
+          <h3>负载历史</h3>
+          <select
+            aria-label="负载历史范围"
+            value={hours}
+            onChange={(event) => setHours(Number(event.target.value))}
+          >
+            {[1, 6, 24].map((value) => (
+              <option key={value} value={value}>
+                最近 {value} 小时
+              </option>
+            ))}
+          </select>
+        </div>
+        <p className="tiny muted">
+          每分钟采样一次，最多保留 24 小时。此处显示范围内最近 60
+          次采样，时间按升序排列。
+        </p>
+        <QueryState
+          loading={history.loading}
+          error={history.error}
+          retry={history.reload}
+        >
+          {history.data?.length ? (
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>时间</th>
+                    <th>CPU</th>
+                    <th>内存</th>
+                    <th>磁盘</th>
+                    <th>入 / 出网速</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {history.data.map((sample) => (
+                    <tr key={sample.recorded_at}>
+                      <td>{date(sample.recorded_at, true)}</td>
+                      <td>{sample.cpu.toFixed(1)}%</td>
+                      <td>{percentage(sample.mem_used, sample.mem_total)}</td>
+                      <td>{percentage(sample.disk_used, sample.disk_total)}</td>
+                      <td>
+                        {sample.net_in_speed == null
+                          ? "—"
+                          : `${sample.net_in_speed} / ${sample.net_out_speed} B/s`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Empty
+              title="暂无负载采样"
+              description="接入机器后，上报的 CPU、内存、磁盘和网速将在这里显示。"
+            />
+          )}
+        </QueryState>
+      </div>
+    </Modal>
+  );
+}
+export function MachinesPage() {
+  const [page, setPage] = useState(1),
+    query = useQuery<Machine[]>(base + "/fetch?page=" + page),
+    [edit, setEdit] = useState<Machine | null | undefined>(),
+    [details, setDetails] = useState<Machine | null>(null),
+    [action, setAction] = useState<{
+      machine: Machine;
+      kind: "rotate" | "drop";
+    } | null>(null),
+    [credential, setCredential] = useState<MachineCredential | null>(null),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const execute = async () => {
+    if (!action) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (action.kind === "rotate")
+        setCredential(
+          await api.post<MachineCredential>(base + "/resetToken", {
+            id: action.machine.id,
+          }),
+        );
+      else await api.post(base + "/drop", { id: action.machine.id });
+      setAction(null);
+      query.reload();
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <PageHeader
+        eyebrow="MACHINE MANAGEMENT"
+        title="机器管理"
+        description="使用一个机器凭据管理多条节点线路，查看心跳和负载。"
+        action={<Button onClick={() => setEdit(null)}>创建机器</Button>}
+      />
+      <Panel className="section-gap">
+        <QueryState
+          loading={query.loading}
+          error={query.error}
+          retry={query.reload}
+        >
+          {query.data?.length ? (
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>机器</th>
+                    <th>节点数</th>
+                    <th>连接状态</th>
+                    <th>最近负载</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {query.data.map((machine) => (
+                    <tr key={machine.id}>
+                      <td>
+                        <strong className="table-main">{machine.name}</strong>
+                        <div className="table-secondary">
+                          #{machine.id} · {machine.notes || "无备注"}
+                        </div>
+                      </td>
+                      <td>{machine.servers_count}</td>
+                      <td>
+                        <Badge
+                          tone={
+                            !machine.is_active
+                              ? "neutral"
+                              : machine.last_seen_at &&
+                                  machine.last_seen_at > Date.now() / 1000 - 180
+                                ? "green"
+                                : "amber"
+                          }
+                        >
+                          {!machine.is_active
+                            ? "已停用"
+                            : machine.last_seen_at &&
+                                machine.last_seen_at > Date.now() / 1000 - 180
+                              ? "在线"
+                              : "无近期心跳"}
+                        </Badge>
+                        <div className="table-secondary">
+                          {machine.last_seen_at
+                            ? date(machine.last_seen_at, true)
+                            : "尚未连接"}
+                        </div>
+                      </td>
+                      <td>
+                        {machine.load_status ? (
+                          <>
+                            <span>
+                              CPU {machine.load_status.cpu.toFixed(1)}% · 内存{" "}
+                              {percentage(
+                                machine.load_status.mem.used,
+                                machine.load_status.mem.total,
+                              )}
+                            </span>
+                            <div className="table-secondary">
+                              {date(machine.load_status.updated_at, true)}
+                            </div>
+                          </>
+                        ) : (
+                          "暂无上报"
+                        )}
+                      </td>
+                      <td>
+                        <div className="table-actions">
+                          <Button
+                            variant="secondary"
+                            onClick={() => setEdit(machine)}
+                          >
+                            编辑
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            onClick={() => setDetails(machine)}
+                          >
+                            节点 / 负载
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            onClick={() => {
+                              setAction({ machine, kind: "rotate" });
+                              setError("");
+                            }}
+                          >
+                            轮换密钥
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            onClick={() => {
+                              setAction({ machine, kind: "drop" });
+                              setError("");
+                            }}
+                          >
+                            删除
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Empty
+              title="还没有机器"
+              description="创建机器并把节点关联到它，配置节点端的机器模式。"
+            />
+          )}
+          <Pager
+            page={page}
+            count={query.data?.length ?? 0}
+            onChange={setPage}
+          />
+        </QueryState>
+      </Panel>
+      <Panel title="机器模式接入" className="section-gap">
+        <div className="stack-sm">
+          <p className="text-small muted">
+            节点端配置 API 域名、机器编号和机器 token；可通过 POST
+            /api/v2/server/machine/nodes 获取已启用线路。请使用 HTTPS，优先把
+            token 放在请求正文或 Authorization 请求头。
+          </p>
+          <p className="tiny muted">
+            创建和轮换时显示一次密钥，关闭后无法找回。绑定机器不会撤销现有节点凭据。WebSocket
+            通知暂未提供，节点端按 60 秒轮询同步。
+          </p>
+        </div>
+      </Panel>
+      {edit !== undefined && (
+        <Editor
+          machine={edit}
+          onClose={() => setEdit(undefined)}
+          onSaved={(value) => {
+            setEdit(undefined);
+            if (value) setCredential(value);
+            query.reload();
+          }}
+        />
+      )}
+      {details && (
+        <Details machine={details} onClose={() => setDetails(null)} />
+      )}
+      {action && (
+        <Modal
+          title={action.kind === "rotate" ? "轮换机器密钥" : "删除机器"}
+          onClose={() => {
+            if (!busy) setAction(null);
+          }}
+        >
+          <div className="stack">
+            {error && <Alert>{error}</Alert>}
+            <p>
+              {action.kind === "rotate"
+                ? `轮换 ${action.machine.name} 的密钥后，旧机器凭据立即失效，请更新节点端配置。`
+                : `删除 ${action.machine.name} 将解除 ${action.machine.servers_count} 个节点的绑定并删除负载历史，节点本身和独立凭据保留。`}
+            </p>
+            <div className="modal-actions">
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => setAction(null)}
+              >
+                取消
+              </Button>
+              <Button
+                loading={busy}
+                onClick={() => {
+                  void execute();
+                }}
+              >
+                {action.kind === "rotate" ? "确认轮换" : "确认删除"}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {credential && (
+        <Modal title="保存机器密钥" onClose={() => setCredential(null)}>
+          <div className="stack">
+            <Alert kind="success">
+              机器 #{credential.id} 的密钥已生成。请复制保存并配置到节点端。
+            </Alert>
+            <div className="subscription-link">
+              <input
+                aria-label="新机器密钥"
+                readOnly
+                value={credential.token}
+                onFocus={(event) => event.currentTarget.select()}
+              />
+              <CopyButton value={credential.token} />
+            </div>
+            <p className="tiny muted">此密钥只显示一次，关闭后不能再次查看。</p>
+            <Button onClick={() => setCredential(null)}>我已保存</Button>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}

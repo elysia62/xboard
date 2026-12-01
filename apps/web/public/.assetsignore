@@ -1,0 +1,6 @@
+# The static upload must never include Worker code or legacy Pages metadata.
+_worker.js
+_routes.json
+.env*
+.dev.vars*
+*.map

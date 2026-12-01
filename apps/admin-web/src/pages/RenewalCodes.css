@@ -1,0 +1,14 @@
+@media (max-width: 720px) {
+  .renewal-codes-page .page-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .renewal-codes-page .page-action {
+    width: 100%;
+  }
+
+  .renewal-codes-page .page-action .row-wrap {
+    justify-content: flex-start;
+  }
+}

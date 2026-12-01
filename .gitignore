@@ -1,0 +1,13 @@
+node_modules/
+target/
+dist/
+build/
+.wrangler/
+.dev.vars
+.env
+.env.local
+packages/wasm/generated/
+test-results/
+playwright-report/
+*.log
+.DS_Store

@@ -1,0 +1,34 @@
+import {
+  initSync,
+  generate_subscription,
+  bill_bytes,
+  hash_password,
+  verify_password,
+  verify_hmac,
+  ss2022_user_key,
+  validate_subscription_template,
+  normalize_subscription_template,
+  normalize_ech_config,
+  generate_ech_keypair,
+  validate_ech_keypair,
+  validate_vless_encryption,
+  validate_vless_keypair,
+} from "../generated/worker/xboard_wasm.js";
+import module from "../generated/worker/xboard_wasm_bg.wasm";
+// Instantiate the precompiled module once per isolate; no fetch or dynamic compilation.
+initSync({ module });
+export {
+  generate_subscription,
+  bill_bytes,
+  hash_password,
+  verify_password,
+  verify_hmac,
+  ss2022_user_key,
+  validate_subscription_template,
+  normalize_subscription_template,
+  normalize_ech_config,
+  generate_ech_keypair,
+  validate_ech_keypair,
+  validate_vless_encryption,
+  validate_vless_keypair,
+};

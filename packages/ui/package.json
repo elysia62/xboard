@@ -1,0 +1,14 @@
+{
+  "name": "@xboard/ui",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.tsx",
+    "./styles": "./src/styles.css"
+  },
+  "dependencies": {
+    "@xboard/api-client": "workspace:*",
+    "@xboard/contracts": "workspace:*",
+    "react": "19.3.1"
+  }
+}

@@ -1,0 +1,283 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Protocol {
+    Vmess,
+    Vless,
+    Trojan,
+    Shadowsocks,
+    Hysteria2,
+    Tuic,
+    Anytls,
+    Naive,
+    Socks,
+    Http,
+    Mieru,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Format {
+    Clash,
+    SingBox,
+    Surge,
+    QuantumultX,
+    Base64,
+    Loon,
+    Stash,
+    Surfboard,
+    Shadowrocket,
+    Shadowsocks,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Transport {
+    pub kind: String,
+    pub path: String,
+    pub host: String,
+    pub service_name: String,
+    pub max_early_data: u32,
+    pub early_data_header_name: String,
+    pub mode: String,
+    pub extra: serde_json::Value,
+}
+impl Default for Transport {
+    fn default() -> Self {
+        Self {
+            kind: "tcp".into(),
+            path: "/".into(),
+            host: String::new(),
+            service_name: String::new(),
+            max_early_data: 0,
+            early_data_header_name: String::new(),
+            mode: "auto".into(),
+            extra: serde_json::json!({}),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tls {
+    pub enabled: bool,
+    pub server_name: String,
+    pub insecure: bool,
+    pub alpn: Vec<String>,
+    pub fingerprint: String,
+    pub reality_public_key: String,
+    pub reality_short_id: String,
+    pub ech: Ech,
+}
+
+/// Private ECH keys never enter the subscription model.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Ech {
+    pub enabled: bool,
+    pub config: String,
+    pub query_server_name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Ss2022 {
+    /// Shared identity key for this multi-user server; subscriber receives server:user keys.
+    pub server_key: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Sip003 {
+    pub enabled: bool,
+    pub host: String,
+    pub path: String,
+    pub tls: bool,
+    pub mux: bool,
+}
+impl<'de> Deserialize<'de> for Sip003 {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        // Derived struct deserializers also accept JSON sequences. This public
+        // boundary must match the strict object accepted by the TypeScript API.
+        let object = serde_json::Map::<String, serde_json::Value>::deserialize(deserializer)?;
+        #[derive(Deserialize)]
+        #[serde(default, deny_unknown_fields)]
+        struct Fields {
+            enabled: bool,
+            host: String,
+            path: String,
+            tls: bool,
+            mux: bool,
+        }
+        impl Default for Fields {
+            fn default() -> Self {
+                Self {
+                    enabled: false,
+                    host: String::new(),
+                    path: "/".into(),
+                    tls: false,
+                    mux: true,
+                }
+            }
+        }
+        let fields: Fields = serde_json::from_value(serde_json::Value::Object(object))
+            .map_err(serde::de::Error::custom)?;
+        Ok(Self {
+            enabled: fields.enabled,
+            host: fields.host,
+            path: fields.path,
+            tls: fields.tls,
+            mux: fields.mux,
+        })
+    }
+}
+impl Default for Sip003 {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            host: String::new(),
+            path: "/".into(),
+            tls: false,
+            mux: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HysteriaObfs {
+    pub enabled: bool,
+    pub password: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Hysteria2Settings {
+    pub obfs: HysteriaObfs,
+    pub up_mbps: u32,
+    pub down_mbps: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TuicSettings {
+    pub congestion_control: String,
+    pub udp_relay_mode: String,
+}
+
+impl Default for TuicSettings {
+    fn default() -> Self {
+        Self {
+            congestion_control: "bbr".into(),
+            udp_relay_mode: "native".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "serde_json::Value")]
+pub struct MieruSettings {
+    pub transport: String,
+    pub traffic_pattern: String,
+}
+
+impl Default for MieruSettings {
+    fn default() -> Self {
+        Self {
+            transport: "TCP".into(),
+            traffic_pattern: String::new(),
+        }
+    }
+}
+
+impl TryFrom<serde_json::Value> for MieruSettings {
+    type Error = String;
+    fn try_from(value: serde_json::Value) -> Result<Self, Self::Error> {
+        if !value.is_object() {
+            return Err("Mieru settings must be an object".into());
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            #[serde(default = "mieru_transport")]
+            transport: String,
+            #[serde(default)]
+            traffic_pattern: String,
+        }
+        fn mieru_transport() -> String {
+            "TCP".into()
+        }
+        let f: Fields =
+            serde_json::from_value(value).map_err(|_| "Invalid Mieru settings".to_owned())?;
+        Ok(Self {
+            transport: f.transport,
+            traffic_pattern: f.traffic_pattern,
+        })
+    }
+}
+
+/// Only public TLS settings enter the renderer. Private node keys have no field here.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Node {
+    pub id: u32,
+    /// Persistent server UUID used by SIP008; legacy formats do not require it.
+    #[serde(default)]
+    pub subscription_id: String,
+    pub name: String,
+    pub protocol: Protocol,
+    pub host: String,
+    pub port: u16,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub transport: Transport,
+    #[serde(default)]
+    pub tls: Tls,
+    #[serde(default = "default_cipher")]
+    pub cipher: String,
+    #[serde(default)]
+    pub flow: String,
+    #[serde(default)]
+    pub ss2022: Ss2022,
+    #[serde(default)]
+    pub sip003: Sip003,
+    #[serde(default)]
+    pub hysteria2: Hysteria2Settings,
+    #[serde(default)]
+    pub tuic: TuicSettings,
+    #[serde(default)]
+    pub mieru: MieruSettings,
+    #[serde(default = "default_encryption")]
+    pub encryption: String,
+}
+
+fn default_encryption() -> String {
+    "none".into()
+}
+
+fn default_cipher() -> String {
+    "aes-128-gcm".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubscriptionInput {
+    pub format: Format,
+    pub credential: String,
+    pub nodes: Vec<Node>,
+    #[serde(default)]
+    pub include: Vec<String>,
+    #[serde(default)]
+    pub exclude: Vec<String>,
+    #[serde(default)]
+    pub types: Vec<Protocol>,
+    #[serde(default)]
+    pub template: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SubscriptionOutput {
+    pub content: String,
+    pub content_type: String,
+    pub count: usize,
+    pub warnings: Vec<String>,
+}

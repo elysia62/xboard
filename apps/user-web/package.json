@@ -1,0 +1,17 @@
+{
+  "name": "@xboard/user-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@xboard/contracts": "workspace:*",
+    "@xboard/api-client": "workspace:*",
+    "@xboard/ui": "workspace:*",
+    "@xboard/wasm": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

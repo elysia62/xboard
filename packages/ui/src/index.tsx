@@ -1,0 +1,1260 @@
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+  useId,
+  cloneElement,
+  isValidElement,
+  type ReactElement,
+  type ReactNode,
+  type FormEvent,
+  type ButtonHTMLAttributes,
+  type InputHTMLAttributes,
+} from "react";
+import {
+  api,
+  ApiError,
+  USER,
+  PASSPORT,
+  type UserProfile,
+  type SiteConfig,
+  type TrafficDay,
+  type ResetPolicy,
+  type PlanResetPolicy,
+} from "@xboard/api-client";
+export { NoticeContent } from "./NoticeContent";
+
+export const messageOf = (error: unknown) =>
+  error instanceof Error ? error.message : "操作失败，请稍后重试。";
+export const bytes = (n: number) => {
+  if (!Number.isFinite(n) || n <= 0) return "0 B";
+  const index = Math.min(4, Math.floor(Math.log(n) / Math.log(1024)));
+  return `${(n / 1024 ** index).toLocaleString("zh-CN", { maximumFractionDigits: index > 0 ? 2 : 0 })} ${["B", "KiB", "MiB", "GiB", "TiB"][index]}`;
+};
+export const date = (n: number | null, time = false) =>
+  n === null
+    ? "不限时"
+    : new Date(n * 1000).toLocaleString("zh-CN", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        ...(time ? { hour: "2-digit", minute: "2-digit" } : {}),
+      });
+export const dateUtc = (value: number | null | undefined) =>
+  value === null || value === undefined
+    ? "无自动重置计划"
+    : new Date(value * 1000).toISOString().slice(0, 16).replace("T", " ") +
+      " UTC";
+export const resetPolicyNames: Record<ResetPolicy, string> = {
+  monthly: "按订阅日每月重置",
+  first_day_month: "每月 1 日重置",
+  first_day_year: "每年 1 月 1 日重置",
+  yearly: "按订阅日期每年重置",
+  never: "不自动重置",
+};
+export const planResetPolicyNames: Record<PlanResetPolicy, string> = {
+  ...resetPolicyNames,
+  inherit: "跟随系统默认",
+};
+export const resetPolicyDescriptions: Record<PlanResetPolicy, string> = {
+  monthly:
+    "按权益生效或套餐变更时的 UTC 日期每月重置，目标月没有该日期时使用月末。",
+  first_day_month: "每月 1 日按 UTC 日历重置本周期用量。",
+  first_day_year: "每年 1 月 1 日按 UTC 日历重置本周期用量。",
+  yearly: "按权益生效或套餐变更时的 UTC 月日每年重置；闰日按目标年的月末处理。",
+  never: "保留累计用量，直到权益操作明确包含重置，或由管理员执行重置。",
+  inherit:
+    "创建新权益时采用系统默认策略。系统设置变化不会直接修改当前生效的权益。",
+};
+export const resetSourceNames = {
+  cron: "自动重置",
+  order: "历史重置",
+  admin: "管理员重置",
+} as const;
+export const formatNames = {
+  clash: "Clash / Mihomo",
+  sing_box: "Sing-box",
+  surge: "Surge",
+  quantumult_x: "Quantumult X",
+  base64: "通用订阅",
+  loon: "Loon",
+  stash: "Stash",
+  surfboard: "Surfboard",
+  shadowrocket: "Shadowrocket",
+  shadowsocks: "Shadowsocks (SIP008)",
+} as const;
+
+export function useQuery<T>(path: string | null) {
+  const [state, setState] = useState<{
+    path: string | null;
+    data: T | null;
+    error: string;
+    loading: boolean;
+  }>({ path, data: null, error: "", loading: !!path });
+  const [version, setVersion] = useState(0);
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
+  useEffect(() => {
+    if (!path) {
+      setState({ path, data: null, error: "", loading: false });
+      return;
+    }
+    const controller = new AbortController();
+    setState((previous) => ({
+      path,
+      data: previous.path === path ? previous.data : null,
+      error: "",
+      loading: true,
+    }));
+    api
+      .get<T>(path, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted)
+          setState({ path, data, error: "", loading: false });
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted)
+          setState((previous) => ({
+            ...previous,
+            error: messageOf(error),
+            loading: false,
+          }));
+      });
+    return () => controller.abort();
+  }, [path, version]);
+  // Changing a page or filter never renders a response from the previous key.
+  return state.path === path
+    ? { ...state, reload }
+    : { path, data: null, error: "", loading: !!path, reload };
+}
+
+/** Keep retries of the same draft idempotent; editing the draft creates a new intent. */
+export function useRequestId() {
+  const previous = useRef<{ signature: string; id: string } | null>(null);
+  const forPayload = (payload: unknown) => {
+    const signature = JSON.stringify(payload);
+    if (!previous.current || previous.current.signature !== signature)
+      previous.current = { signature, id: crypto.randomUUID() };
+    return previous.current.id;
+  };
+  return {
+    forPayload,
+    reset: () => {
+      previous.current = null;
+    },
+  };
+}
+
+export function useSession() {
+  const [user, updateUser] = useState<UserProfile | null>(null),
+    [loading, setLoading] = useState(true),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState("");
+  const currentUser = useRef<UserProfile | null>(null);
+  const pending = useRef<AbortController | null>(null);
+  const sessionChannel = useRef<BroadcastChannel | null>(null);
+  const setUser = useCallback((value: UserProfile | null, announce = true) => {
+    pending.current?.abort();
+    currentUser.current = value;
+    updateUser(value);
+    setError("");
+    setNotice("");
+    setLoading(false);
+    // The HttpOnly cookie is shared by both applications; never broadcast credentials.
+    if (announce) sessionChannel.current?.postMessage("session-changed");
+  }, []);
+  const endSession = useCallback(
+    (message = "", announce = true) => {
+      setUser(null, announce);
+      setNotice(message);
+    },
+    [setUser],
+  );
+  const refresh = useCallback(async () => {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    try {
+      const result = await api.get<UserProfile>(
+        USER + "/info",
+        controller.signal,
+      );
+      if (!controller.signal.aborted) {
+        currentUser.current = result;
+        updateUser(result);
+        setError("");
+      }
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      if (e instanceof ApiError && e.status === 401) endSession("", false);
+      else setError(messageOf(e));
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }, [endSession]);
+  useEffect(() => {
+    const expired = () =>
+      endSession(currentUser.current ? "登录已失效，请重新登录。" : "", false);
+    window.addEventListener("xboard:unauthenticated", expired);
+    const recheck = () => {
+      pending.current?.abort();
+      currentUser.current = null;
+      updateUser(null);
+      setError("");
+      setNotice("");
+      setLoading(true);
+      void refresh();
+    };
+    if (typeof BroadcastChannel !== "undefined") {
+      const channel = new BroadcastChannel("xboard-session");
+      channel.onmessage = (event: MessageEvent<unknown>) => {
+        if (event.data === "session-changed") recheck();
+      };
+      sessionChannel.current = channel;
+    }
+    const focused = () => {
+      void refresh();
+    };
+    window.addEventListener("focus", focused);
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) recheck();
+    };
+    window.addEventListener("pageshow", restored);
+    void refresh();
+    return () => {
+      pending.current?.abort();
+      sessionChannel.current?.close();
+      sessionChannel.current = null;
+      window.removeEventListener("xboard:unauthenticated", expired);
+      window.removeEventListener("focus", focused);
+      window.removeEventListener("pageshow", restored);
+    };
+  }, [refresh, endSession]);
+  const logout = async () => {
+    await api.post(USER + "/logout");
+    endSession();
+  };
+  return { user, loading, error, notice, refresh, logout, setUser, endSession };
+}
+
+export function appHref(to: string, basePath = "") {
+  const base = basePath.replace(/\/$/, "");
+  return base + (to.startsWith("/") ? to : "/" + to);
+}
+
+function applicationPath(base: string) {
+  const pathname = window.location.pathname.replace(/\/+$/, "") || "/";
+  return base && (pathname === base || pathname.startsWith(base + "/"))
+    ? pathname.slice(base.length) || "/"
+    : pathname;
+}
+
+export function useRoute(basePath = "") {
+  const base = basePath.replace(/\/$/, "");
+  const [path, setPath] = useState(() => applicationPath(base));
+  useEffect(() => {
+    const change = () => setPath(applicationPath(base));
+    window.addEventListener("popstate", change);
+    return () => window.removeEventListener("popstate", change);
+  }, [base]);
+  const navigate = (to: string) => {
+    window.history.pushState({}, "", appHref(to, base));
+    setPath(applicationPath(base));
+    window.scrollTo({ top: 0 });
+  };
+  return { path, navigate };
+}
+
+export type IconName =
+  | "grid"
+  | "globe"
+  | "layers"
+  | "gift"
+  | "message"
+  | "settings"
+  | "users"
+  | "chart"
+  | "bell"
+  | "shield"
+  | "logout"
+  | "arrow"
+  | "plus"
+  | "copy"
+  | "check"
+  | "close"
+  | "menu"
+  | "refresh"
+  | "download"
+  | "search";
+const paths: Record<IconName, ReactNode> = {
+  grid: (
+    <>
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      <rect x="14" y="14" width="7" height="7" rx="1.5" />
+    </>
+  ),
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <ellipse cx="12" cy="12" rx="4" ry="9" />
+      <path d="M3 12h18M5 7h14M5 17h14" />
+    </>
+  ),
+  layers: (
+    <>
+      <path d="m12 3 10 5-10 5L2 8l10-5ZM2 12l10 5 10-5M2 16l10 5 10-5" />
+    </>
+  ),
+  gift: (
+    <>
+      <path d="M3 8h18v4H3zM5 12v9h14v-9M12 8v13" />
+      <path d="M12 8C2 8 5-1 10 4l2 4ZM12 8c10 0 7-9 2-4l-2 4Z" />
+    </>
+  ),
+  message: <path d="M21 11a9 9 0 0 1-9 9H4l-3 2 2-7A9 9 0 1 1 21 11Z" />,
+  settings: (
+    <>
+      <path d="M4 7h16M4 17h16" />
+      <circle cx="9" cy="7" r="3" />
+      <circle cx="15" cy="17" r="3" />
+    </>
+  ),
+  users: (
+    <>
+      <circle cx="9" cy="7" r="4" />
+      <path d="M2 21v-3a7 7 0 0 1 14 0v3M16 3a4 4 0 0 1 0 8M19 14a6 6 0 0 1 3 7" />
+    </>
+  ),
+  chart: (
+    <>
+      <path d="M3 3v18h19M7 16l5-6 4 3 5-8" />
+    </>
+  ),
+  bell: (
+    <>
+      <path d="M6 9a6 6 0 0 1 12 0c0 8 3 8 3 9H3c0-1 3-1 3-9ZM10 22h4" />
+    </>
+  ),
+  shield: (
+    <>
+      <path d="m12 2 9 4v6c0 6-9 10-9 10S3 18 3 12V6l9-4Z" />
+      <path d="m8 12 3 3 5-6" />
+    </>
+  ),
+  logout: (
+    <>
+      <path d="M9 3H3v18h6M9 12h13m-5-5 5 5-5 5" />
+    </>
+  ),
+  arrow: <path d="M4 12h16m-6-6 6 6-6 6" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  copy: (
+    <>
+      <rect x="8" y="8" width="12" height="13" rx="2" />
+      <path d="M15 8V3H3v12h5" />
+    </>
+  ),
+  check: <path d="m4 12 5 5L20 6" />,
+  close: <path d="m6 6 12 12M6 18 18 6" />,
+  menu: <path d="M3 6h18M3 12h18M3 18h18" />,
+  refresh: (
+    <>
+      <path d="M20 8a9 9 0 1 0 1 8M20 3v6h-6" />
+    </>
+  ),
+  download: <path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4" />,
+  search: (
+    <>
+      <circle cx="10" cy="10" r="7" />
+      <path d="m15 15 7 7" />
+    </>
+  ),
+};
+export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {paths[name]}
+    </svg>
+  );
+}
+export function Button({
+  children,
+  loading,
+  variant = "primary",
+  type = "button",
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  loading?: boolean;
+  variant?: "primary" | "secondary" | "ghost" | "danger";
+}) {
+  return (
+    <button
+      {...props}
+      type={type}
+      className={`button button-${variant} ${props.className ?? ""}`}
+      disabled={props.disabled || loading}
+    >
+      {loading && <span className="spinner" />}
+      {children}
+    </button>
+  );
+}
+export function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string | undefined;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const control = isValidElement(children)
+    ? cloneElement(
+        children as ReactElement<{ id: string; "aria-describedby"?: string }>,
+        {
+          id,
+          ...(hint ? { "aria-describedby": id + "-hint" } : {}),
+        },
+      )
+    : children;
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      {control}
+      {hint && <small id={id + "-hint"}>{hint}</small>}
+    </div>
+  );
+}
+export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
+  return <input {...props} className={`input ${props.className ?? ""}`} />;
+}
+export function Alert({
+  children,
+  kind = "error",
+}: {
+  children: ReactNode;
+  kind?: "error" | "success" | "info";
+}) {
+  return (
+    <div
+      className={`alert alert-${kind}`}
+      role={kind === "error" ? "alert" : "status"}
+    >
+      {children}
+    </div>
+  );
+}
+export function Loading() {
+  return (
+    <div className="loading" role="status">
+      <span className="spinner" />
+      正在加载…
+    </div>
+  );
+}
+export function Empty({
+  title = "暂无数据",
+  description = "数据准备好后会显示在这里。",
+  action,
+}: {
+  title?: string;
+  description?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="empty">
+      <div className="empty-icon">
+        <Icon name="layers" size={28} />
+      </div>
+      <h3>{title}</h3>
+      <p>{description}</p>
+      {action}
+    </div>
+  );
+}
+export function PageHeader({
+  eyebrow,
+  title,
+  description,
+  action,
+}: {
+  eyebrow?: string;
+  title: string;
+  description: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="page-header">
+      <div>
+        {eyebrow && <span className="eyebrow">{eyebrow}</span>}
+        <h1>{title}</h1>
+        <p>{description}</p>
+      </div>
+      {action && <div className="page-action">{action}</div>}
+    </div>
+  );
+}
+export function Panel({
+  title,
+  description,
+  action,
+  children,
+  className = "",
+}: {
+  title?: string;
+  description?: string;
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={`panel ${className}`}>
+      {title && (
+        <div className="panel-heading">
+          <div>
+            <h2>{title}</h2>
+            {description && <p>{description}</p>}
+          </div>
+          {action}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+export function Stat({
+  label,
+  value,
+  detail,
+  icon,
+}: {
+  label: string;
+  value: ReactNode;
+  detail: string;
+  icon: IconName;
+}) {
+  return (
+    <div className="stat">
+      <div className="stat-top">
+        <span>{label}</span>
+        <Icon name={icon} />
+      </div>
+      <strong
+        className={
+          typeof value === "string" && value.length > 9 ? "stat-compact" : ""
+        }
+      >
+        {value}
+      </strong>
+      <small>{detail}</small>
+    </div>
+  );
+}
+export function Badge({
+  children,
+  tone = "neutral",
+}: {
+  children: ReactNode;
+  tone?: "neutral" | "green" | "amber" | "red";
+}) {
+  return <span className={`badge badge-${tone}`}>{children}</span>;
+}
+export function QueryState({
+  loading,
+  error,
+  retry,
+  children,
+}: {
+  loading: boolean;
+  error: string;
+  retry: () => void;
+  children: ReactNode;
+}) {
+  if (loading) return <Loading />;
+  if (error)
+    return (
+      <div className="stack">
+        <Alert>{error}</Alert>
+        <Button variant="secondary" onClick={retry}>
+          重试
+        </Button>
+      </div>
+    );
+  return <>{children}</>;
+}
+export function Pager({
+  page,
+  count,
+  onChange,
+}: {
+  page: number;
+  count: number;
+  onChange: (page: number) => void;
+}) {
+  return (
+    <div className="pager">
+      <span>
+        第 {page} 页 · 本页 {count} 条
+      </span>
+      <Button
+        variant="ghost"
+        disabled={page <= 1}
+        onClick={() => onChange(page - 1)}
+      >
+        上一页
+      </Button>
+      <Button
+        variant="ghost"
+        disabled={count < 50}
+        onClick={() => onChange(page + 1)}
+      >
+        下一页
+      </Button>
+    </div>
+  );
+}
+export function CopyButton({
+  value,
+  label = "复制",
+}: {
+  value: string;
+  label?: string;
+}) {
+  const [copied, setCopied] = useState(false),
+    [error, setError] = useState("");
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    setCopied(false);
+    setError("");
+    return () => clearTimeout(timer.current);
+  }, [value]);
+  const copy = async () => {
+    try {
+      if (!navigator.clipboard) throw new Error("clipboard_unavailable");
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setError("");
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError("无法访问剪贴板，请手动复制。");
+    }
+  };
+  return (
+    <>
+      <Button
+        variant="secondary"
+        disabled={!value}
+        onClick={() => {
+          void copy();
+        }}
+      >
+        <Icon name={copied ? "check" : "copy"} size={16} />
+        {copied ? "已复制" : label}
+      </Button>
+      {error && <small role="alert">{error}</small>}
+    </>
+  );
+}
+export function Modal({
+  title,
+  children,
+  onClose,
+  wide = false,
+}: {
+  title: string;
+  children: ReactNode;
+  onClose: () => void;
+  wide?: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    const el = ref.current;
+    el?.showModal();
+    return () => el?.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      className={`modal ${wide ? "modal-wide" : ""}`}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      <div className="modal-title">
+        <h2 id={titleId}>{title}</h2>
+        <button className="icon-button" onClick={onClose} aria-label="关闭">
+          <Icon name="close" />
+        </button>
+      </div>
+      {children}
+    </dialog>
+  );
+}
+
+export interface NavItem {
+  path: string;
+  label: string;
+  icon: IconName;
+}
+export function Shell({
+  children,
+  nav,
+  path,
+  navigate,
+  user,
+  onLogout,
+  admin = false,
+  basePath = "",
+}: {
+  children: ReactNode;
+  nav: NavItem[];
+  path: string;
+  navigate: (to: string) => void;
+  user: UserProfile;
+  onLogout: () => Promise<void>;
+  admin?: boolean;
+  basePath?: string;
+}) {
+  const [open, setOpen] = useState(false),
+    [error, setError] = useState("");
+  const title = nav.find((n) => n.path === path)?.label ?? nav[0]?.label;
+  return (
+    <div className="app-shell" key={user.id}>
+      {open && (
+        <button
+          className="sidebar-overlay"
+          aria-label="关闭菜单"
+          onClick={() => setOpen(false)}
+        />
+      )}
+      <aside className={`sidebar ${open ? "sidebar-open" : ""}`}>
+        <a
+          href={appHref("/", basePath)}
+          className="brand"
+          onClick={(e) => {
+            if (
+              e.button !== 0 ||
+              e.metaKey ||
+              e.ctrlKey ||
+              e.shiftKey ||
+              e.altKey
+            )
+              return;
+            e.preventDefault();
+            navigate("/");
+            setOpen(false);
+          }}
+        >
+          <span className="brand-mark">
+            x<span>↗</span>
+          </span>
+          <span>
+            Xboard
+            <span className="brand-sub">
+              {admin ? "CONTROL CENTER" : "YOUR CONNECTION"}
+            </span>
+          </span>
+        </a>
+        <div className="nav-caption">{admin ? "工作空间" : "我的空间"}</div>
+        <nav>
+          {nav.map((n) => (
+            <a
+              key={n.path}
+              href={appHref(n.path, basePath)}
+              aria-current={path === n.path ? "page" : undefined}
+              className={path === n.path ? "nav-item active" : "nav-item"}
+              onClick={(e) => {
+                if (
+                  e.button !== 0 ||
+                  e.metaKey ||
+                  e.ctrlKey ||
+                  e.shiftKey ||
+                  e.altKey
+                )
+                  return;
+                e.preventDefault();
+                navigate(n.path);
+                setOpen(false);
+              }}
+            >
+              <Icon name={n.icon} />
+              <span>{n.label}</span>
+              {path === n.path && <span className="nav-dot" />}
+            </a>
+          ))}
+        </nav>
+        <div className="sidebar-footer">
+          <div className="sidebar-note">
+            <span className="pulse-dot" />
+            <span>{admin ? "管理控制台" : "让连接，自由发生"}</span>
+          </div>
+          <div className="account">
+            <span className="avatar">
+              {user.email.slice(0, 1).toUpperCase()}
+            </span>
+            <div>
+              <strong>{user.email.split("@")[0]}</strong>
+              <span>{admin ? "管理员" : "个人账户"}</span>
+            </div>
+            <button
+              className="icon-button"
+              aria-label="退出登录"
+              onClick={() => {
+                void onLogout().catch((e) => setError(messageOf(e)));
+              }}
+            >
+              <Icon name="logout" size={18} />
+            </button>
+          </div>
+          {error && <small className="sidebar-error">{error}</small>}
+        </div>
+      </aside>
+      <div className="workspace">
+        <header className="topbar">
+          <div className="breadcrumb">
+            <button
+              className="icon-button mobile-menu"
+              aria-label="打开菜单"
+              onClick={() => setOpen(!open)}
+            >
+              <Icon name="menu" />
+            </button>
+            <span>{admin ? "管理控制台" : "用户中心"}</span>
+            <span>/</span>
+            <strong>{title}</strong>
+          </div>
+          <div className="topbar-right">
+            <span className="topbar-date">
+              {new Date().toLocaleDateString("zh-CN", {
+                month: "long",
+                day: "numeric",
+                weekday: "long",
+              })}
+            </span>
+            <span className="avatar avatar-small">
+              {user.email.slice(0, 1).toUpperCase()}
+            </span>
+          </div>
+        </header>
+        <main className="main-content">{children}</main>
+        <footer className="app-footer">
+          <span>Xboard Edge</span>
+          <span>连接每一种可能</span>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+export function AuthScreen({
+  admin = false,
+  onAuthenticated,
+  initialNotice = "",
+}: {
+  initialNotice?: string;
+  admin?: boolean;
+  onAuthenticated: (user: UserProfile) => void;
+}) {
+  const [mode, setMode] = useState<"login" | "register" | "reset">("login"),
+    [email, setEmail] = useState(""),
+    [code, setCode] = useState(""),
+    [sending, setSending] = useState(false),
+    [countdown, setCountdown] = useState(0),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState(initialNotice);
+  const config = useQuery<SiteConfig>("/api/v1/guest/comm/config");
+  const register = mode === "register",
+    reset = mode === "reset";
+  const requiresCode =
+    reset || (register && !!config.data?.email_verify_required);
+  const allowedDomains = config.data?.email_whitelist_enable
+    ? (config.data.email_whitelist_suffix ?? [])
+    : [];
+  const checkRegistration = (address: string) => {
+    if (!config.data?.registration_open)
+      throw new Error("暂未开放注册，请稍后再试。");
+    if (
+      config.data.email_whitelist_enable &&
+      !allowedDomains.includes(
+        address.trim().split("@").at(-1)?.toLowerCase() ?? "",
+      )
+    )
+      throw new Error(
+        "该邮箱域名不在允许注册的名单中，请使用下方列出的邮箱域名。",
+      );
+  };
+  useEffect(() => {
+    if (!countdown) return;
+    const timer = setTimeout(
+      () => setCountdown((n) => Math.max(0, n - 1)),
+      1000,
+    );
+    return () => clearTimeout(timer);
+  }, [countdown]);
+  const switchMode = (next: typeof mode) => {
+    setMode(next);
+    setCode("");
+    setError("");
+    setNotice("");
+  };
+  const sendCode = async () => {
+    setSending(true);
+    setError("");
+    setNotice("");
+    try {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+        throw new Error("请先输入有效的邮箱地址。");
+      if (register) checkRegistration(email);
+      await api.post("/api/v1/passport/comm/sendEmailVerify", {
+        email: email.trim(),
+        purpose: reset ? "reset_password" : "register",
+      });
+      setNotice("如果邮箱符合条件，验证码将发送至该邮箱，请检查收件箱。");
+      setCountdown(60);
+    } catch (error) {
+      setError(messageOf(error));
+    } finally {
+      setSending(false);
+    }
+  };
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const form = new FormData(e.currentTarget),
+      submittedEmail = String(form.get("email") ?? "").trim(),
+      password = String(form.get("password") ?? "");
+    try {
+      if (register) {
+        checkRegistration(submittedEmail);
+        await api.post(PASSPORT + "/register", {
+          email: submittedEmail,
+          password,
+          ...(code ? { email_code: code } : {}),
+        });
+        setMode("login");
+        setCode("");
+        setNotice("注册成功，请使用新账户登录。");
+      } else if (reset) {
+        if (password !== String(form.get("confirm") ?? ""))
+          throw new Error("两次输入的新密码不一致。");
+        await api.post(PASSPORT + "/forget", {
+          email: submittedEmail,
+          email_code: code,
+          password,
+        });
+        setMode("login");
+        setCode("");
+        setNotice("密码已重置，请使用新密码登录。");
+      } else {
+        const result = await api.post<{ user: UserProfile; is_admin: boolean }>(
+          PASSPORT + "/login",
+          { email: submittedEmail, password },
+        );
+        if (admin && !result.is_admin) {
+          await api.post(USER + "/logout");
+          throw new Error("此账户没有管理权限，请使用管理员账户登录。");
+        }
+        onAuthenticated(result.user);
+      }
+    } catch (e) {
+      setError(messageOf(e));
+      if (register) config.reload();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="auth-layout">
+      <section className="auth-visual">
+        <div className="brand">
+          <span className="brand-mark">
+            x<span>↗</span>
+          </span>
+          <span>
+            Xboard
+            <span className="brand-sub">
+              {admin ? "CONTROL CENTER" : "YOUR CONNECTION"}
+            </span>
+          </span>
+        </div>
+        <div className="auth-art" aria-hidden="true">
+          <span className="orbit orbit-one" />
+          <span className="orbit orbit-two" />
+          <span className="orbit orbit-three" />
+          <div className="orbital-center">
+            <Icon name="globe" size={82} />
+          </div>
+          <i className="orbit-dot dot-one" />
+          <i className="orbit-dot dot-two" />
+          <i className="orbit-dot dot-three" />
+        </div>
+        <div className="auth-copy">
+          <span className="eyebrow">
+            {admin ? "EVERYTHING IN ONE PLACE" : "BEYOND BOUNDARIES"}
+          </span>
+          <h1>
+            {admin ? (
+              <>
+                每一次连接，
+                <br />
+                尽在掌握。
+              </>
+            ) : (
+              <>
+                保持连接，
+                <br />
+                探索更大的世界。
+              </>
+            )}
+          </h1>
+          <p>
+            {admin
+              ? "统一管理用户、节点与订阅，让日常运营更从容。"
+              : "从这里出发，管理你的订阅，连接新的可能。"}
+          </p>
+        </div>
+        <span className="auth-copyright">
+          Xboard Edge · {new Date().getFullYear()}
+        </span>
+      </section>
+      <section className="auth-panel">
+        <div className="auth-form">
+          <span className="auth-badge">
+            {admin ? "管理员入口" : (config.data?.site_name ?? "Xboard Edge")}
+          </span>
+          <h2>
+            {register ? "创建你的账户" : reset ? "找回账户密码" : "欢迎回来"}
+          </h2>
+          <p>
+            {reset
+              ? "通过邮箱验证码设置一个新密码。"
+              : register
+                ? "简单几步，开启连接。"
+                : admin
+                  ? "登录管理控制台，查看服务运行情况。"
+                  : "登录后继续管理你的订阅。"}
+          </p>
+          <form
+            onSubmit={(e) => {
+              void submit(e);
+            }}
+            className="stack"
+          >
+            {error && <Alert>{error}</Alert>}
+            {notice && <Alert kind="success">{notice}</Alert>}
+            {register && config.error && (
+              <Alert>
+                无法读取注册规则。
+                <Button variant="ghost" onClick={config.reload}>
+                  重新加载
+                </Button>
+              </Alert>
+            )}
+            {register && config.data?.email_whitelist_enable && (
+              <p className="tiny muted">
+                允许注册的邮箱域名：{allowedDomains.join("、")}
+                。仅匹配完整域名，不包含其子域名。
+              </p>
+            )}
+            <Field label="邮箱地址">
+              <Input
+                name="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                type="email"
+                placeholder="you@example.com"
+                autoComplete="email"
+                required
+                maxLength={254}
+              />
+            </Field>
+            <Field
+              label={reset ? "新密码" : "密码"}
+              hint={
+                register || reset
+                  ? "至少 12 个字符，建议使用不同字符组合。"
+                  : undefined
+              }
+            >
+              <Input
+                name="password"
+                type="password"
+                placeholder="输入你的密码"
+                autoComplete={
+                  register || reset ? "new-password" : "current-password"
+                }
+                minLength={register || reset ? 12 : 1}
+                maxLength={128}
+                required
+              />
+            </Field>
+            {reset && (
+              <Field label="确认新密码">
+                <Input
+                  name="confirm"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={12}
+                  maxLength={128}
+                  required
+                />
+              </Field>
+            )}
+            {requiresCode && (
+              <div className="stack-sm">
+                <Field
+                  label="邮箱验证码"
+                  hint="输入邮件中的 12 位数字验证码，10 分钟内有效。"
+                >
+                  <Input
+                    name="email_code"
+                    value={code}
+                    onChange={(event) =>
+                      setCode(event.target.value.replace(/\D/g, ""))
+                    }
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]{12}"
+                    minLength={12}
+                    maxLength={12}
+                    required
+                  />
+                </Field>
+                <Button
+                  variant="secondary"
+                  loading={sending}
+                  disabled={
+                    countdown > 0 || busy || !config.data?.mail_available
+                  }
+                  onClick={() => {
+                    void sendCode();
+                  }}
+                >
+                  {countdown > 0 ? `${countdown} 秒后重发` : "发送验证码"}
+                </Button>
+                {config.data && !config.data.mail_available && (
+                  <Alert kind="info">
+                    站点尚未启用邮件服务，请联系管理员。
+                  </Alert>
+                )}
+              </div>
+            )}
+            <Button
+              loading={busy}
+              disabled={
+                sending ||
+                (requiresCode && !config.data?.mail_available) ||
+                (register &&
+                  (!config.data?.registration_open || !!config.error))
+              }
+              type="submit"
+              className="full-width"
+            >
+              {register ? "创建账户" : reset ? "重置密码" : "登录"}
+              <Icon name="arrow" size={18} />
+            </Button>
+          </form>
+          {mode === "login" && (
+            <div className="auth-switch">
+              <button onClick={() => switchMode("reset")}>忘记密码？</button>
+            </div>
+          )}
+          {reset && (
+            <div className="auth-switch">
+              <button onClick={() => switchMode("login")}>返回登录</button>
+            </div>
+          )}
+          {!reset &&
+            !admin &&
+            (register || (config.data?.registration_open ?? false)) && (
+              <div className="auth-switch">
+                {register ? "已经有账户？" : "还没有账户？"}
+                <button
+                  onClick={() => {
+                    switchMode(register ? "login" : "register");
+                  }}
+                >
+                  {register ? "立即登录" : "创建账户"}
+                </button>
+              </div>
+            )}
+          <div className="auth-security">
+            <Icon name="shield" size={16} />
+            安全连接，安心访问
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export function TrafficChart({ data }: { data: TrafficDay[] }) {
+  const sorted = [...data].sort((a, b) => a.day - b.day).slice(-14),
+    max = Math.max(1, ...sorted.map((d) => d.u + d.d));
+  if (!sorted.length)
+    return (
+      <Empty
+        title="还没有流量记录"
+        description="开始使用订阅后，每日流量会显示在这里。"
+      />
+    );
+  return (
+    <div className="traffic-chart">
+      <div className="chart-legend">
+        <span>
+          <i />
+          下载
+        </span>
+        <span>
+          <i />
+          上传
+        </span>
+      </div>
+      <div className="chart-bars">
+        {sorted.map((d) => (
+          <div
+            key={d.day}
+            className="chart-column"
+            title={`${date(d.day)} · 上传 ${bytes(d.u)} / 下载 ${bytes(d.d)}`}
+          >
+            <div className="chart-track">
+              <div
+                className="chart-bar"
+                style={{ height: `${Math.max(1, ((d.u + d.d) / max) * 100)}%` }}
+              >
+                <div
+                  className="chart-upload"
+                  style={{ height: `${(d.u / Math.max(1, d.u + d.d)) * 100}%` }}
+                />
+              </div>
+            </div>
+            <small>
+              {new Date(d.day * 1000).getUTCMonth() + 1}/
+              {new Date(d.day * 1000).getUTCDate()}
+            </small>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
