@@ -201,43 +201,8 @@ try {
     (await changed.json()).proxies[0]["ws-opts"]["max-early-data"],
     4096,
   );
-  // A row from the old schema stores ed in the path. Reading and editing normalize it.
-  await h.run(
-    "INSERT INTO v2_server(name,type,host,port,server_port,group_ids,protocol_settings) VALUES('Legacy early data','vless','legacy.example.test',443,8443,'[1]',?)",
-    JSON.stringify({
-      tls: { enabled: true },
-      transport: {
-        kind: "ws",
-        path: "/legacy?x=1&%65%64=1024",
-        host: "front.example.test",
-      },
-    }),
-  );
-  const legacy = (await list()).find((n) => n.name === "Legacy early data");
-  assert.equal(legacy.protocol_settings.transport.path, "/legacy?x=1");
-  assert.equal(legacy.protocol_settings.transport.max_early_data, 1024);
-  const publicLegacy = (await h.api(U + "/server/fetch", 2)).find(
-    (n) => n.id === legacy.id,
-  );
-  assert.deepEqual(publicLegacy.transport, legacy.protocol_settings.transport);
-  assert.equal(
-    (await (await nodeConfig(legacy.id)).json()).networkSettings.path,
-    "/legacy?x=1&ed=1024",
-  );
-  await update(legacy, legacy.protocol_settings.transport);
-  assert.equal(
-    JSON.parse(
-      (
-        await h.one(
-          "SELECT protocol_settings FROM v2_server WHERE id=?",
-          legacy.id,
-        )
-      ).protocol_settings,
-    ).transport.path,
-    "/legacy?x=1",
-  );
   console.log(
-    "✓ WS early-data fields, revision/cache/ETag changes and legacy path normalization preserve semantics and request queries",
+    "✓ explicit WS early-data fields, revision/cache/ETag changes preserve semantics and request queries",
   );
 
   for (const type of ["vmess", "trojan"]) {

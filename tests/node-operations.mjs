@@ -1,29 +1,12 @@
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { A, U, harness } from "./harness.mjs";
 import { serveWorker, browserOptions } from "./worker-server.mjs";
 
 const withBrowser = process.argv.includes("--browser");
-// Test the shared TypeScript arithmetic directly at exact UTC transitions.
-execFileSync(
-  "bun",
-  [
-    "-e",
-    `
-  import assert from "node:assert/strict";
-  import { effectiveRate, rateTimeRanges } from ${JSON.stringify(fileURLToPath(new URL("../packages/contracts/src/node-operations.ts", import.meta.url)))};
-  const ranges = rateTimeRanges.parse([{start:"08:00",end:"12:00",rate_bps:15000},{start:"12:00",end:"24:00",rate_bps:20000}]);
-  const at = (time) => Date.parse("2026-11-29T" + time + "Z") / 1000;
-  const rates = ["07:59:59","08:00:00","11:59:59","12:00:00","23:59:59","00:00:00"].map((time) => effectiveRate(10000, true, ranges, at(time)));
-  assert.deepEqual(rates, [10000,15000,15000,20000,20000,10000]);
-  assert.equal(effectiveRate(10000, false, ranges, at("09:00:00")), 10000);
-`,
-  ],
-  { timeout: 15000 },
-);
+// Exact UTC transitions are verified against the server WASM in traffic-preparation.mjs.
 const h = await harness(4, {}, { assets: withBrowser });
 const { api, run, one, mf } = h;
 let browser, server;

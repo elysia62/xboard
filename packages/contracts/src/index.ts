@@ -587,9 +587,6 @@ export const planInput = z.strictObject({
     .default(null),
   sort: safeInt.default(0),
 });
-export const trafficPayload = z
-  .record(z.string().regex(/^[1-9][0-9]{0,9}$/), z.tuple([safeInt, safeInt]))
-  .refine((v) => Object.keys(v).length <= 500, "Maximum 500 users per report");
 export const onlinePayload = z
   .record(
     z.string().regex(/^[1-9][0-9]{0,9}$/),

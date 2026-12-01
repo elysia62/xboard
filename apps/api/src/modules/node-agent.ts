@@ -1,18 +1,11 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import {
-  onlinePayload,
-  trafficPayload,
-  safeInt,
-  effectiveRate,
-  rateTimeRanges,
-  sip003Options,
-} from "@xboard/contracts";
-import { bill_bytes } from "@xboard/wasm/worker";
+import { onlinePayload, safeInt, sip003Options } from "@xboard/contracts";
 import type { AppEnv, Env, NodeContext } from "../env";
 import { machineGuard } from "./machines";
 import { readProtocolSettings } from "../lib/node-protocol";
 import { nodeIntervals } from "../lib/node-intervals";
+import { prepareTraffic } from "../lib/node-traffic";
 import {
   ApiError,
   body,
@@ -24,13 +17,6 @@ import {
 } from "../lib";
 
 export const nodeRoutes = new Hono<AppEnv>();
-function billedBytes(bytes: number, rate: number): number {
-  try {
-    return Number(bill_bytes(String(bytes), rate));
-  } catch {
-    throw new ApiError(422, "流量计费结果超出整数范围");
-  }
-}
 export type AuthenticatedNode = NodeContext & { last_seen_at: number | null };
 export async function authenticateNode(
   env: Env,
@@ -259,7 +245,7 @@ nodeRoutes.post("/push", async (c) => {
   const id = await ingestNodeUpdate(
     c.env,
     c.get("node"),
-    { traffic: await body(c, trafficPayload) },
+    { traffic: await body(c, z.unknown()) },
     c.req.raw.headers.get("x-report-id") ?? undefined,
   );
   c.header("X-Report-Id", id);
@@ -303,7 +289,7 @@ nodeRoutes.post("/status", async (c) => {
 });
 
 export interface NodeUpdate {
-  traffic?: z.infer<typeof trafficPayload>;
+  traffic?: unknown;
   alive?: z.infer<typeof onlinePayload>;
   online?: Record<string, number>;
   status?: Record<string, unknown>;
@@ -341,6 +327,10 @@ export async function ingestNodeUpdate(
     owner = crypto.randomUUID(),
     time = now(),
     d = db(env);
+  const traffic =
+    value.traffic === undefined
+      ? undefined
+      : prepareTraffic(value.traffic, node, time);
   const statements: D1PreparedStatement[] = [];
   const reportGate = combined
     ? "EXISTS(SELECT 1 FROM node_report_batch WHERE node_id=? AND report_id=? AND ingest_owner=?)"
@@ -380,27 +370,8 @@ export async function ingestNodeUpdate(
         ],
       ),
     );
-  if (value.traffic !== undefined) {
-    // Time is server UTC; only the first accepted batch applies its multiplier.
-    const rate = effectiveRate(
-      node.rate_bps,
-      node.rate_time_enable,
-      rateTimeRanges.parse(JSON.parse(node.rate_time_ranges)),
-      time,
-    );
-    // All arithmetic and payload validation finish before the first write.
-    const rows = Object.entries(value.traffic)
-      .sort(([a], [b]) => Number(a) - Number(b))
-      .map(([uid, [u, down]]) => [
-        Number(uid),
-        u,
-        down,
-        billedBytes(u, rate),
-        billedBytes(down, rate),
-      ]);
-    const hash = await digest(
-      JSON.stringify(rows.map((row) => row.slice(0, 3))),
-    );
+  if (traffic !== undefined) {
+    const hash = await digest(traffic.identity_json);
     // Zero deltas still belong to the batch identity, but need no accounting
     // event. Keep raw bytes in the predicate: a zero-rate node still has usage.
     statements.push(
@@ -422,7 +393,7 @@ export async function ingestNodeUpdate(
           node.id,
           batch,
           time,
-          JSON.stringify(rows),
+          traffic.rows_json,
           node.id,
           node.id,
           batch,
@@ -434,7 +405,7 @@ export async function ingestNodeUpdate(
     );
     // Count accepted raw traffic once per batch, independently of user billing
     // and node configuration revisions. Replays retain their original owner.
-    if (rows.some((row) => row[1]! > 0 || row[2]! > 0))
+    if (traffic.has_nonzero)
       statements.push(
         d.statement(
           `INSERT INTO node_traffic(node_id,u,d)

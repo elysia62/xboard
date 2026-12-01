@@ -109,6 +109,44 @@ try {
     u: 11,
     d: 22,
   });
+  for (const traffic of [
+    { 2: [-1, 1] },
+    { 2: [1, "2"] },
+    { 2147483648: [1, 2] },
+    [],
+  ]) {
+    const invalid = await connect(base);
+    await invalid.next("auth.success");
+    await invalid.next("sync.config");
+    await invalid.next("sync.users");
+    await invalid.next("sync.devices");
+    const closed = new Promise((resolve) =>
+      invalid.ws.addEventListener("close", resolve, { once: true }),
+    );
+    const invalidReport = randomUUID();
+    invalid.ws.send(
+      JSON.stringify({
+        event: "report.traffic",
+        report_id: invalidReport,
+        data: { traffic },
+      }),
+    );
+    assert.equal((await invalid.next("error")).data.code, 422);
+    await closed;
+    assert.equal(
+      (
+        await h.one(
+          "SELECT COUNT(*) AS n FROM traffic_batch WHERE batch_id=?",
+          invalidReport,
+        )
+      ).n,
+      0,
+    );
+    assert.deepEqual(await h.one("SELECT u,d FROM v2_user WHERE id=2"), {
+      u: 11,
+      d: 22,
+    });
+  }
   ws.send(
     JSON.stringify({ event: "report.devices", data: { 2: ["198.51.100.2"] } }),
   );

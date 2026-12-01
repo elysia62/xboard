@@ -65,7 +65,7 @@ XHTTP 路径含 `?` 时只保留通用 URI，Clash/Mihomo 输出会跳过该节�
 
 Clash/Mihomo 输出 `ws-opts.max-early-data` 和 `early-data-header-name`；Sing-box 输出 `transport.max_early_data` 和 `early_data_header_name`。通用 URI 和节点下发采用 Xray 约定：在原始路径查询参数后追加 `ed=N`，例如 `/proxy?token=example&ed=2048`；原有参数保持不变。
 
-新保存数据必须使用上面的两个显式字段。原始 `path` 不允许自带 `ed` 查询键，包括百分号编码的键和多次 `?` 后的键，避免双重配置产生歧义。API 读取旧记录及旧库导入时可把合法旧 `ed` 转成显式字段；Rust 的直接输入只接受规范结构。测试覆盖错误范围、错配 header 和恶意/歧义输入。参考 [Xray WebSocket early-data](https://xtls.github.io/en/config/transports/websocket.html)；项目的 4096 字节上限比 Xray 文档中的最大值更保守。
+新保存数据必须使用上面的两个显式字段。原始 `path` 不允许自带 `ed` 查询键，包括百分号编码的键和多次 `?` 后的键，避免双重配置产生歧义。运行时只读取当前规范结构，不再自动升级早期开发库中嵌入 `path` 的 `ed`；当前 Xboard 的显式离线导入仍在导入边界转换合法外部字段。Rust 的直接输入也只接受规范结构。测试覆盖错误范围、错配 header 和恶意/歧义输入。参考 [Xray WebSocket early-data](https://xtls.github.io/en/config/transports/websocket.html)；项目的 4096 字节上限比 Xray 文档中的最大值更保守。
 
 普通 WS 查询参数与 early-data 是两件事。WS 的路径仍含普通 `?query` 时，Sing-box 输出会跳过该节点；Mihomo 和通用 URI 保留查询参数。实测 Sing-box 1.14.6 的 `URLSetPath` 会把 `?` 编入路径，无法通过该 transport 的原生字段独立表达查询。路径无 query、early-data 使用显式字段时，两种客户端都已验证可用。参考 [Sing-box WebSocket 实现](https://github.com/SagerNet/sing-box/blob/v1.14.6/transport/v2raywebsocket/client.go)、[Sing URLSetPath](https://github.com/SagerNet/sing/blob/dev/protocol/http/link.go) 和 [Mihomo WebSocket 实现](https://github.com/MetaCubeX/mihomo/blob/v1.19.34/transport/vmess/websocket.go)。
 

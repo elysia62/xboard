@@ -39,7 +39,7 @@ API 实际运行在 workerd，Bun 负责工具链。Rust 编译到 `wasm32-unkno
 | subscription                                 | 节点 → 十种订阅格式、能力过滤                             | 两端    |
 | template / template_input / template_network | YAML/JSON 规范化、策略组 DAG、规则、DNS/TUN、授权节点组装 | 两端    |
 | protocol                                     | SS2022 格式与兼容密钥派生                                 | 两端    |
-| traffic                                      | 十进制字节串、整数倍率 → 精确字节串                       | Workers |
+| traffic                                      | 整批报告校验、UTC 分时倍率、定点计费、排序与幂等标识      | Workers |
 | crypto                                       | Argon2id、bcrypt 验证、通用 HMAC                          | Workers |
 | xboard-wasm                                  | wasm-bindgen、大小限制、错误边界                          | 两端    |
 
@@ -51,7 +51,7 @@ API 实际运行在 workerd，Bun 负责工具链。Rust 编译到 `wasm32-unkno
 
 本项目已经是一次部署、一个 Worker 版本。继续使用 TypeScript 管接口与存储、Rust 管共享计算和协议格式，能让浏览器与服务端复用相同校验与生成逻辑。两端分别构建 WASM，保留服务端密码处理与浏览器预览的边界。只有后端迁移带来的维护收益明确、且测量过启动时间、WASM 大小和跨边界调用开销后，再扩大 Rust 范围；不能仅凭“全部 WASM”推定更快或更省资源。
 
-相关平台边界见 [Cloudflare WebAssembly](https://developers.cloudflare.com/workers/runtime-apis/webassembly/) 和 [Static Assets](https://developers.cloudflare.com/workers/static-assets/)。本次新增 SIP008 仍由两端共享的 Rust 渲染器生成。
+相关平台边界见 [Cloudflare WebAssembly](https://developers.cloudflare.com/workers/runtime-apis/webassembly/) 和 [Static Assets](https://developers.cloudflare.com/workers/static-assets/)。SIP008 由两端共享的 Rust 渲染器生成。后端重写已将流量报告准备整体迁入服务器 WASM，删除 TS 重复计费/分时算法和旧的逐计数 WASM 导出，详见 [流量核心重写](traffic-core.md)。
 
 ## 事务
 
@@ -59,7 +59,7 @@ API 实际运行在 workerd，Bun 负责工具链。Rust 编译到 `wasm32-unkno
 
 续费先预览，再通过单条 INSERT SELECT 和触发器同时检查权益版本、套餐、绑定、有效时间和次数，延长期限、处理用量、消费次数、记录审计。重复请求返回原结果。
 
-节点上报验证节点或机器权限，Rust 精确计算倍率，D1 同事务写批次、流量事件、每日统计和在线快照。稳定 X-Report-Id 支持重试去重；无编号只能按独立增量处理。
+节点上报先验证节点或机器权限，再通过一次 `prepare_traffic_report` WASM 调用完成最多 500 个用户的校验、UTC 分时倍率、定点计费、排序与原始报告标识。TypeScript 保留外部协议适配、鉴权和 I/O，D1 同事务写批次、流量事件、每日统计和在线快照。稳定 X-Report-Id 支持重试去重；无编号只能按独立增量处理。
 
 ## 前端与构建
 

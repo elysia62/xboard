@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { id, onlinePayload, trafficPayload } from "@xboard/contracts";
+import { id, onlinePayload } from "@xboard/contracts";
 import type { AppEnv } from "../env";
 import { ApiError, db, digest, now } from "../lib";
 import { nodeIntervals } from "../lib/node-intervals";
@@ -312,7 +312,7 @@ nodeWebSocketRoutes.get("/ws", async (c) => {
           await ingestNodeUpdate(
             c.env,
             node,
-            { traffic: trafficPayload.parse(payload["traffic"] ?? payload) },
+            { traffic: payload["traffic"] ?? payload },
             message.report_id,
           );
           send("report.ack", {

@@ -45,9 +45,12 @@ pub fn generate_subscription(input: &str) -> Result<String, JsError> {
     serde_json::to_string(&result).map_err(|e| JsError::new(&e.to_string()))
 }
 
+#[cfg(feature = "server")]
 #[wasm_bindgen]
-pub fn bill_bytes(bytes: &str, rate_bps: u32) -> Result<String, JsError> {
-    xboard_core::traffic::bill_bytes(bytes, rate_bps).map_err(|e| JsError::new(&e))
+pub fn prepare_traffic_report(input: &str) -> Result<String, JsError> {
+    let report =
+        xboard_core::traffic::prepare_traffic_report(input).map_err(|e| JsError::new(&e))?;
+    serde_json::to_string(&report).map_err(|e| JsError::new(&e.to_string()))
 }
 
 #[wasm_bindgen]

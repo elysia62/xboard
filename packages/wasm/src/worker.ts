@@ -1,7 +1,7 @@
 import {
   initSync,
   generate_subscription,
-  bill_bytes,
+  prepare_traffic_report,
   hash_password,
   verify_password,
   verify_hmac,
@@ -19,7 +19,7 @@ import module from "../generated/worker/xboard_wasm_bg.wasm";
 initSync({ module });
 export {
   generate_subscription,
-  bill_bytes,
+  prepare_traffic_report,
   hash_password,
   verify_password,
   verify_hmac,

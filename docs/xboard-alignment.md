@@ -36,6 +36,8 @@ ECH 与 VLESS 新加密已提供后台配置、密钥生成/配对检查、节�
 
 Shadowsocks 已增加 v2ray-plugin WebSocket/WSS，支持明确的 Host、路径和 mux 参数，并贯通后台、导入、节点配置与 Mihomo/Sing-box/URI 订阅。SIP003 只封装 TCP，UDP 使用原生 Shadowsocks；不支持的格式会过滤而不丢掉传输参数，详见 [SIP003](sip003.md)。
 
+流量报告准备已整体迁入 Rust/WASM：单次调用执行安全整数校验、UTC 分时倍率、排序、计费和原始报告标识；TypeScript 不再逐计数调用 WASM。新项目移除了读取内部旧 WS 数据时自动升级的分支，当前 Xboard 的对外协议适配保持独立，见 [流量核心重写](traffic-core.md)。
+
 节点和运营操作详情见 [节点运营](node-operations.md)、[用户运营](user-operations.md)、[WebSocket](node-websocket.md)、[客户端兼容](client-operations.md)。
 
 新增 VMess/Trojan XHTTP、VLESS/Trojan Reality 主连接与可配置的 Reality 握手目标端口，贯通导入、节点下发及两端订阅。Mihomo Reality 输出明确启用当前 Xray 所需的 X25519MLKEM768；不能表达的协议组合会跳过，不回退 TCP，见 [XHTTP 协议组合](xhttp-protocols.md)。

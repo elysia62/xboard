@@ -27,7 +27,7 @@ export const rateTimeRanges = z
         ctx.addIssue({ code: "custom", message: "倍率时段不能重叠" });
     }
   });
-// Optional fields preserve configuration when a legacy client edits a node.
+// Omitted operation fields retain their values during a partial node edit.
 export const nodeOperationFields = {
   revision: identifier.optional(),
   request_id: z.uuid().optional(),
@@ -134,18 +134,4 @@ export interface NodeRoute {
   revision: number;
   nodes_count: number;
   updated_at: number;
-}
-/** Half-open UTC windows; a retry is billed only by its first committed report. */
-export function effectiveRate(
-  base: number,
-  enabled: boolean | number,
-  ranges: RateTimeRange[],
-  unix: number,
-): number {
-  if (!enabled) return base;
-  const minute = new Date(unix * 1000).toISOString().slice(11, 16);
-  return (
-    ranges.find((range) => minute >= range.start && minute < range.end)
-      ?.rate_bps ?? base
-  );
 }

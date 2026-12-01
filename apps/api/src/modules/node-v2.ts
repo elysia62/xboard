@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { onlinePayload, safeInt, trafficPayload } from "@xboard/contracts";
+import { onlinePayload, safeInt } from "@xboard/contracts";
 import type { AppEnv } from "../env";
 import { ApiError, constantEqual, digest } from "../lib";
 import {
@@ -105,13 +105,12 @@ function arrayValue(value: unknown): unknown {
   return value;
 }
 function parseTraffic(value: unknown) {
-  return trafficPayload.parse(
-    Object.fromEntries(
-      Object.entries(arrayRecord(value, "traffic")).map(([uid, amount]) => [
-        uid,
-        arrayValue(amount),
-      ]),
-    ),
+  // Normalize the wire format; Rust validates IDs, counters and report limits.
+  return Object.fromEntries(
+    Object.entries(arrayRecord(value, "traffic")).map(([uid, amount]) => [
+      uid,
+      arrayValue(amount),
+    ]),
   );
 }
 function parseAlive(value: unknown) {

@@ -104,3 +104,5 @@ XHTTP 高级参数使用 `bun run test:xhttp-advanced` 与 `test:xhttp-advanced-
 SOCKS5、HTTP/HTTPS 与 Mieru 使用 `test:proxy-protocols`、`test:proxy-protocols-contracts`、`test:proxy-protocols-browser` 和 `test:proxy-protocols-clients`。前两项纳入统一业务回归；浏览器套件验证三协议配置、错误编码、协议切换清理及用户筛选与双端预览一致。真实官方客户端通信仅使用本机临时节点，支持范围见 [基础代理协议](proxy-protocols.md)。
 
 节点总流量配额使用 `test:node-quota` / `test:node-quota-browser`，覆盖原始字节边界、父子线路同步隐藏与恢复、配额与倍率分离、缓存/ETag 更新、幂等重试、事务回滚、复制与移动端编辑；API 套件纳入 `test:integration`。
+
+`bun run test:traffic-core` 直接验证真实服务器 WASM 的整批计费、UTC 边界、500 用户上限和 BigInt 对照；`bun run test:traffic-ingestion` 检查接入后的原子账本与协议适配。两者均已加入集成入口，WebSocket 非法流量用例纳入既有 suite。本轮环境限制与执行记录见 [流量核心重写](traffic-core.md)。

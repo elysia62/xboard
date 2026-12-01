@@ -50,4 +50,4 @@ bun run preflight --artifacts
 
 ## 本地提交状态
 
-本会话的 `.git` 是只读空目录，`git init -b main` 返回 `Read-only file system`，因此没有创建 commit。开发前源码快照保存在 `/tmp/xboard-before-node-quota-20261201.tar.gz`，临时文件不替代 Git 历史。
+该轮执行时 `.git` 是只读空目录，`git init -b main` 返回 `Read-only file system`，未创建 commit。开发前曾保存的 `/tmp/xboard-before-node-quota-20261201.tar.gz` 随后已随环境重建清理；后续本地基线提交 `ba6d90a` 已包含节点配额和 SIP008 实现。
