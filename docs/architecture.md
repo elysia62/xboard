@@ -33,25 +33,23 @@ API 实际运行在 workerd，Bun 负责工具链。Rust 编译到 `wasm32-unkno
 
 ## Rust WASM
 
-| 模块                                         | 输入 / 输出                                               | 执行端  |
-| -------------------------------------------- | --------------------------------------------------------- | ------- |
-| model                                        | 节点、传输、TLS 与订阅模型                                | 两端    |
-| subscription                                 | 节点 → 十种订阅格式、能力过滤                             | 两端    |
-| template / template_input / template_network | YAML/JSON 规范化、策略组 DAG、规则、DNS/TUN、授权节点组装 | 两端    |
-| protocol                                     | SS2022 格式与兼容密钥派生                                 | 两端    |
-| traffic                                      | 整批报告校验、UTC 分时倍率、定点计费、排序与幂等标识      | Workers |
-| crypto                                       | Argon2id、bcrypt 验证、通用 HMAC                          | Workers |
-| xboard-wasm                                  | wasm-bindgen、大小限制、错误边界                          | 两端    |
+| 模块                                                                           | 输入 / 输出                                                  | 执行端  |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------ | ------- |
+| model                                                                          | 节点、传输、TLS 与订阅模型                                   | 两端    |
+| subscription                                                                   | 节点 → 十种订阅格式、能力过滤                                | 两端    |
+| template / template_input / template_network / template_surge / template_stash | YAML/JSON/INI 规范化、策略组 DAG、原生规则/DNS、授权节点组装 | 两端    |
+| protocol                                                                       | SS2022 格式与兼容密钥派生                                    | 两端    |
+| traffic                                                                        | 整批报告校验、UTC 分时倍率、定点计费、排序与幂等标识         | Workers |
+| crypto                                                                         | Argon2id、bcrypt 验证、通用 HMAC                             | Workers |
+| xboard-wasm                                                                    | wasm-bindgen、大小限制、错误边界                             | 两端    |
 
-浏览器不启用 server feature，不包含密码处理导出；预览由 Web Worker 异步执行。Workers isolate 初始化一次 WASM 并复用。随机盐 / token 与 Reality X25519 密钥由宿主 Web Crypto 处理。
+Rust 只构建一个模块，所有纯计算导出共存；浏览器与 Worker 适配器引用同一生成目录，不再使用 server feature 分叉。前后台的 Web Worker 异步加载同一个 `/assets/xboard_wasm_bg-<hash>.wasm`；API isolate 从相同字节的预编译模块同步初始化并复用。随机盐 / token 与 Reality X25519 密钥由宿主 Web Crypto 处理。密码算法和密钥算法的代码可以公开，真实用户凭据、节点私钥、D1/KV 绑定与授权仍由 API 管理，不写入 WASM。
 
-### 能否把整个项目做成一个 WASM
+### 单一 WASM 产物
 
-可以将后端路由和业务逻辑逐步改写为 Rust 并编译为服务器 WASM；Cloudflare 支持 Rust Worker 通过绑定调用宿主 API。不过 `.wasm` 仍需宿主入口和 JS 绑定来接收请求、运行定时任务、访问 D1/KV，数据库状态与 Secret 也不属于 WASM 文件。现有 React 前端则需要 HTML、CSS、JavaScript 和浏览器端 WASM；把静态文件嵌入服务器二进制只改变打包方式，不会让浏览器界面也在服务器 WASM 中运行。
+`build:wasm` 仅执行一次 wasm-pack，产物位于 `packages/wasm/generated/`。前后台静态资源合并时核对字节并删除重复文件，管理端引用改为共同静态 URL。Worker dry run 强制只有一个 WASM 模块且与共享产物逐字节一致。浏览器下载文件与 Worker 上传模块是同一编译产物在两个宿主中的封装副本，只有静态资源中的一份会被客户端下载。
 
-本项目已经是一次部署、一个 Worker 版本。继续使用 TypeScript 管接口与存储、Rust 管共享计算和协议格式，能让浏览器与服务端复用相同校验与生成逻辑。两端分别构建 WASM，保留服务端密码处理与浏览器预览的边界。只有后端迁移带来的维护收益明确、且测量过启动时间、WASM 大小和跨边界调用开销后，再扩大 Rust 范围；不能仅凭“全部 WASM”推定更快或更省资源。
-
-相关平台边界见 [Cloudflare WebAssembly](https://developers.cloudflare.com/workers/runtime-apis/webassembly/) 和 [Static Assets](https://developers.cloudflare.com/workers/static-assets/)。SIP008 由两端共享的 Rust 渲染器生成。后端重写已将流量报告准备整体迁入服务器 WASM，删除 TS 重复计费/分时算法和旧的逐计数 WASM 导出，详见 [流量核心重写](traffic-core.md)。
+HTML、CSS、前端 JavaScript 和 Worker 的请求/存储适配器仍分别承担宿主职责。这里的“一个 WASM”指取消原来的浏览器/服务器两次编译，而非将数据库状态或整个网站封装进一个文件。构建与验证见 [单一 WASM 与协议范围](shared-wasm.md)，平台边界见 [Cloudflare WebAssembly](https://developers.cloudflare.com/workers/runtime-apis/webassembly/) 和 [Static Assets](https://developers.cloudflare.com/workers/static-assets/)。
 
 ## 事务
 
@@ -69,6 +67,6 @@ API 实际运行在 workerd，Bun 负责工具链。Rust 编译到 `wasm32-unkno
 
 Cloudflare Git Builds 沿用 CDT 的单 Worker 发布方式，通过一个部署入口创建或复用 D1 / KV。正式发布先冻结并校验 Worker 代码与静态资源，迁移后执行一次带 assets 配置的 Worker 发布。没有额外 Pages 项目或 API service binding。首个管理员由这个 Worker 的运行时 Secret 一次性写入 D1。
 
-Static Assets 采用已有文件优先策略；API、健康检查和 `/admin` 规范跳转走 Worker。静态服务关闭自动 HTML / SPA 回退，Worker 为前后台深链选择对应入口，缺失资源保持 404；不会让 API 404 变成前端 HTML。
+Static Assets 采用已有文件优先策略；API、短订阅和 `/admin` 规范跳转走 Worker。静态服务关闭自动 HTML / SPA 回退，Worker 为前后台深链选择对应入口，缺失资源保持 404；不会让 API 404 变成前端 HTML。
 
-ECH 公开配置的二进制解析与规范化由通用 Rust 模块实现；私钥生成、X25519 配对检查仅编译进服务器 WASM，随机性来自宿主 Web Crypto。VLESS 公开加密参数进入订阅模型，服务端解密私钥独立保留。双方握手与实际代理流量仍由节点内核处理，Worker 只管理和校验配置。
+ECH 公开配置的二进制解析与规范化由通用 Rust 模块实现；私钥生成、X25519 配对检查也属于共享 WASM 的纯函数，实际调用和真实私钥访问由 API 授权，随机性来自宿主 Web Crypto。VLESS 公开加密参数进入订阅模型，服务端解密私钥独立保留。双方握手与实际代理流量仍由节点内核处理，Worker 只管理和校验配置。

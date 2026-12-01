@@ -41,7 +41,7 @@
 
 最大文件 25 MiB、主实体总数 50000。字段未知会生成不含原始值的 unmapped_field 提示，应用前需要审阅。bcrypt 与受限资源参数的 Argon2id 可直接验证；其他密码需要 `--allow-password-reset`，导入随机不可登录哈希，并要求邮箱恢复。
 
-节点导入支持 VMess、VLESS、Trojan、SS AEAD/SS2022 AES、Hy2、TUIC 5；兼容 v2ray/hysteria 别名及受支持传输参数。Reality 校验私钥与公钥配对，无法表达的协议参数会拒绝或报告，不静默降级。AnyTLS（含 padding_scheme）和 TLS Naive 现已支持受校验的上游参数导入。SOCKS5、HTTP/HTTPS 与 Mieru 原生 TCP/UDP 已支持；Mieru `traffic_pattern` 必须为有效规范 Base64 Protobuf，完整保留到服务端与订阅。固定认证覆盖、非空自定义 path/headers、UDP-over-TCP 或端口范围不能用 `--allow-unmapped` 丢弃，须明确转换。机器 token 与绑定不从源站导入。节点 `transfer_enable` 为字节上限（0/null/省略表示不限），`u`、`d` 为原始累计字节数；配额与当前计数同时保留。别名配额须与父节点一致，非零别名计数需先人工归并到父节点，不自动重复累加。
+节点导入支持 VLESS、VMess、Trojan、Shadowsocks AEAD/SS2022 AES、Hysteria2、TUIC 5、AnyTLS（含 padding_scheme）、Naive、SOCKS5、HTTP/HTTPS；保留当前 Xboard 的 v2ray/hysteria 类型映射和受支持传输参数。Reality 校验私钥与公钥配对，TUIC 保留拥塞控制与 UDP 模式，HTTP TLS 保留独立 SNI。Mieru 及其 `mieru`、`traffic_pattern` 字段直接拒绝；`--allow-unmapped` 不能绕过该限制。固定认证覆盖、非空自定义 path/headers、UDP-over-TCP 或不支持的动态端口不能静默丢弃。Hy2 的上游范围 `port` 与显式顶层 `ports` 支持转换为公网跳跃集合，范围 `port` 取最小端口作为本地单端口，实际 `server_port` 独立保留；其它协议仍拒绝动态端口。范围冲突和非法间隔即使 `--allow-unmapped` 也失败，详见 [Hysteria 2 端口跳跃](hysteria2-hopping.md)。机器 token 与绑定不从源站导入。节点 `transfer_enable` 为字节上限（0/null/省略表示不限），`u`、`d` 为原始累计字节数；配额与当前计数同时保留。别名配额须与父节点一致，非零别名计数需先人工归并到父节点，不自动重复累加。
 
 `network` 支持 tcp/ws/grpc/httpupgrade/xhttp，XHTTP 仅 VLESS；`network_settings` 的 path/host/serviceName/mode 映射到显式传输合同。WebSocket 的 `?ed=2048`（包括编码键）或 `maxEarlyData` / `max_early_data` 转成 0–4096 的 `max_early_data`，启用时只接受 Sec-WebSocket-Protocol。原路径中的其它查询参数和编码保持原样；含查询参数的 WS 不下发到 Sing-box，含查询参数的 XHTTP 不下发到 Mihomo。HTTPUpgrade 的不同节点端和客户端对查询参数解释不一致，因此拒绝含 `?` 或 `%` 的路径。两处 Early Data 值不一致、大小越界、不同 Host 来源冲突或顶层非 Host 自定义请求头都会拒绝。XHTTP `network_settings.extra` 支持对象或 JSON 字符串，严格映射到 `transport.extra`；受支持的请求头应放在 `extra.headers`。填充/POST 范围与 XMUX 的整数输入会规范为字符串，独立下载的地址、端口、TLS 与路径必须明确。未知字段、递归下载、服务端私钥、非法范围和冲突选项即使指定 `--allow-unmapped` 也会失败，避免丢掉影响连接的配置；完整字段见 [XHTTP 高级配置](xhttp-advanced.md)。具体支持矩阵见 [传输兼容](transports.md)。
 
@@ -81,4 +81,8 @@ bun run import:xboard --input /secure/export.json --out /secure/import-apply \
 
 导入映射上游 `tls_settings.ech`（AnyTLS 为 `tls.ech`）的 enabled/config/query_server_name/key，私钥单独保存为 `ech_private_key`。静态 ECHConfigList 可输入 PEM 或标准 Base64；Rust 规范化为 PEM 并验证 ECH KEYS 中的 X25519 公私钥与配置逐项匹配。仅支持 VMess/VLESS/Trojan/AnyTLS 的验证证书 TLS。文件路径不能复制到 Workers，非空 key_path/config_path 会直接拒绝，即使指定 `--allow-unmapped`。DNS 模式不在导入期间访问域名，运行时还需要对应订阅模板提供解析器。
 
-VLESS `encryption` 对象按上游保留 enabled/encryption/decryption。当前支持单个 X25519 认证密钥的 `mlkem768x25519plus` 配置，Rust 检查 appearance、票据范围和公私钥配对；自定义填充、多个认证密钥和 ML-KEM 认证密钥明确拒绝。未启用但仍残留的配置会报告 inactive_setting，且不进入新记录。详见 [高级 TLS 与加密](advanced-tls.md)。导入命令使用构建后的服务器 WASM，请先执行 `bun run build`。
+VLESS `encryption` 对象按上游保留 enabled/encryption/decryption。当前支持单个 X25519 认证密钥的 `mlkem768x25519plus` 配置，Rust 检查 appearance、票据范围和公私钥配对；自定义填充、多个认证密钥和 ML-KEM 认证密钥明确拒绝。未启用但仍残留的配置会报告 inactive_setting，且不进入新记录。详见 [高级 TLS 与加密](advanced-tls.md)。导入命令使用构建后的共享 WASM，请先执行 `bun run build`。
+
+## 自定义节点配置
+
+支持节点顶层 `kernel_type`、`custom_outbounds`、`custom_routes`、`cert_config` 转换为内部 `protocol_settings.node`。原生出站或路由必须声明 `singbox` / `xray`，不自动猜测内核。证书须使用明确的 `cert_mode` 与对应字段；未知字段、悬空引用、循环链路及不支持的路由即使 `--allow-unmapped` 也拒绝。非空 `custom_route_rules` 与 `kernel_log_level` 需先在源导出中显式处理，不静默丢弃。出站凭据、DNS Token 和证书私钥只保存于受保护的 SQL，报告与输出不回显。父子线路须使用一致的节点配置；完整合同与真实节点运行边界见 [节点高级配置](node-custom-config.md)。

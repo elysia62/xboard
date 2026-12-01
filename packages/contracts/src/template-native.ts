@@ -1,6 +1,6 @@
 import { z } from "./validation";
 const id = z.number().int().positive().max(2147483647);
-const templateFormat = z.enum(["clash", "sing_box"]);
+const templateFormat = z.enum(["clash", "sing_box", "surge", "stash"]);
 const templateRevision = z
   .number()
   .int()
@@ -17,14 +17,14 @@ const metadata = {
     .refine((value) => !/[\x00-\x1f\x7f]/.test(value), "Invalid template name"),
   format: templateFormat,
 };
-const legacyInput = z
+const objectInput = z
   .strictObject({ ...metadata, content: z.record(z.string(), z.unknown()) })
   .refine((value) => value.id === undefined || value.revision !== undefined, {
     message: "Updating a template requires revision",
     path: ["revision"],
   });
 
-export const templateSourceSyntax = z.enum(["json", "yaml"]);
+export const templateSourceSyntax = z.enum(["json", "yaml", "ini"]);
 export type TemplateSourceSyntax = z.infer<typeof templateSourceSyntax>;
 const sourceInput = z
   .strictObject({
@@ -46,15 +46,21 @@ const sourceInput = z
         path: ["revision"],
         message: "Updating a template requires revision",
       });
-    if (value.syntax === "yaml" && value.format !== "clash")
+    if (value.syntax === "yaml" && !["clash", "stash"].includes(value.format))
       context.addIssue({
         code: "custom",
         path: ["syntax"],
-        message: "YAML input is supported only for Clash/Mihomo",
+        message: "YAML input is supported only for Clash/Mihomo and Stash",
+      });
+    if (value.syntax === "ini" && value.format !== "surge")
+      context.addIssue({
+        code: "custom",
+        path: ["syntax"],
+        message: "INI input is supported only for Surge",
       });
   });
 /** Native text is mutually exclusive with the established JSON-object payload. */
 export const nativeSubscriptionTemplateInput = z.union([
-  legacyInput,
+  objectInput,
   sourceInput,
 ]);

@@ -2,7 +2,12 @@ import { z } from "./validation";
 import { nodeOperationFields } from "./node-operations";
 import { xhttpExtraSettings } from "./xhttp";
 import { sip003Settings } from "./sip003";
-import { mieruSettings } from "./proxy-protocols";
+import { hysteriaPorts } from "./hysteria2";
+import { multiplexSettings, multiplexCombinationError } from "./multiplex";
+import { nodeConfigSettings, nodeConfigCombinationError } from "./node-config";
+export * from "./node-config";
+export { multiplexSettings, type MultiplexSettings } from "./multiplex";
+export { normalizeHysteriaPorts } from "./hysteria2";
 import {
   echSettings,
   echPrivateKey,
@@ -12,12 +17,12 @@ import {
 export * from "./advanced-tls";
 export * from "./xhttp";
 export * from "./sip003";
-export * from "./proxy-protocols";
 export * from "./notices";
 export * from "./node-operations";
 export * from "./node-intervals";
 export * from "./app-config";
 export * from "./template-native";
+export * from "./subscription-path";
 
 export const id = z.number().int().positive().max(2147483647);
 export const safeInt = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
@@ -32,7 +37,6 @@ export const protocol = z.enum([
   "naive",
   "socks",
   "http",
-  "mieru",
 ]);
 export const format = z.enum([
   "clash",
@@ -190,21 +194,32 @@ export const ss2022Cipher = z.enum([
 export const ss2022Settings = z.object({
   server_key: z.string().max(44).default(""),
 });
-export const hysteria2Settings = z.object({
-  obfs: z
-    .object({
-      enabled: z.boolean().default(false),
-      password: clean(256)
-        .refine(
-          (value) => new TextEncoder().encode(value).length <= 256,
-          "混淆密码 UTF-8 不得超过 256 字节",
-        )
-        .default(""),
-    })
-    .prefault({}),
-  up_mbps: safeInt.max(100000).default(0),
-  down_mbps: safeInt.max(100000).default(0),
-});
+export const hysteria2Settings = z
+  .strictObject({
+    obfs: z
+      .object({
+        enabled: z.boolean().default(false),
+        password: clean(256)
+          .refine(
+            (value) => new TextEncoder().encode(value).length <= 256,
+            "混淆密码 UTF-8 不得超过 256 字节",
+          )
+          .default(""),
+      })
+      .prefault({}),
+    up_mbps: safeInt.max(100000).default(0),
+    down_mbps: safeInt.max(100000).default(0),
+    ports: hysteriaPorts.default(""),
+    hop_interval: safeInt.min(5).max(86400).default(30),
+  })
+  .superRefine((value, ctx) => {
+    if (!value.ports && value.hop_interval !== 30)
+      ctx.addIssue({
+        code: "custom",
+        path: ["hop_interval"],
+        message: "未启用端口跳跃时，间隔须保持默认 30 秒",
+      });
+  });
 export const tuicSettings = z.object({
   congestion_control: z.enum(["bbr", "cubic", "new_reno"]).default("bbr"),
   udp_relay_mode: z.enum(["native", "quic"]).default("native"),
@@ -268,10 +283,11 @@ export const protocolSettings = z.strictObject({
   encryption: encryptionSettings.prefault({}),
   ss2022: ss2022Settings.prefault({}),
   sip003: sip003Settings.prefault({}),
+  multiplex: multiplexSettings.prefault({}),
+  node: nodeConfigSettings.prefault({}),
   hysteria2: hysteria2Settings.prefault({}),
   tuic: tuicSettings.prefault({}),
   anytls: anytlsSettings.prefault({}),
-  mieru: mieruSettings.prefault({}),
 });
 export const serverInput = z
   .object({
@@ -304,16 +320,34 @@ export const serverInput = z
   })
   .superRefine((v, ctx) => {
     const p = v.protocol_settings;
-    if (
-      v.type !== "mieru" &&
-      (p.mieru.transport !== "TCP" || p.mieru.traffic_pattern)
-    )
+    const nodeError = nodeConfigCombinationError(p.node, {
+      type: v.type,
+      tlsEnabled: p.tls.enabled || p.sip003.tls,
+      reality: !!p.tls.reality_public_key,
+      multiplex: p.multiplex.enabled,
+      transport: p.transport.kind,
+      encryption: p.encryption.enabled,
+    });
+    if (nodeError)
       ctx.addIssue({
         code: "custom",
-        path: ["protocol_settings", "mieru"],
-        message: "Mieru 参数只能用于 Mieru 节点",
+        path: ["protocol_settings", "node"],
+        message: nodeError,
       });
-    if (["socks", "http", "mieru"].includes(v.type)) {
+    const muxError = multiplexCombinationError(
+      p.multiplex,
+      v.type,
+      p.transport.kind,
+      p.flow,
+      p.encryption.enabled,
+    );
+    if (muxError)
+      ctx.addIssue({
+        code: "custom",
+        path: ["protocol_settings", "multiplex"],
+        message: muxError,
+      });
+    if (["socks", "http"].includes(v.type)) {
       // These protocols have native transports; generic Xray parameters must
       // never be accepted and then silently discarded during rendering.
       const t = p.transport;
@@ -330,7 +364,7 @@ export const serverInput = z
         ctx.addIssue({
           code: "custom",
           path: ["protocol_settings", "transport"],
-          message: "SOCKS5/HTTP/Mieru 使用原生传输，通用传输参数须保持默认值",
+          message: "SOCKS5/HTTP 使用原生传输，通用传输参数须保持默认值",
         });
       if (
         p.tls.alpn.length ||
@@ -338,14 +372,12 @@ export const serverInput = z
         p.tls.ech.enabled ||
         p.tls.reality_public_key ||
         p.tls.reality_short_id ||
-        (v.type === "mieru" && p.tls.enabled) ||
         (!p.tls.enabled && (p.tls.server_name || p.tls.insecure))
       )
         ctx.addIssue({
           code: "custom",
           path: ["protocol_settings", "tls"],
-          message:
-            "SOCKS5/HTTP 的 TLS 仅支持 SNI 和证书验证；Mieru 使用原生加密，无外层 TLS",
+          message: "SOCKS5/HTTP 的 TLS 仅支持 SNI 和证书验证",
         });
       if (p.tls.server_name && !tlsDnsName.safeParse(p.tls.server_name).success)
         ctx.addIssue({
@@ -446,7 +478,12 @@ export const serverInput = z
     const hy = p.hysteria2;
     if (
       v.type !== "hysteria2" &&
-      (hy.obfs.enabled || hy.obfs.password || hy.up_mbps || hy.down_mbps)
+      (hy.obfs.enabled ||
+        hy.obfs.password ||
+        hy.up_mbps ||
+        hy.down_mbps ||
+        hy.ports ||
+        hy.hop_interval !== 30)
     )
       ctx.addIssue({
         code: "custom",
@@ -646,9 +683,9 @@ export interface SubscriptionNode {
   flow: string;
   ss2022?: z.infer<typeof ss2022Settings>;
   sip003?: z.infer<typeof sip003Settings>;
+  multiplex?: z.infer<typeof multiplexSettings>;
   hysteria2?: z.infer<typeof hysteria2Settings>;
   tuic?: z.infer<typeof tuicSettings>;
-  mieru?: z.infer<typeof mieruSettings>;
 }
 export interface SubscriptionInput {
   format: z.infer<typeof format>;
@@ -674,7 +711,7 @@ export type JsonValue =
 export interface JsonObject {
   [key: string]: JsonValue;
 }
-export const templateFormat = z.enum(["clash", "sing_box"]);
+export const templateFormat = z.enum(["clash", "sing_box", "surge", "stash"]);
 export type TemplateFormat = z.infer<typeof templateFormat>;
 export const templateRevision = z
   .number()

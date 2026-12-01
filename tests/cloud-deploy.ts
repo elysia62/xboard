@@ -97,6 +97,11 @@ try {
   await cp(join(root, "scripts"), join(fixture, "scripts"), {
     recursive: true,
   });
+  await mkdir(join(fixture, "packages/contracts/src"), { recursive: true });
+  await cp(
+    join(root, "packages/contracts/src/subscription-path.ts"),
+    join(fixture, "packages/contracts/src/subscription-path.ts"),
+  );
   for (const path of [
     "apps/api/src",
     "apps/web/dist/admin",

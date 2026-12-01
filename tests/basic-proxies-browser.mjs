@@ -8,7 +8,6 @@ const h = await harness(3, {}, { assets: true });
 const all = () => h.api(A + "/server/manage/getNodes?all=1", 1);
 const current = async (name) =>
   (await all()).find((node) => node.name === name);
-const defaults = { transport: "TCP", traffic_pattern: "" };
 const failures = [];
 let browser, server;
 try {
@@ -127,54 +126,34 @@ try {
   await selectType("socks");
   await field("TLS 服务器名称（SNI）").fill("tls-socks.example.test");
   await save();
-  await create("HTTP TLS", "http.example.test");
+  await create("HTTP plain", "http.example.test");
+  await selectType("http");
+  await check("启用 TLS").uncheck();
+  await save();
+  await create("HTTPS", "https.example.test");
   await check("启用 Reality").check();
   await button("生成 Reality 密钥对").click();
   await expect(field("Reality 私钥")).not.toHaveValue("");
-  await field("Reality 握手目标端口").fill("8443");
   await selectType("http");
   await expect(field("Reality 私钥")).toHaveCount(0);
   await expect(page.getByRole("dialog")).toContainText("只代理 TCP");
   await field("TLS 服务器名称（SNI）").fill("cert.example.test");
   await save();
-  node = await current("HTTP TLS");
+  node = await current("HTTPS");
   cleanNativeSettings(node.protocol_settings);
-  assert.equal(node.protocol_settings.tls.server_name, "cert.example.test");
-  await edit("HTTP TLS");
+  assert.equal(node.protocol_settings.tls.enabled, true);
+  await edit("HTTPS");
   await expect(field("TLS 服务器名称（SNI）")).toHaveValue("cert.example.test");
   await button("取消").click();
-
-  await create("Mieru UDP", "mieru.example.test");
-  await selectType("shadowsocks");
-  await check("启用 SIP003 WebSocket").check();
-  await field("SIP003 Host").fill("discard.example.test");
-  await selectType("mieru");
-  await expect(check("启用 TLS")).toHaveCount(0);
-  await expect(check("启用 SIP003 WebSocket")).toHaveCount(0);
-  await field("Mieru 传输").selectOption("UDP");
-  for (const invalid of ['{"seed":1}', "%%%%", "CA=="]) {
-    await field("流量特征编码").fill(invalid);
-    await button("保存节点").click();
-    await expect(page.getByRole("alert")).toContainText("流量特征");
-    assert.equal(await current("Mieru UDP"), undefined);
-  }
-  await field("流量特征编码").fill("CAE=");
-  await save();
-  node = await current("Mieru UDP");
-  cleanNativeSettings(node.protocol_settings);
-  assert.deepEqual(node.protocol_settings.mieru, {
-    transport: "UDP",
-    traffic_pattern: "CAE=",
-  });
-  assert.equal(node.protocol_settings.tls.enabled, false);
-  await edit("Mieru UDP");
-  await expect(field("Mieru 传输")).toHaveValue("UDP");
-  await expect(field("流量特征编码")).toHaveValue("CAE=");
+  await edit("SOCKS TLS");
+  await expect(field("TLS 服务器名称（SNI）")).toHaveValue(
+    "tls-socks.example.test",
+  );
   await page.setViewportSize({ width: 390, height: 844 });
-  await field("Mieru 传输").scrollIntoViewIfNeeded();
-  await mkdir("build/proxy-protocols-browser", { recursive: true });
+  await field("TLS 服务器名称（SNI）").scrollIntoViewIfNeeded();
+  await mkdir("build/basic-proxies-browser", { recursive: true });
   await page.screenshot({
-    path: "build/proxy-protocols-browser/mieru-mobile.png",
+    path: "build/basic-proxies-browser/socks-mobile.png",
     animations: "disabled",
   });
   assert.equal(
@@ -191,61 +170,52 @@ try {
   );
   await button("取消").click();
   console.log(
-    "✓ SOCKS/HTTP/Mieru forms save and reopen; type changes clear incompatible transport, Reality, ECH, encryption and SIP003; Mieru rejects malformed patterns and fits 390px",
+    "✓ SOCKS5/HTTP/HTTPS forms save and reopen; type changes clear incompatible settings and fit 390px",
   );
 
   await button("配置预览").click();
   await button("生成预览").click();
-  await expect(page.locator("pre.preview")).toContainText('"mieru"');
+  await expect(page.locator("pre.preview")).toContainText('"socks5"');
   const adminProxies = JSON.parse(
     await page.locator("pre.preview").textContent(),
   ).proxies;
   assert.deepEqual(
     adminProxies.map((proxy) => proxy.type),
-    ["socks5", "socks5", "http", "mieru"],
+    ["socks5", "socks5", "http", "http"],
   );
   for (const proxy of adminProxies) {
     assert.equal(proxy.username, "00000000-0000-4000-8000-000000000000");
     assert.equal(proxy.password, proxy.username);
   }
-  assert.equal(
-    adminProxies.find((proxy) => proxy.type === "mieru").transport,
-    "UDP",
-  );
-  assert.equal(
-    adminProxies.find((proxy) => proxy.type === "mieru")["traffic-pattern"],
-    "CAE=",
-  );
-  assert.equal(
-    Object.hasOwn(
-      adminProxies.find((proxy) => proxy.type === "http"),
-      "udp",
-    ),
-    false,
-  );
-  assert.equal(
-    adminProxies.find((proxy) => proxy.type === "http").sni,
-    "cert.example.test",
-  );
   await field("预览格式").selectOption("sing_box");
   await button("生成预览").click();
   await expect(page.locator("pre.preview")).toContainText('"outbounds"');
   const adminOutbounds = JSON.parse(
     await page.locator("pre.preview").textContent(),
-  ).outbounds.filter((outbound) =>
-    ["socks", "http", "mieru"].includes(outbound.type),
-  );
+  ).outbounds.filter((outbound) => ["socks", "http"].includes(outbound.type));
   assert.deepEqual(
     adminOutbounds.map((outbound) => outbound.type),
-    ["socks", "http"],
+    ["socks", "http", "http"],
   );
-  await expect(page.getByRole("dialog")).toContainText("2 条可用节点");
+  await expect(page.getByRole("dialog")).toContainText("3 条可用节点");
   await button("关闭").click();
   await authenticate(2);
   await page.goto(server.origin + "/subscription");
   await expect(
     page.locator("article.node-card").filter({ hasText: "SOCKS plain" }),
   ).toContainText("SOCKS5");
+  await expect(
+    page
+      .locator("article.node-card")
+      .filter({ hasText: "HTTPS" })
+      .locator(".badge"),
+  ).toHaveText("HTTPS");
+  await expect(
+    page
+      .locator("article.node-card")
+      .filter({ hasText: "HTTP plain" })
+      .locator(".badge"),
+  ).toHaveText("HTTP");
   const user = await h.one("SELECT token,uuid FROM v2_user WHERE id=2");
   const previewMatchesWorker = async (type, format, expectedCount) => {
     await field("协议筛选").selectOption(type);
@@ -273,7 +243,7 @@ try {
     if (["clash", "sing_box"].includes(format)) {
       const parsed = JSON.parse(expected),
         proxies = (parsed.proxies ?? parsed.outbounds).filter((proxy) =>
-          ["socks5", "socks", "http", "mieru"].includes(proxy.type),
+          ["socks5", "socks", "http"].includes(proxy.type),
         );
       for (const proxy of proxies) {
         assert.equal(proxy.username, user.uuid);
@@ -283,14 +253,10 @@ try {
   };
   await previewMatchesWorker("socks", "clash", 2);
   await previewMatchesWorker("socks", "sing_box", 1);
-  await previewMatchesWorker("http", "clash", 1);
-  await previewMatchesWorker("http", "sing_box", 1);
-  await previewMatchesWorker("http", "base64", 1);
-  await previewMatchesWorker("mieru", "clash", 1);
-  await field("客户端格式").selectOption("sing_box");
-  await button("生成预览").click();
-  await expect(page.getByText("0 条可用线路", { exact: true })).toBeVisible();
-  await expect(button("下载配置")).toBeDisabled();
+  await previewMatchesWorker("socks", "base64", 1);
+  await previewMatchesWorker("http", "clash", 2);
+  await previewMatchesWorker("http", "sing_box", 2);
+  await previewMatchesWorker("http", "base64", 2);
   await field("协议筛选").selectOption("");
   assert.equal(
     new URL(await field("订阅链接").inputValue()).searchParams.has("types"),
@@ -298,30 +264,38 @@ try {
   );
   assert.deepEqual(await page.evaluate(() => window.__proxyCsp), []);
   console.log(
-    "✓ administrator and user WASM previews match Worker output, preserve per-user credentials and filter unsupported TLS/Mieru configurations; protocol filters update both URLs and previews",
+    "✓ administrator and user WASM previews match Worker output, preserve per-user credentials and filter unsupported TLS configurations; protocol filters update both URLs and previews",
   );
 
   await authenticate(1);
   await page.goto(server.origin + "/admin/servers");
-  await edit("Mieru UDP");
-  await field("Mieru 传输").selectOption("TCP");
-  await save();
-  assert.equal(
-    (await current("Mieru UDP")).protocol_settings.mieru.transport,
-    "TCP",
+  await edit("SOCKS TLS");
+  assert.deepEqual(
+    await page
+      .locator('[name="type"] option')
+      .evaluateAll((options) => options.map((o) => o.value)),
+    [
+      "vmess",
+      "vless",
+      "trojan",
+      "shadowsocks",
+      "hysteria2",
+      "tuic",
+      "anytls",
+      "naive",
+      "socks",
+      "http",
+    ],
   );
-  await edit("Mieru UDP");
-  await selectType("http");
-  await expect(field("Mieru 传输")).toHaveCount(0);
+  await selectType("vless");
+  await expect(field("传输方式")).toBeVisible();
   await save();
-  node = await current("Mieru UDP");
-  assert.deepEqual(node.protocol_settings.mieru, defaults);
-  cleanNativeSettings(node.protocol_settings);
-  assert.equal(node.protocol_settings.tls.enabled, false);
-  assert.equal(node.host, "mieru.example.test");
+  node = await current("SOCKS TLS");
+  assert.equal(node.type, "vless");
+  assert.equal(node.host, "tls-socks.example.test");
   assert.deepEqual(failures, []);
   console.log(
-    "✓ Mieru TCP selection persists; switching away removes its traffic pattern while keeping the node address",
+    "✓ Exactly ten protocol options; switching back to VLESS preserves node address",
   );
 } finally {
   await browser?.close();

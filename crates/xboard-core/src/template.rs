@@ -4,6 +4,10 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 #[path = "template_network.rs"]
 mod network;
+#[path = "template_stash.rs"]
+mod stash;
+#[path = "template_surge.rs"]
+pub(crate) mod surge;
 
 const MAX_BYTES: usize = 65_536;
 const NODE_SLOT: &str = "$nodes";
@@ -199,7 +203,8 @@ struct Group {
     fallback: Vec<String>,
 }
 fn groups(format: Format, root: &Object) -> CoreResult<(Vec<Group>, BTreeSet<String>)> {
-    let clash = format == Format::Clash;
+    let stash = format == Format::Stash;
+    let clash = matches!(format, Format::Clash | Format::Stash);
     let key = if clash { "proxy-groups" } else { "outbounds" };
     let list = array(root.get(key).unwrap_or(&Value::Null), 33, key)?;
     let mut output = Vec::new();
@@ -263,6 +268,12 @@ fn groups(format: Format, root: &Object) -> CoreResult<(Vec<Group>, BTreeSet<Str
             ]
         };
         keys(o, &allowed, "group")?;
+        if stash && o.contains_key("url") {
+            return Err(
+                "Stash groups do not support url; latency tests use proxy benchmark settings"
+                    .into(),
+            );
+        }
         let refs = strings(
             o.get(if clash { "proxies" } else { "outbounds" })
                 .unwrap_or(&Value::Null),
@@ -318,16 +329,21 @@ fn groups(format: Format, root: &Object) -> CoreResult<(Vec<Group>, BTreeSet<Str
         optional_enum(
             o,
             "strategy",
-            &["consistent-hashing", "round-robin", "sticky-sessions"],
+            if stash {
+                &["consistent-hashing", "round-robin"]
+            } else {
+                &["consistent-hashing", "round-robin", "sticky-sessions"]
+            },
         )?;
         if clash && o.contains_key("tolerance") && kind != "url-test" {
             return Err("tolerance requires url-test".into());
         }
         let testing = ["url-test", "urltest", "fallback", "load-balance"].contains(&kind);
-        if testing && !o.contains_key("url") {
+        if testing && !stash && !o.contains_key("url") {
             return Err("Health-check groups require an explicit HTTPS url".into());
         }
         if !testing
+            && !stash
             && ["url", "interval", "tolerance", "idle_timeout", "lazy"]
                 .iter()
                 .any(|k| o.contains_key(*k))
@@ -874,13 +890,20 @@ fn sing_template(root: &Object, targets: &BTreeSet<String>) -> CoreResult<()> {
     Ok(())
 }
 pub fn normalize_template(format: Format, syntax: &str, input: &str) -> CoreResult<Value> {
-    let value = crate::template_input::parse(format, syntax, input)?;
+    let value = if syntax == "ini" && format == Format::Surge {
+        surge::parse(input)?
+    } else {
+        crate::template_input::parse(format, syntax, input)?
+    };
     validate_template(format, &value)?;
     Ok(value)
 }
 pub fn validate_template(format: Format, template: &Value) -> CoreResult<()> {
-    if !matches!(format, Format::Clash | Format::SingBox) {
-        return Err("Templates support only Clash/Mihomo and Sing-box".into());
+    if !matches!(
+        format,
+        Format::Clash | Format::SingBox | Format::Stash | Format::Surge
+    ) {
+        return Err("Templates support only Clash/Mihomo, Sing-box, Stash and Surge".into());
     }
     if serde_json::to_vec(template)
         .map_err(|e| e.to_string())?
@@ -891,15 +914,23 @@ pub fn validate_template(format: Format, template: &Value) -> CoreResult<()> {
     }
     bounds(template, 0, &mut 0)?;
     let root = object(template, "template")?;
+    if format == Format::Surge {
+        return surge::validate(root);
+    }
     let (_, targets) = groups(format, root)?;
     match format {
         Format::Clash => clash_template(root, &targets),
         Format::SingBox => sing_template(root, &targets),
+        Format::Stash => stash::validate(root, &targets),
         _ => unreachable!(),
     }
 }
 pub fn default_template(format: Format) -> Value {
     match format {
+        Format::Surge => surge::default_template(),
+        Format::Stash => {
+            json!({"mode":"rule","proxy-groups":[{"name":"PROXY","type":"select","proxies":[NODE_SLOT]}],"rules":["MATCH,PROXY"]})
+        }
         Format::Clash => {
             json!({"mixed-port":7890,"allow-lan":false,"bind-address":"127.0.0.1","mode":"rule","proxy-groups":[{"name":"PROXY","type":"select","proxies":[NODE_SLOT]}],"rules":["MATCH,PROXY"]})
         }
@@ -922,7 +953,7 @@ pub fn assemble(
     validate_template(format, &output)?;
     let root = object(&output, "template")?;
     let (groups, _) = groups(format, root)?;
-    let clash = format == Format::Clash;
+    let clash = matches!(format, Format::Clash | Format::Stash);
     let mut rendered = Vec::new();
     for group in groups {
         let filter = group.value.get("xboard-filter").and_then(Value::as_object);
@@ -985,9 +1016,11 @@ pub fn assemble(
     }
     let o = output.as_object_mut().expect("validated root");
     if clash {
-        o.entry("mixed-port").or_insert(json!(7890));
-        o.entry("allow-lan").or_insert(json!(false));
-        o.entry("bind-address").or_insert(json!("127.0.0.1"));
+        if format == Format::Clash {
+            o.entry("mixed-port").or_insert(json!(7890));
+            o.entry("allow-lan").or_insert(json!(false));
+            o.entry("bind-address").or_insert(json!("127.0.0.1"));
+        }
         o.entry("mode").or_insert(json!("rule"));
         o.insert("proxy-groups".into(), json!(rendered));
         o.insert("proxies".into(), json!(nodes));

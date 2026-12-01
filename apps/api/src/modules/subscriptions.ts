@@ -1,7 +1,9 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import {
   format,
   protocol,
+  subscriptionPath,
+  subscriptionUrl,
   type SubscriptionNode,
   type SubscriptionOutput,
 } from "@xboard/contracts";
@@ -34,6 +36,7 @@ export function publicNode(s: ServerRow): SubscriptionNode {
     transport: p.transport,
     cipher: p.cipher,
     flow: p.flow,
+    ...(p.multiplex.enabled ? { multiplex: p.multiplex } : {}),
     ...(s.type === "vless" && p.encryption.enabled
       ? { encryption: p.encryption.encryption }
       : {}),
@@ -45,7 +48,6 @@ export function publicNode(s: ServerRow): SubscriptionNode {
       : {}),
     ...(s.type === "hysteria2" ? { hysteria2: p.hysteria2 } : {}),
     ...(s.type === "tuic" ? { tuic: p.tuic } : {}),
-    ...(s.type === "mieru" ? { mieru: p.mieru } : {}),
   };
 }
 export async function visibleNodes(
@@ -85,8 +87,7 @@ interface CachedSubscription {
   output: SubscriptionOutput;
   etag: string;
 }
-subscriptionRoutes.get("/subscribe", async (c) => {
-  const token = c.req.query("token");
+async function subscribe(c: Context<AppEnv>, token: string | undefined) {
   if (!token || !/^[a-f0-9]{32,64}$/i.test(token))
     throw new ApiError(403, "订阅令牌无效");
   // Authorization and revision are always read from D1, even on a content-cache hit.
@@ -154,7 +155,7 @@ subscriptionRoutes.get("/subscribe", async (c) => {
   const key =
     include.length || exclude.length || types.length
       ? null
-      : "subscription:v13:" +
+      : "subscription:v14:" +
         (await digest(
           JSON.stringify([
             user.id,
@@ -179,12 +180,11 @@ subscriptionRoutes.get("/subscribe", async (c) => {
   const cacheHit = cached !== null;
   if (!cached) {
     const nodes = await visibleNodes(c.env, user, user.node_revision);
-    const template =
-      target === "clash" || target === "sing_box"
-        ? (await activeTemplates(c.env)).templates.find(
-            (t) => t.format === target,
-          )?.content
-        : undefined;
+    const template = ["clash", "sing_box", "surge", "stash"].includes(target)
+      ? (await activeTemplates(c.env)).templates.find(
+          (t) => t.format === target,
+        )?.content
+      : undefined;
     let output: SubscriptionOutput;
     try {
       output = JSON.parse(
@@ -265,6 +265,34 @@ subscriptionRoutes.get("/subscribe", async (c) => {
   if (matchesEtag(c.req.header("if-none-match"), etag))
     return new Response(null, { status: 304, headers });
   return new Response(content, { headers });
+}
+subscriptionRoutes.get("/subscribe", (c) => subscribe(c, c.req.query("token")));
+
+export const shortSubscriptionRoutes = new Hono<AppEnv>();
+shortSubscriptionRoutes.use("*", async (c, next) => {
+  const prefix = "/" + subscriptionPath(c.env.SUBSCRIBE_PATH);
+  const path = new URL(c.req.url).pathname;
+  if (path !== prefix && !path.startsWith(prefix + "/")) return next();
+  // Examine the raw path, not decoded Hono parameters. Encoded separators and
+  // ambiguous tokens must never fall through to the SPA or select another user.
+  const token = path.slice(prefix.length + 1);
+  if (!token || token.includes("/")) throw new ApiError(404, "订阅地址不存在");
+  if (!["GET", "HEAD"].includes(c.req.method)) {
+    c.header("Allow", "GET, HEAD");
+    return c.json(
+      {
+        error: {
+          code: "method_not_allowed",
+          message: "订阅地址仅支持 GET / HEAD",
+          request_id: c.get("requestId"),
+        },
+      },
+      405,
+    );
+  }
+  if (c.req.queries("token") !== undefined)
+    throw new ApiError(422, "短订阅地址不能同时包含 token 查询参数");
+  return subscribe(c, token);
 });
 
 export const userSubscriptionRoutes = new Hono<AppEnv>();
@@ -274,8 +302,11 @@ userSubscriptionRoutes.get("/subscribe/templates", async (c) =>
 userSubscriptionRoutes.get("/getSubscribe", (c) =>
   c.json({
     data: {
-      subscribe_url:
-        c.env.API_URL + "/api/v1/client/subscribe?token=" + c.get("user").token,
+      subscribe_url: subscriptionUrl(
+        c.env.API_URL,
+        c.get("user").token,
+        c.env.SUBSCRIBE_PATH,
+      ),
       uuid: c.get("user").uuid,
       transfer_enable: c.get("user").transfer_enable,
       u: c.get("user").u,

@@ -13,7 +13,6 @@ pub enum Protocol {
     Naive,
     Socks,
     Http,
-    Mieru,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,12 +149,55 @@ pub struct HysteriaObfs {
     pub password: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Hysteria2Settings {
     pub obfs: HysteriaObfs,
     pub up_mbps: u32,
     pub down_mbps: u32,
+    pub ports: String,
+    pub hop_interval: u32,
+}
+impl<'de> Deserialize<'de> for Hysteria2Settings {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let object = serde_json::Map::<String, serde_json::Value>::deserialize(deserializer)?;
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            #[serde(default)]
+            obfs: HysteriaObfs,
+            #[serde(default)]
+            up_mbps: u32,
+            #[serde(default)]
+            down_mbps: u32,
+            #[serde(default)]
+            ports: String,
+            #[serde(default = "default_hop_interval")]
+            hop_interval: u32,
+        }
+        fn default_hop_interval() -> u32 {
+            30
+        }
+        let fields: Fields = serde_json::from_value(serde_json::Value::Object(object))
+            .map_err(serde::de::Error::custom)?;
+        Ok(Self {
+            obfs: fields.obfs,
+            up_mbps: fields.up_mbps,
+            down_mbps: fields.down_mbps,
+            ports: fields.ports,
+            hop_interval: fields.hop_interval,
+        })
+    }
+}
+impl Default for Hysteria2Settings {
+    fn default() -> Self {
+        Self {
+            obfs: HysteriaObfs::default(),
+            up_mbps: 0,
+            down_mbps: 0,
+            ports: String::new(),
+            hop_interval: 30,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,51 +216,12 @@ impl Default for TuicSettings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "serde_json::Value")]
-pub struct MieruSettings {
-    pub transport: String,
-    pub traffic_pattern: String,
-}
-
-impl Default for MieruSettings {
-    fn default() -> Self {
-        Self {
-            transport: "TCP".into(),
-            traffic_pattern: String::new(),
-        }
-    }
-}
-
-impl TryFrom<serde_json::Value> for MieruSettings {
-    type Error = String;
-    fn try_from(value: serde_json::Value) -> Result<Self, Self::Error> {
-        if !value.is_object() {
-            return Err("Mieru settings must be an object".into());
-        }
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Fields {
-            #[serde(default = "mieru_transport")]
-            transport: String,
-            #[serde(default)]
-            traffic_pattern: String,
-        }
-        fn mieru_transport() -> String {
-            "TCP".into()
-        }
-        let f: Fields =
-            serde_json::from_value(value).map_err(|_| "Invalid Mieru settings".to_owned())?;
-        Ok(Self {
-            transport: f.transport,
-            traffic_pattern: f.traffic_pattern,
-        })
-    }
-}
-
 /// Only public TLS settings enter the renderer. Private node keys have no field here.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Node {
+    #[serde(default)]
+    pub multiplex: crate::multiplex::Multiplex,
     pub id: u32,
     /// Persistent server UUID used by SIP008; legacy formats do not require it.
     #[serde(default)]
@@ -245,8 +248,6 @@ pub struct Node {
     pub hysteria2: Hysteria2Settings,
     #[serde(default)]
     pub tuic: TuicSettings,
-    #[serde(default)]
-    pub mieru: MieruSettings,
     #[serde(default = "default_encryption")]
     pub encryption: String,
 }

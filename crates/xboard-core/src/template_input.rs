@@ -69,8 +69,10 @@ pub fn parse(format: Format, syntax: &str, input: &str) -> CoreResult<Value> {
     if input.len() > 65_536 {
         return Err("Template exceeds 64 KiB".into());
     }
-    if !matches!(syntax, "json" | "yaml") || (syntax == "yaml" && format != Format::Clash) {
-        return Err("YAML input is supported only for Clash/Mihomo".into());
+    if !matches!(syntax, "json" | "yaml")
+        || (syntax == "yaml" && !matches!(format, Format::Clash | Format::Stash))
+    {
+        return Err("YAML input is supported only for Clash/Mihomo and Stash".into());
     }
     // JSON mode must not accidentally accept YAML syntax. The event pass below
     // additionally catches duplicate keys before a map could overwrite them.

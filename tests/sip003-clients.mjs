@@ -13,7 +13,7 @@ import {
   initSync,
   generate_subscription,
   ss2022_user_key,
-} from "../packages/wasm/generated/browser/xboard_wasm.js";
+} from "../packages/wasm/generated/xboard_wasm.js";
 const sing = process.env.SING_BOX_BIN,
   mihomo = process.env.MIHOMO_BIN,
   plugin = process.env.V2RAY_PLUGIN_BIN;
@@ -23,10 +23,7 @@ assert.ok(
 );
 initSync({
   module: await readFile(
-    new URL(
-      "../packages/wasm/generated/browser/xboard_wasm_bg.wasm",
-      import.meta.url,
-    ),
+    new URL("../packages/wasm/generated/xboard_wasm_bg.wasm", import.meta.url),
   ),
 });
 const temp = await mkdtemp(join(tmpdir(), "xboard-sip003-"));
@@ -609,7 +606,7 @@ try {
             .update(
               await readFile(
                 new URL(
-                  "../packages/wasm/generated/browser/xboard_wasm_bg.wasm",
+                  "../packages/wasm/generated/xboard_wasm_bg.wasm",
                   import.meta.url,
                 ),
               ),

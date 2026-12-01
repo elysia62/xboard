@@ -384,7 +384,7 @@ try {
             "Retained snapshots must not delete rows",
           );
           assert.ok(
-            record.written <= 9 * active + 12,
+            record.written <= 10 * active + 12,
             "Stable snapshots must avoid delete-and-insert write amplification",
           );
           assert.ok(
@@ -393,7 +393,8 @@ try {
           );
         } else {
           assert.ok(record.read <= 15 * active + 50);
-          assert.ok(record.written <= (kind === "zero" ? 10 : 4 * active + 10));
+          // The retention index adds one write per accepted detail row.
+          assert.ok(record.written <= (kind === "zero" ? 10 : 5 * active + 10));
         }
       }
     }

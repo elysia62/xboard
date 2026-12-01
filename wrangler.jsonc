@@ -12,7 +12,7 @@
     "binding": "ASSETS",
     "html_handling": "none",
     "not_found_handling": "none",
-    "run_worker_first": ["/api", "/api/*", "/health", "/admin"],
+    "run_worker_first": ["/api", "/api/*", "/admin", "/s", "/s/*"],
   },
   "compatibility_date": "2026-11-17",
   "no_bundle": true,

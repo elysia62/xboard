@@ -61,6 +61,9 @@ jobs:
       - run: node tests/advanced-tls-browser.mjs
       - run: node tests/xhttp-advanced-browser.mjs
       - run: node tests/xhttp-protocols-browser.mjs
-      - run: node tests/proxy-protocols-browser.mjs
+      - run: node tests/basic-proxies-browser.mjs
+      - run: node tests/node-config-browser.mjs
       - run: node tests/template-native.mjs --browser
+      - run: node tests/apple-templates.mjs --browser
+      - run: node tests/short-subscriptions.mjs --browser
       - run: bun run preflight --artifacts

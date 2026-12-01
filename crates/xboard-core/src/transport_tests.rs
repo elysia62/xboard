@@ -5,6 +5,7 @@ fn input(protocol: Protocol, kind: &str, format: Format) -> SubscriptionInput {
         format,
         credential: "550e8400-e29b-41d4-a716-446655440000".into(),
         nodes: vec![Node {
+            multiplex: Default::default(),
             id: 1,
             subscription_id: String::new(),
             name: "Transport fixture".into(),
@@ -35,7 +36,6 @@ fn input(protocol: Protocol, kind: &str, format: Format) -> SubscriptionInput {
             sip003: Sip003::default(),
             hysteria2: Hysteria2Settings::default(),
             tuic: TuicSettings::default(),
-            mieru: MieruSettings::default(),
         }],
         include: vec![],
         exclude: vec![],

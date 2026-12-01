@@ -10,14 +10,11 @@ import {
   generate_subscription,
   validate_subscription_template,
   initSync,
-} from "../packages/wasm/generated/browser/xboard_wasm.js";
+} from "../packages/wasm/generated/xboard_wasm.js";
 
 initSync({
   module: await readFile(
-    new URL(
-      "../packages/wasm/generated/browser/xboard_wasm_bg.wasm",
-      import.meta.url,
-    ),
+    new URL("../packages/wasm/generated/xboard_wasm_bg.wasm", import.meta.url),
   ),
 });
 const h = await harness(6, {}, { assets: process.argv.includes("--browser") }),
@@ -74,7 +71,7 @@ try {
     [1, "Hong Kong", "vmess", 1],
     [2, "Tokyo", "trojan", 1],
     [3, "Other user's private node", "vmess", 2],
-    [4, "Naive", "naive", 1],
+    [4, "SOCKS TLS", "socks", 1],
   ]) {
     await api(A + "/server/manage/save", 1, {
       id,
@@ -86,7 +83,7 @@ try {
       group_ids: [group],
       tags: [id === 1 ? "premium" : "standard"],
       protocol_settings: {
-        tls: { enabled: true, server_name: "example.test" },
+        tls: { enabled: true, server_name: id === 4 ? "" : "example.test" },
       },
     });
   }
@@ -351,10 +348,10 @@ try {
       [format === "clash" ? "DIRECT" : "direct"],
     );
   }
-  assert.equal(generated.clash.proxies.length, 2);
+  assert.equal(generated.clash.proxies.length, 3);
   assert.equal(
-    generated.sing_box.outbounds.filter((n) => n.type === "naive").length,
-    1,
+    generated.sing_box.outbounds.filter((n) => n.type === "socks").length,
+    0,
   );
   const stale = await subscribe("clash"),
     etag = stale.headers.get("etag");
@@ -430,7 +427,6 @@ try {
     );
     const temp = await mkdtemp(join(tmpdir(), "xboard-template-clients-"));
     try {
-      // Naive requires libcronet; existing protocol regression covers it. Templates need only these two native fixture proxies.
       for (const [format, bin, args] of [
         ["clash", process.env.MIHOMO_BIN, ["-t", "-f"]],
         ["sing_box", process.env.SING_BOX_BIN, ["check", "-c"]],
@@ -478,7 +474,7 @@ try {
             JSON.stringify({
               format,
               credential: user.uuid,
-              nodes: nodes.filter((n) => n.protocol !== "naive"),
+              nodes,
               template: nativeTemplate,
             }),
           ),
@@ -634,7 +630,7 @@ try {
   assert.deepEqual((await defaultResponse.json()).rules, ["MATCH,PROXY"]);
   await assert.rejects(() =>
     run(
-      "INSERT INTO v2_subscribe_templates(name,format,content) VALUES('Bad','surge','{}')",
+      "INSERT INTO v2_subscribe_templates(name,format,content) VALUES('Bad','loon','{}')",
     ),
   );
   const count = (await one("SELECT COUNT(*) AS n FROM v2_subscribe_templates"))

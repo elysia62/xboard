@@ -11,6 +11,7 @@ import { authRoutes, accountRoutes, userAuth, adminAuth } from "./modules/auth";
 import { catalogRoutes } from "./modules/catalog";
 import {
   subscriptionRoutes,
+  shortSubscriptionRoutes,
   userSubscriptionRoutes,
 } from "./modules/subscriptions";
 import { nodeRoutes } from "./modules/node-agent";
@@ -108,7 +109,7 @@ app.use("*", async (c, next) => {
   }
   await next();
 });
-app.get("/health", (c) => c.json({ status: "ok", version: "0.1.0" }));
+app.route("/", shortSubscriptionRoutes);
 app.route("/api/v1/passport", authRoutes);
 app.route("/api/v1/guest", catalogRoutes);
 app.route("/api/v1/guest", knowledgeRoutes);
@@ -244,8 +245,12 @@ app.onError((error, c) => {
 export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const path = new URL(request.url).pathname;
+    const shortPrefix = "/" + (env.SUBSCRIBE_PATH ?? "s");
     // API and Cron share this Worker with both frontends; no cross-Worker proxy.
-    return path === "/api" || path.startsWith("/api/") || path === "/health"
+    return path === "/api" ||
+      path.startsWith("/api/") ||
+      path === shortPrefix ||
+      path.startsWith(shortPrefix + "/")
       ? app.fetch(request, env, ctx)
       : serveAssets(request, env);
   },

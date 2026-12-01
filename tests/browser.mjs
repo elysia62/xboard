@@ -12,7 +12,7 @@ import { serveWorker, createAssets } from "./worker-server.mjs";
 import {
   initSync,
   hash_password,
-} from "../packages/wasm/generated/worker/xboard_wasm.js";
+} from "../packages/wasm/generated/xboard_wasm.js";
 
 // Full administrator-assigned service journey against the unified built Worker/assets/WASM and private
 // temporary D1/KV. No shared development database or real outbound provider.
@@ -169,7 +169,7 @@ try {
     );
   initSync({
     module: await readFile(
-      join(root, "packages/wasm/generated/worker/xboard_wasm_bg.wasm"),
+      join(root, "packages/wasm/generated/xboard_wasm_bg.wasm"),
     ),
   });
   await run(

@@ -25,14 +25,14 @@ if (
   throw new Error(
     "Set XBOARD_ADMIN_PASSWORD: at least 12 characters and at most 128 UTF-8 bytes",
   );
-const wasmDirectory = resolve(root, "packages/wasm/generated/worker");
+const wasmDirectory = resolve(root, "packages/wasm/generated");
 if (
   !(await exists(resolve(wasmDirectory, "xboard_wasm.js"))) ||
   !(await exists(resolve(wasmDirectory, "xboard_wasm_bg.wasm")))
 )
   throw new Error("Compile password hashing first: bun run build:wasm");
 const { initSync, hash_password } =
-  await import("../packages/wasm/generated/worker/xboard_wasm.js");
+  await import("../packages/wasm/generated/xboard_wasm.js");
 initSync({
   module: await readFile(resolve(wasmDirectory, "xboard_wasm_bg.wasm")),
 });

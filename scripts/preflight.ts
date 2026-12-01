@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { apiConfig, exists, isPlaceholder, root } from "./common";
 import { verifyRelease } from "./artifacts";
+import { subscriptionPath } from "../packages/contracts/src/subscription-path";
 
 export interface ApiConfiguration {
   name: string;
@@ -25,11 +26,18 @@ export interface AssetConfiguration {
   not_found_handling: "none";
   run_worker_first: string[];
 }
-const requiredWorkerRoutes = ["/api", "/api/*", "/health", "/admin"];
 function validateAssets(
   value: unknown,
   directory: string,
+  prefix: string,
 ): asserts value is AssetConfiguration {
+  const requiredWorkerRoutes = [
+    "/api",
+    "/api/*",
+    "/admin",
+    `/${prefix}`,
+    `/${prefix}/*`,
+  ];
   if (
     !object(value) ||
     value["directory"] !== directory ||
@@ -53,7 +61,7 @@ function validateAssets(
     )
   )
     throw new Error(
-      "Worker assets must use the unified static directory, ASSETS binding, explicit none HTML/fallback handling, and API/health/admin worker-first routes",
+      "Worker assets must use the unified static directory, ASSETS binding, explicit none HTML/fallback handling, and API/admin/subscription worker-first routes matching SUBSCRIBE_PATH",
     );
 }
 
@@ -131,6 +139,7 @@ export async function configurations(production = false): Promise<{
     );
   }
   // The root file lets Cloudflare Git Builds discover this monorepo's Worker.
+  const prefix = subscriptionPath(api["vars"]["SUBSCRIBE_PATH"]);
   const discoveryPath = resolve(root, "wrangler.jsonc");
   if (await exists(discoveryPath)) {
     const discovery: unknown = Bun.JSONC.parse(
@@ -144,9 +153,9 @@ export async function configurations(production = false): Promise<{
       throw new Error(
         "Root wrangler.jsonc discovery name must match the Worker; main must be build/worker/index.js",
       );
-    validateAssets(discovery["assets"], "apps/web/dist");
+    validateAssets(discovery["assets"], "apps/web/dist", prefix);
   }
-  validateAssets(api["assets"], "../web/dist");
+  validateAssets(api["assets"], "../web/dist", prefix);
   if (
     api["build"] ||
     api["env"] ||

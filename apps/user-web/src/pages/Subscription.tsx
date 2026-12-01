@@ -263,7 +263,11 @@ export function Subscription({
                 <option value="">全部协议</option>
                 {protocol.options.map((type) => (
                   <option key={type} value={type}>
-                    {type === "socks" ? "SOCKS5" : type.toUpperCase()}
+                    {type === "socks"
+                      ? "SOCKS5"
+                      : type === "http"
+                        ? "HTTP / HTTPS"
+                        : type.toUpperCase()}
                   </option>
                 ))}
               </select>
@@ -344,7 +348,11 @@ export function Subscription({
                         ? "SS2022"
                         : n.protocol === "socks"
                           ? "SOCKS5"
-                          : n.protocol.toUpperCase()}
+                          : n.protocol === "http"
+                            ? n.tls.enabled
+                              ? "HTTPS"
+                              : "HTTP"
+                            : n.protocol.toUpperCase()}
                       {n.tls.reality_public_key ? " / Reality" : ""}
                     </Badge>
                   </article>

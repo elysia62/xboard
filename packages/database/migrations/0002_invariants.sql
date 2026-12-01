@@ -14,6 +14,13 @@ CREATE TRIGGER traffic_immutable_update BEFORE UPDATE ON traffic_event BEGIN SEL
 CREATE TRIGGER traffic_batch_immutable BEFORE UPDATE ON traffic_batch
 BEGIN SELECT RAISE(ABORT,'immutable_traffic_batch'); END;
 
+-- Detail retention must never release a previously accepted report identity.
+CREATE TRIGGER traffic_batch_no_delete BEFORE DELETE ON traffic_batch
+BEGIN SELECT RAISE(ABORT,'immutable_traffic_batch'); END;
+
+CREATE TRIGGER node_report_no_delete BEFORE DELETE ON node_report_batch
+BEGIN SELECT RAISE(ABORT,'immutable_node_report'); END;
+
 CREATE TRIGGER settings_revision_insert AFTER INSERT ON v2_settings BEGIN UPDATE revisions SET value=value+1 WHERE key='settings'; END;
 
 CREATE TRIGGER settings_revision_update AFTER UPDATE ON v2_settings BEGIN UPDATE revisions SET value=value+1 WHERE key='settings'; END;

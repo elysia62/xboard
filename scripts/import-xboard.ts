@@ -23,6 +23,9 @@ import {
   xhttpExtraSettings,
   nodeIntervalSettings,
   parseSip003,
+  normalizeHysteriaPorts,
+  multiplexSettings,
+  nodeConfigSettings,
 } from "../packages/contracts/src/index";
 import { apiConfig, quoteSql, root } from "./common";
 import {
@@ -30,7 +33,7 @@ import {
   normalize_ech_config,
   validate_ech_keypair,
   validate_vless_keypair,
-} from "../packages/wasm/generated/worker/xboard_wasm.js";
+} from "../packages/wasm/generated/xboard_wasm.js";
 
 type Row = Record<string, unknown>;
 type SqlValue = string | number | null;
@@ -266,10 +269,58 @@ function serverSettings(
   row: Fields,
   type: string,
   createdAt: number | undefined,
+  hoppingPorts: string,
 ): ReturnType<typeof serverInput.parse>["protocol_settings"] {
   const p = row.nested("protocol_settings"),
     path = p.path;
-  if (["socks", "http", "mieru"].includes(type)) {
+  // Source fields are node-only. Never let --allow-unmapped discard egress or
+  // certificate semantics, and never place them in public subscription data.
+  const kernelType = row.take("kernel_type") ?? "";
+  const customOutbounds = row.take("custom_outbounds");
+  const customRoutes = row.take("custom_routes");
+  const certConfig = row.take("cert_config");
+  const unsupportedRules = row.take("custom_route_rules");
+  const kernelLogLevel = row.take("kernel_log_level");
+  if (
+    unsupportedRules != null &&
+    list(unsupportedRules, row.path + ".custom_route_rules").length
+  )
+    fail(
+      row.path + ".custom_route_rules",
+      "Structured custom route rules require explicit conversion to the selected kernel's native rules",
+    );
+  if (kernelLogLevel != null && kernelLogLevel !== "")
+    fail(
+      row.path + ".kernel_log_level",
+      "Kernel logging remains managed on the node",
+    );
+  if (Object.hasOwn(p.row, "node"))
+    fail(
+      path + ".node",
+      "Export node-only fields at the server top level; do not mix source and target contracts",
+    );
+  const nodeResult = nodeConfigSettings.safeParse({
+    kernel_type: kernelType,
+    custom_outbounds:
+      customOutbounds == null
+        ? []
+        : json(customOutbounds, row.path + ".custom_outbounds"),
+    custom_routes:
+      customRoutes == null
+        ? []
+        : json(customRoutes, row.path + ".custom_routes"),
+    cert_config:
+      certConfig == null ? null : json(certConfig, row.path + ".cert_config"),
+  });
+  if (!nodeResult.success)
+    fail(
+      row.path + ".node",
+      "Invalid node configuration: check explicit kernel, outbound tags/references, supported native rules and certificate mode fields",
+    );
+  for (const key of ["mieru", "traffic_pattern"])
+    if (Object.hasOwn(p.row, key))
+      fail(path + "." + key, "Mieru settings cannot be imported");
+  if (["socks", "http"].includes(type)) {
     // These alter endpoint/auth/transport semantics; --allow-unmapped must not
     // turn them into a different, apparently successful proxy configuration.
     for (const key of [
@@ -297,12 +348,6 @@ function serverSettings(
           "Unsupported proxy override; per-user UUID authentication and native transport must be preserved",
         );
     }
-    const ports = row.take("ports");
-    if (ports != null && ports !== "")
-      fail(
-        row.path + ".ports",
-        "Proxy port ranges require explicit conversion to a single endpoint",
-      );
   }
   const tlsRaw = p.take("tls"),
     tlsMode =
@@ -399,9 +444,58 @@ function serverSettings(
     );
   const multiplex = p.nested("multiplex"),
     encryption = p.nested("encryption");
-  if (bool(multiplex.take("enabled"), multiplex.path + ".enabled"))
-    fail(path, "enabled multiplex has no compatible implementation");
-  multiplex.finish();
+  const brutal = multiplex.nested("brutal");
+  const mux = multiplexSettings.parse({
+    enabled: bool(multiplex.take("enabled"), multiplex.path + ".enabled"),
+    protocol: multiplex.take("protocol") ?? "yamux",
+    max_connections: number(
+      multiplex.take("max_connections") ?? 0,
+      multiplex.path + ".max_connections",
+      0,
+      1024,
+    ),
+    min_streams: number(
+      multiplex.take("min_streams") ?? 0,
+      multiplex.path + ".min_streams",
+      0,
+      65535,
+    ),
+    max_streams: number(
+      multiplex.take("max_streams") ?? 0,
+      multiplex.path + ".max_streams",
+      0,
+      65535,
+    ),
+    padding: bool(multiplex.take("padding"), multiplex.path + ".padding"),
+    brutal: {
+      enabled: bool(brutal.take("enabled"), brutal.path + ".enabled"),
+      up_mbps: number(
+        brutal.take("up_mbps") ?? 0,
+        brutal.path + ".up_mbps",
+        0,
+        100000,
+      ),
+      down_mbps: number(
+        brutal.take("down_mbps") ?? 0,
+        brutal.path + ".down_mbps",
+        0,
+        100000,
+      ),
+    },
+  });
+  for (const fields of [multiplex, brutal])
+    for (const key of Object.keys(fields.row))
+      if (!fields.seen.has(key))
+        fail(
+          fields.path + "." + key,
+          "Unsupported multiplex field; cannot discard connection semantics",
+        );
+  if (mux.brutal.enabled)
+    warn(
+      "brutal_direction",
+      multiplex.path,
+      "Brutal rates are preserved as client upload/download; node inbound upload/download will be reversed to preserve asymmetric bandwidth.",
+    );
   const encryptionEnabled = bool(
       encryption.take("enabled"),
       encryption.path + ".enabled",
@@ -450,9 +544,36 @@ function serverSettings(
     obfs: { enabled: false, password: "" },
     up_mbps: 0,
     down_mbps: 0,
+    ports: hoppingPorts,
+    hop_interval: 30,
   };
+  const hopInterval = p.take("hop_interval");
+  // Alternate layouts must never be discarded by --allow-unmapped.
+  for (const field of [
+    "ports",
+    "hopInterval",
+    "minHopInterval",
+    "maxHopInterval",
+    "hop_interval_max",
+  ])
+    if (Object.hasOwn(p.row, field))
+      fail(
+        path + "." + field,
+        "Use top-level public ports and protocol_settings.hop_interval (fixed seconds)",
+      );
+  if (type !== "hysteria2" && hopInterval != null)
+    fail(
+      path + ".hop_interval",
+      "Port hopping is only supported for Hysteria 2",
+    );
   const tuic = { congestion_control: "bbr", udp_relay_mode: "native" };
   if (type === "hysteria2") {
+    hy.hop_interval = number(
+      hopInterval ?? 30,
+      path + ".hop_interval",
+      5,
+      86400,
+    );
     if (number(p.take("version") ?? 2, path + ".version") !== 2)
       fail(path + ".version", "Hysteria 1 cannot be imported as Hysteria 2");
     if (obfs != null) {
@@ -572,6 +693,7 @@ function serverSettings(
     },
     ss2022: { server_key: "" },
     sip003,
+    multiplex: mux,
     hysteria2: hy,
     tuic,
     anytls: {
@@ -582,11 +704,6 @@ function serverSettings(
               .map((v) => v.trim())
               .filter(Boolean)
           : list(padding ?? [], path + ".padding_scheme"),
-    },
-    mieru: {
-      transport: type === "mieru" ? (p.take("transport") ?? "TCP") : "TCP",
-      traffic_pattern:
-        type === "mieru" ? (p.take("traffic_pattern") ?? "") : "",
     },
   };
   const suppliedServerKey = row.take("server_key");
@@ -637,7 +754,10 @@ function serverSettings(
   network.finish();
   p.finish();
   // Reuse production validation so imported nodes cannot bypass protocol restrictions.
-  const parsed = serverInput.shape.protocol_settings.parse(mapped);
+  const parsed = serverInput.shape.protocol_settings.parse({
+    ...mapped,
+    node: nodeResult.data,
+  });
   try {
     if (parsed.tls.ech.config)
       parsed.tls.ech.config = normalize_ech_config(parsed.tls.ech.config);
@@ -681,7 +801,7 @@ async function main(): Promise<void> {
   const opt = options(Bun.argv.slice(2));
   initSync({
     module: await readFile(
-      resolve(root, "packages/wasm/generated/worker/xboard_wasm_bg.wasm"),
+      resolve(root, "packages/wasm/generated/xboard_wasm_bg.wasm"),
     ),
   });
   if ((await stat(opt.input)).size > 25 * 1024 * 1024)
@@ -1210,8 +1330,35 @@ async function main(): Promise<void> {
         createdRaw == null
           ? undefined
           : timestamp(createdRaw, r.path + ".created_at");
-      const port = number(r.take("port"), r.path + ".port", 1, 65535),
-        settings = serverSettings(r, type, createdAt);
+      const sourcePort = r.take("port"),
+        sourcePorts = r.take("ports");
+      const dynamicPort =
+        typeof sourcePort === "string" && /[-,]/.test(sourcePort);
+      if (
+        type !== "hysteria2" &&
+        (dynamicPort || (sourcePorts != null && sourcePorts !== ""))
+      )
+        fail(
+          r.path + ".ports",
+          "Public port hopping is only supported for Hysteria 2",
+        );
+      const fromPort = dynamicPort
+        ? normalizeHysteriaPorts(sourcePort as string)
+        : "";
+      const fromPorts =
+        sourcePorts == null || sourcePorts === ""
+          ? ""
+          : normalizeHysteriaPorts(text(sourcePorts, r.path + ".ports", 383));
+      if (dynamicPort && sourcePorts != null && fromPort !== fromPorts)
+        fail(
+          r.path + ".ports",
+          "Conflicting public hopping ports and port range",
+        );
+      const hoppingPorts = fromPort || fromPorts;
+      const port = dynamicPort
+          ? Number(hoppingPorts.split(/[,-]/)[0])
+          : number(sourcePort, r.path + ".port", 1, 65535),
+        settings = serverSettings(r, type, createdAt, hoppingPorts);
       const parsed = serverInput.parse({
         id,
         type,

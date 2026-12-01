@@ -15,14 +15,11 @@ import { statements } from "./sql.mjs";
 import {
   initSync,
   ss2022_user_key,
-} from "../packages/wasm/generated/browser/xboard_wasm.js";
+} from "../packages/wasm/generated/xboard_wasm.js";
 
 initSync({
   module: await readFile(
-    new URL(
-      "../packages/wasm/generated/browser/xboard_wasm_bg.wasm",
-      import.meta.url,
-    ),
+    new URL("../packages/wasm/generated/xboard_wasm_bg.wasm", import.meta.url),
   ),
 });
 const build = fileURLToPath(new URL("../build/worker/", import.meta.url));
@@ -212,6 +209,8 @@ try {
     obfs: { enabled: true, password: "secret+&=#混淆" },
     up_mbps: 25,
     down_mbps: 100,
+    ports: "",
+    hop_interval: 30,
   };
   const tuic = { congestion_control: "new_reno", udp_relay_mode: "quic" };
   await api(
@@ -316,6 +315,8 @@ try {
   );
 
   const invalid = [
+    node(6, "mieru", {}),
+    node(6, "shadowsocks", { mieru: {} }),
     // Match Rust's byte/control limits before accepting a configuration that would break subscriptions.
     { ...node(6, "vmess", {}), host: "域".repeat(100) + ".test" },
     node(6, "vmess", {

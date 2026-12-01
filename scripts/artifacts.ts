@@ -127,13 +127,7 @@ export async function recordWasm(source: Digests): Promise<void> {
     "Rust sources during build",
   );
   const artifacts = await hashFiles(
-    (
-      await Promise.all(
-        ["browser", "worker"].map((target) =>
-          files(resolve(root, `packages/wasm/generated/${target}`)),
-        ),
-      )
-    ).flat(),
+    await files(resolve(root, "packages/wasm/generated")),
   );
   await writeJson(resolve(root, "build/wasm.json"), {
     version: 1,
@@ -150,13 +144,7 @@ export async function wasmIsCurrent(): Promise<boolean> {
     if (manifest.version !== 1) return false;
     assertUnchanged(manifest.source, await sourceDigests(true), "WASM sources");
     const artifacts = await hashFiles(
-      (
-        await Promise.all(
-          ["browser", "worker"].map((target) =>
-            files(resolve(root, `packages/wasm/generated/${target}`)),
-          ),
-        )
-      ).flat(),
+      await files(resolve(root, "packages/wasm/generated")),
     );
     assertUnchanged(manifest.artifacts, artifacts, "WASM artifacts");
     return true;

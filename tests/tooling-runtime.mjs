@@ -68,6 +68,11 @@ try {
     recursive: true,
   });
   await symlink(join(root, "node_modules"), join(fixture, "node_modules"));
+  await mkdir(join(fixture, "packages/contracts/src"), { recursive: true });
+  await cp(
+    join(root, "packages/contracts/src/subscription-path.ts"),
+    join(fixture, "packages/contracts/src/subscription-path.ts"),
+  );
   for (const directory of [
     "apps/api/src",
     "packages/database/migrations",
@@ -106,7 +111,7 @@ try {
       binding: "ASSETS",
       html_handling: "none",
       not_found_handling: "none",
-      run_worker_first: ["/api", "/api/*", "/health", "/admin"],
+      run_worker_first: ["/api", "/api/*", "/admin", "/s", "/s/*"],
     },
     d1_databases: [
       {
@@ -143,10 +148,11 @@ try {
   );
   await writeFile(join(dist, "assets/user.js"), "USER_ASSET");
   await writeFile(join(dist, "admin/assets/admin.js"), "ADMIN_ASSET");
-  // Deliberate colliding static paths must never replace API or health handlers.
+  // Deliberate colliding static paths must never replace API or subscription handlers.
   await writeFile(join(dist, "api/v1/guest/comm/config"), "SHADOWED_API");
   await writeFile(join(dist, "api/v1/passport/auth/login"), "SHADOWED_LOGIN");
-  await writeFile(join(dist, "health"), "SHADOWED_HEALTH");
+  await mkdir(join(dist, "s"), { recursive: true });
+  await writeFile(join(dist, "s/not-a-token"), "SHADOWED_SUBSCRIPTION");
   const wrangler = join(root, "node_modules/.bin/wrangler");
   const dbConfig = join(fixture, "apps/api/wrangler.jsonc");
   const originalDb = join(fixture, "apps/api/.wrangler/state"),
@@ -303,9 +309,9 @@ try {
         .status,
       405,
     );
-    const health = await fetchLocal("/health");
-    assert.equal(health.status, 200);
-    assert.equal((await health.json()).status, "ok");
+    const subscription = await fetchLocal("/s/not-a-token");
+    assert.equal(subscription.status, 403);
+    assert.ok((await subscription.json()).error);
     const guest = await fetchLocal("/api/v1/guest/comm/config");
     assert.equal(guest.status, 200);
     assert.ok((await guest.json()).data);
@@ -329,7 +335,7 @@ try {
     );
     assert.equal(cron.status, 200, await cron.text());
     console.log(
-      "✓ actual single Worker ASSETS preserves user/admin routing, static 404, HEAD/CSP; API/health win over colliding files, API POST/JSON 404 and Cron remain active",
+      "✓ actual single Worker ASSETS preserves user/admin routing, static 404, HEAD/CSP; API/subscription win over colliding files, API POST/JSON 404 and Cron remain active",
     );
   } finally {
     await closeWorker();
@@ -401,6 +407,8 @@ json_object('expired_at',expired_at,'u',u,'d',d),json_object('reset_day',reset_d
 INSERT INTO v2_notice(id,title,content,img_url,tags,popup,revision,sort) VALUES(1,'Restore quotes '' and ; statements','${noticeBody.replaceAll("'", "''")}', 'https://images.example.test/backup.png','["恢复","backup"]',1,4,3);
 INSERT INTO node_traffic(node_id,u,d,revision,reset_at) VALUES(1,100,200,2,unixepoch()-10);
 INSERT INTO v2_knowledge(id,title,category,content,language,revision) VALUES(1,'恢复指南','备份','验证恢复后的权益与续费记录。','zh-CN',3),(2,'Restore guide','Backup','Verify service rights after restore.','en',2);
+INSERT INTO v2_knowledge(id,title,category,content) VALUES(9001,'Deleted guide','Backup','Retired article identity');
+DELETE FROM v2_knowledge WHERE id=9001;
 `,
   );
   await run([
@@ -462,7 +470,7 @@ INSERT INTO v2_knowledge(id,title,category,content,language,revision) VALUES(1,'
     snapshotTables
       .map((table) => `SELECT * FROM ${table} ORDER BY rowid`)
       .join(";") +
-    ";SELECT * FROM plan_capacity_usage ORDER BY plan_id;SELECT name,sql FROM sqlite_master WHERE type IN('trigger','view') ORDER BY name;";
+    ";SELECT name,seq FROM sqlite_sequence ORDER BY name;SELECT * FROM plan_capacity_usage ORDER BY plan_id;SELECT name,sql FROM sqlite_master WHERE type IN('trigger','view') ORDER BY name;";
   const before = await query(originalDb, snapshotSql);
   const rows = (table) => before[snapshotTables.indexOf(table)];
   const account = rows("v2_user").find((user) => user.id === 2);
@@ -525,6 +533,14 @@ INSERT INTO v2_knowledge(id,title,category,content,language,revision) VALUES(1,'
     await query(restoredDb, snapshotSql),
     before,
     "restore preserves assigned entitlements, code usage, traffic/counters, machines, notices, guides and trigger definitions exactly",
+  );
+  const restoredGuide = await query(
+    restoredDb,
+    "INSERT INTO v2_knowledge(title,category,content) VALUES('New after restore','Backup','Fresh identity') RETURNING id;",
+  );
+  assert.ok(
+    restoredGuide[0][0].id > 9001,
+    "A restored knowledge database must not reuse a deleted article ID",
   );
   assert.deepEqual(
     (await query(restoredDb, "PRAGMA foreign_key_check;"))[0],

@@ -29,6 +29,37 @@ import {
   messageOf,
 } from "@xboard/ui";
 
+const formatLabels: Record<TemplateFormat, string> = {
+  clash: "Clash / Mihomo",
+  sing_box: "Sing-box",
+  surge: "Surge",
+  stash: "Stash",
+};
+// Input conversion only: the shared WASM validates before conversion and again on save.
+function surgeSource(value: JsonObject): string {
+  const general = value.general as JsonObject | undefined;
+  const lines = [
+    "[General]",
+    ...Object.entries(general ?? {}).map(
+      ([key, v]) => `${key} = ${Array.isArray(v) ? v.join(", ") : String(v)}`,
+    ),
+    "",
+    "[Proxy Group]",
+  ];
+  for (const item of value["proxy-groups"] as JsonObject[]) {
+    if (item["xboard-filter"] || item["xboard-fallback"])
+      throw new Error(
+        "按标签筛选和空组回退仅支持 JSON 编辑，请保留当前输入语法。",
+      );
+    const parameters = Object.entries(item)
+      .filter(([key]) => !["name", "type", "proxies"].includes(key))
+      .map(([key, v]) => `${key}=${String(v)}`);
+    lines.push(
+      `${String(item.name)} = ${[item.type, ...(item.proxies as string[]), ...parameters].join(", ")}`,
+    );
+  }
+  return [...lines, "", "[Rule]", ...(value.rules as string[]), ""].join("\n");
+}
 const examples: Record<TemplateFormat, JsonObject> = {
   clash: {
     "proxy-groups": [
@@ -42,6 +73,36 @@ const examples: Record<TemplateFormat, JsonObject> = {
       },
     },
     rules: ["RULE-SET,local,DIRECT", "MATCH,PROXY"],
+  },
+  stash: {
+    "proxy-groups": [
+      { name: "PROXY", type: "select", proxies: ["Auto", "$nodes", "DIRECT"] },
+      {
+        name: "Auto",
+        type: "url-test",
+        proxies: ["$nodes"],
+        interval: 600,
+        tolerance: 50,
+      },
+    ],
+    rules: ["DOMAIN-SUFFIX,example.test,DIRECT", "MATCH,PROXY"],
+  },
+  surge: {
+    general: {
+      "proxy-test-url": "https://www.gstatic.com/generate_204",
+      "internet-test-url": "https://www.gstatic.com/generate_204",
+    },
+    "proxy-groups": [
+      { name: "PROXY", type: "select", proxies: ["Auto", "$nodes", "DIRECT"] },
+      {
+        name: "Auto",
+        type: "url-test",
+        proxies: ["$nodes"],
+        interval: 600,
+        tolerance: 50,
+      },
+    ],
+    rules: ["DOMAIN-SUFFIX,example.test,DIRECT", "FINAL,PROXY"],
   },
   sing_box: {
     outbounds: [
@@ -163,7 +224,10 @@ export function SubscriptionTemplatesPage() {
     setBusy(true);
     try {
       const value = await parsed();
-      setContent(JSON.stringify(value, null, 2));
+      const candidate =
+        next === "ini" ? surgeSource(value) : JSON.stringify(value, null, 2);
+      await normalizeSubscriptionTemplate(format, next, candidate);
+      setContent(candidate);
       setSyntax(next);
     } catch (error) {
       setError(messageOf(error));
@@ -191,6 +255,21 @@ export function SubscriptionTemplatesPage() {
         "auto-detect-interface": true,
         "dns-hijack": ["any:53"],
         mtu: 1500,
+      };
+    } else if (format === "stash") {
+      value.dns = {
+        nameserver: ["https://1.1.1.1/dns-query"],
+        "default-nameserver": ["1.1.1.1"],
+        "proxy-server-nameserver": ["1.1.1.1"],
+        "follow-rule": false,
+        "nameserver-policy": { "+.example.test": "system" },
+      };
+    } else if (format === "surge") {
+      value.general = {
+        ...(value.general as JsonObject),
+        "dns-server": ["1.1.1.1"],
+        "encrypted-dns-server": ["https://1.1.1.1/dns-query"],
+        ipv6: false,
       };
     } else {
       value.dns = {
@@ -226,7 +305,9 @@ export function SubscriptionTemplatesPage() {
     setPreview(null);
     setError("");
     setNotice(
-      "已载入 DNS / TUN 示例，请按客户端平台调整。Clash 的 TUN 默认关闭；Sing-box 的 TUN 入站会创建虚拟网卡，示例不自动接管路由。",
+      format === "surge" || format === "stash"
+        ? "已载入此客户端的 DNS 示例，请按实际网络调整。"
+        : "已载入 DNS / TUN 示例，请按客户端平台调整。Clash 的 TUN 默认关闭；Sing-box 的 TUN 入站会创建虚拟网卡，示例不自动接管路由。",
     );
   };
   const check = async () => {
@@ -243,7 +324,11 @@ export function SubscriptionTemplatesPage() {
         template: value,
       });
       setPreview(result);
-      setNotice("校验通过，已使用两条示例线路生成配置。");
+      setNotice(
+        result.count === 2
+          ? "校验通过，已使用两条示例线路生成配置。"
+          : `校验通过，已使用 ${result.count} 条兼容的示例线路生成配置。`,
+      );
     } catch (e) {
       setError(messageOf(e));
     } finally {
@@ -324,9 +409,7 @@ export function SubscriptionTemplatesPage() {
                       <td>
                         <strong>{row.name}</strong>
                       </td>
-                      <td>
-                        {row.format === "clash" ? "Clash / Mihomo" : "Sing-box"}
-                      </td>
+                      <td>{formatLabels[row.format]}</td>
                       <td>
                         <Badge tone={row.enabled ? "green" : "neutral"}>
                           {row.enabled ? "已启用" : "草稿"}
@@ -415,6 +498,8 @@ export function SubscriptionTemplatesPage() {
                 >
                   <option value="clash">Clash / Mihomo</option>
                   <option value="sing_box">Sing-box</option>
+                  <option value="surge">Surge</option>
+                  <option value="stash">Stash</option>
                 </select>
               </Field>
             </div>
@@ -425,16 +510,15 @@ export function SubscriptionTemplatesPage() {
             )}
             <p className="text-small muted">
               以 $nodes 插入用户可访问且兼容客户端的线路，保留 PROXY
-              组和最终规则。支持 DNS / TUN 配置、Clash select / url-test /
-              fallback / load-balance 策略、常用域名/IP/端口规则与 inline /
-              HTTPS
-              远程规则集；服务器不会下载远程规则。禁止在模板中填写代理节点或用户凭据。
+              组和最终规则。支持各客户端的 DNS、策略组和常用分流规则，Clash /
+              Sing-box 另支持 TUN
+              子集。远程规则由客户端下载。模板不能包含代理节点或用户凭据。
             </p>
             <div className="row-wrap">
               <Field label="输入语法">
                 <select
                   value={syntax}
-                  disabled={busy || format !== "clash"}
+                  disabled={busy || format === "sing_box"}
                   onChange={(event) =>
                     void switchSyntax(
                       event.target.value as TemplateSourceSyntax,
@@ -442,7 +526,12 @@ export function SubscriptionTemplatesPage() {
                   }
                 >
                   <option value="json">JSON</option>
-                  <option value="yaml">YAML（Clash / Mihomo）</option>
+                  {(format === "clash" || format === "stash") && (
+                    <option value="yaml">YAML</option>
+                  )}
+                  {format === "surge" && (
+                    <option value="ini">INI（Surge）</option>
+                  )}
                 </select>
               </Field>
               <Button
@@ -451,17 +540,19 @@ export function SubscriptionTemplatesPage() {
                 disabled={busy}
                 onClick={loadNetworkExample}
               >
-                载入 DNS / TUN 示例
+                {format === "surge" || format === "stash"
+                  ? "载入 DNS 示例"
+                  : "载入 DNS / TUN 示例"}
               </Button>
             </div>
             <p className="tiny muted">
-              YAML 禁用标签、锚点、别名、合并键和重复键。保存为规范
-              JSON，重新编辑时不保留注释或原始排版。TUN
-              需要客户端系统权限；未配置时不会自动开启。
+              YAML 禁用标签、锚点、别名和重复键；Surge INI 仅接受 General、Proxy
+              Group、Rule 以及空的 Proxy 段或 DIRECT 声明。保存为规范
+              JSON，重新编辑时不保留注释或原始排版。 TUN 需要客户端系统权限。
             </p>
-            <Field label={syntax === "yaml" ? "模板 YAML" : "模板 JSON"}>
+            <Field label={`模板 ${syntax.toUpperCase()}`}>
               <textarea
-                aria-label={syntax === "yaml" ? "模板 YAML" : "模板 JSON"}
+                aria-label={`模板 ${syntax.toUpperCase()}`}
                 rows={18}
                 value={content}
                 disabled={busy}
@@ -477,8 +568,9 @@ export function SubscriptionTemplatesPage() {
             </Field>
             <p className="tiny muted">
               分组可用 xboard-filter 的 include / exclude
-              按名称或标签匹配，xboard-fallback
-              显式指定空组回退。未指定回退且分组无匹配线路时，订阅将报错；请按实际线路分组测试。
+              按名称或标签匹配，xboard-fallback 显式指定空组回退（Surge
+              扩展需使用 JSON
+              编辑）。未指定回退且分组无匹配线路时，订阅将报错；请按实际线路分组测试。
             </p>
             {error && <Alert>{error}</Alert>}
             {notice && <Alert kind="info">{notice}</Alert>}

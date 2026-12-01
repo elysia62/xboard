@@ -1,5 +1,7 @@
 # 流量核心 Rust/WASM 重写
 
+当前产物已改为 [单一 WASM](shared-wasm.md)，下方耗时和体积属于合并前的历史记录。
+
 2026-12-01 将整批流量报告准备从 TypeScript 迁入 Rust。500 用户的报告原先最多跨 WASM 边界调用 `bill_bytes` 1000 次，现在一次 `prepare_traffic_report` 完成输入校验、UTC 分时倍率、数字用户 ID 排序、逐方向整数计费与原始报告标识。HTTP、WebSocket、机器和 Tidalab 适配器共用这条入口。
 
 ## 当前边界
@@ -14,15 +16,15 @@ HTTP/WS 先解析外部 JSON，再向 Rust 传入规范化 JSON；原始 HTTP �
 
 ## 全新项目处理
 
-删除旧 WASM `bill_bytes` 导出及 TS `trafficPayload`、`effectiveRate` 和逐计数循环，不保留双轨计费。新入口只编译进服务器 WASM，浏览器不导出计费 API。Rust 内部保留整数计费辅助函数用于核心测试。
+删除旧 WASM `bill_bytes` 导出及 TS `trafficPayload`、`effectiveRate` 和逐计数循环，不保留双轨计费。该入口随后并入单一共享 WASM，实际计费写入仍只由 API 执行。Rust 内部保留整数计费辅助函数用于核心测试。
 
 删除读取早期开发库时把 WS `path` 中 `ed` 自动升级的分支。运行时统一使用显式 `max_early_data` 与 `early_data_header_name`；不提供内部旧库迁移或旧数据兜底。当前 Xboard 的离线导入和对外节点协议适配有各自明确边界。
 
 ## 本次验证
 
 - Rust 全工作区 59 项测试、全部 targets/features 的 Clippy 与格式检查通过。
-- 两套 WASM、严格 TypeScript、前后台生产资源、Worker dry run 和产物预检通过。
-- `node tests/traffic-preparation.mjs` 直接调用真实服务器 WASM，使用独立 BigInt 对照校验不同倍率和 1/10/100/500 用户、UTC 边界、最大整数、输入限制及服务器专用导出。
+- 当时的两套 WASM、严格 TypeScript、前后台生产资源、Worker dry run 和产物预检通过。
+- `node tests/traffic-preparation.mjs` 直接调用真实服务器 WASM，使用独立 BigInt 对照校验不同倍率和 1/10/100/500 用户、UTC 边界、最大整数、输入限制及导出入口。
 - 临时 Node + SQLite/Map 适配器下，`traffic-ingestion`、`node-quota`、`node-traffic`、`node-operations`、`transports` 通过；前者覆盖计费、仅接纳同组用量、跨倍率重试、全零/零倍率、非法输入无账本写入和累计溢出完整回滚。
 
 默认 Miniflare 测试仍在初始化时报 `listen EPERM 127.0.0.1`。以上适配器结果不能算作真实 workerd/D1/KV 验收；真实 WebSocket、机器、数据库成本与浏览器仍需在允许回环端口的环境运行。新增 WebSocket 非法流量用例为每次拒绝建立独立连接，检查错误关闭且不生成账本收据。

@@ -1,9 +1,10 @@
 pub mod advanced_tls;
-#[cfg(feature = "server")]
+pub mod basic_proxies;
 pub mod crypto;
+pub mod hysteria2;
 pub mod model;
+pub mod multiplex;
 pub mod protocol;
-pub mod proxy_protocols;
 pub mod sip003;
 pub mod sip008;
 pub mod subscription;

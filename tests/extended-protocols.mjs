@@ -255,6 +255,7 @@ try {
     await request(A, any, userToken, 403);
     await request(A, any, adminToken);
     await request(A, naive, adminToken);
+    await request(A, { ...any, id: 4, type: "mieru" }, adminToken, 422);
     for (const [type, protocol_settings] of [
       ["anytls", { tls: { enabled: false } }],
       ["anytls", { tls: { enabled: true }, transport: { kind: "ws" } }],

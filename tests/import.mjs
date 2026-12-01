@@ -366,6 +366,8 @@ try {
       OCCUPIED: "occupied-existing",
       POLICIES: "reset-policies",
       PROTOCOLS: "extended-protocols",
+      MULTIPLEX: "multiplex-protocols",
+      NODE_CONFIG: "node-custom-config",
       MAJOR_PRICES: "major-prices",
     },
   });
@@ -469,8 +471,298 @@ try {
   console.log(
     "✓ All Xboard reset policies and inherited system default import into real D1, preserving scheduled instants and annual anchors",
   );
+  const nodeFixture = structuredClone(fixture);
+  const outboundPassword = "fixture-outbound-secret";
+  const dnsToken = "fixture-dns-secret";
+  const singNode = {
+    kernel_type: "singbox",
+    custom_outbounds: [
+      {
+        tag: "egress",
+        protocol: "socks",
+        settings: {
+          server: "127.0.0.1",
+          server_port: 1080,
+          username: "fixture",
+          password: outboundPassword,
+        },
+      },
+    ],
+    custom_routes: [{ domain_suffix: ["example.test"], outbound: "egress" }],
+    cert_config: {
+      cert_mode: "dns",
+      domain: "cert.example.test",
+      email: "admin@example.test",
+      dns_provider: "cloudflare",
+      dns_env: { CLOUDFLARE_DNS_API_TOKEN: dnsToken },
+    },
+  };
+  const xrayNode = {
+    kernel_type: "xray",
+    custom_outbounds: [
+      {
+        tag: "egress",
+        protocol: "socks",
+        settings: { servers: [{ address: "127.0.0.1", port: 1080 }] },
+      },
+    ],
+    custom_routes: [
+      { type: "field", domain: ["domain:example.test"], outboundTag: "egress" },
+    ],
+    cert_config: null,
+  };
+  Object.assign(nodeFixture.servers[0], singNode);
+  Object.assign(nodeFixture.servers[1], xrayNode);
+  const nodeExport = await generate(nodeFixture);
+  assert.deepEqual(nodeExport.report.issues, []);
+  const nodeSql = await readFile(join(nodeExport.out, "import.sql"), "utf8");
+  for (const secret of [outboundPassword, dnsToken]) {
+    assert.ok(nodeSql.includes(secret));
+    assert.ok(!JSON.stringify(nodeExport.report).includes(secret));
+    assert.ok(!nodeExport.stdout.includes(secret));
+    assert.ok(!nodeExport.stderr.includes(secret));
+  }
+  const nodeDb = await mf.getD1Database("NODE_CONFIG");
+  await migrate(nodeDb, migrations);
+  await nodeDb.batch(statements(nodeSql).map((sql) => nodeDb.prepare(sql)));
+  for (const [id, expected] of [
+    [21, singNode],
+    [22, xrayNode],
+  ]) {
+    const row = await nodeDb
+      .prepare("SELECT protocol_settings FROM v2_server WHERE id=?")
+      .bind(id)
+      .first();
+    assert.deepEqual(JSON.parse(row.protocol_settings).node, expected);
+  }
+  const invalidNodeConfig = [
+    (n) => {
+      n.kernel_type = "";
+    },
+    (n) => {
+      n.custom_outbounds[0].tag = "direct";
+    },
+    (n) => {
+      n.custom_outbounds[0].settings.type = "http";
+    },
+    (n) => {
+      n.custom_outbounds[0].settings.detour = "egress";
+    },
+    (n) => {
+      n.custom_outbounds[0].proxy_tag = "direct";
+    },
+    (n) => {
+      n.custom_routes[0].outbound = "missing";
+    },
+    (n) => {
+      n.custom_routes[0].match = { domains: ["example.test"] };
+    },
+    (n) => {
+      n.cert_config.dns_env.UNKNOWN_SECRET = dnsToken;
+    },
+    (n) => {
+      n.cert_config.cert_mode = "file";
+    },
+    (n) => {
+      n.cert_config.key_content = dnsToken;
+    },
+    (n) => {
+      n.custom_route_rules = [{ action: { type: "block" } }];
+    },
+    (n) => {
+      n.protocol_settings.node = {};
+    },
+  ];
+  for (const mutate of invalidNodeConfig) {
+    const invalid = structuredClone(nodeFixture);
+    mutate(invalid.servers[0]);
+    const rejected = await generate(invalid, ["--allow-unmapped"], false);
+    await assert.rejects(stat(join(rejected.out, "import.sql")), {
+      code: "ENOENT",
+    });
+    for (const secret of [dnsToken, outboundPassword])
+      assert.ok(!JSON.stringify(rejected.report).includes(secret));
+  }
+  console.log(
+    `✓ Node custom config import preserves kernel-specific egress/routes and private certificate fields, with ${invalidNodeConfig.length} hard rejections`,
+  );
+
+  const muxFixture = structuredClone(fixture);
+  muxFixture.servers[0].protocol_settings.multiplex = {
+    enabled: 1,
+    protocol: "smux",
+    max_connections: "4",
+    min_streams: 8,
+    padding: true,
+  };
+  muxFixture.servers[1].protocol_settings.flow = "";
+  muxFixture.servers[1].protocol_settings.multiplex = {
+    enabled: true,
+    protocol: "yamux",
+    brutal: { enabled: true, up_mbps: 20, down_mbps: 80 },
+  };
+  muxFixture.servers[2].protocol_settings.multiplex = {
+    enabled: true,
+    protocol: "h2mux",
+    max_streams: 16,
+  };
+  const muxExport = await generate(muxFixture);
+  assert.equal(muxExport.report.issues.length, 1);
+  assert.equal(muxExport.report.issues[0].code, "brutal_direction");
+  assert.equal(muxExport.report.issues[0].severity, "warning");
+  const muxDb = await mf.getD1Database("MULTIPLEX");
+  await migrate(muxDb, migrations);
+  await muxDb.batch(
+    statements(await readFile(join(muxExport.out, "import.sql"), "utf8")).map(
+      (sql) => muxDb.prepare(sql),
+    ),
+  );
+  const muxDefaults = {
+    enabled: false,
+    protocol: "yamux",
+    max_connections: 0,
+    min_streams: 0,
+    max_streams: 0,
+    padding: false,
+    brutal: { enabled: false, up_mbps: 0, down_mbps: 0 },
+  };
+  for (const [id, expected] of [
+    [
+      21,
+      {
+        ...muxDefaults,
+        enabled: true,
+        protocol: "smux",
+        max_connections: 4,
+        min_streams: 8,
+        padding: true,
+      },
+    ],
+    [
+      22,
+      {
+        ...muxDefaults,
+        enabled: true,
+        brutal: { enabled: true, up_mbps: 20, down_mbps: 80 },
+      },
+    ],
+    [23, { ...muxDefaults, enabled: true, protocol: "h2mux", max_streams: 16 }],
+    [24, muxDefaults],
+  ]) {
+    const row = await muxDb
+      .prepare("SELECT protocol_settings FROM v2_server WHERE id=?")
+      .bind(id)
+      .first();
+    assert.deepEqual(JSON.parse(row.protocol_settings).multiplex, expected);
+  }
+  const invalidMux = [
+    (f) => {
+      f.servers[0].protocol_settings.multiplex = [];
+    },
+    (f) => {
+      f.servers[0].protocol_settings.multiplex.protocol = "h3mux";
+    },
+    (f) => {
+      f.servers[0].protocol_settings.multiplex.enabled = false;
+    },
+    (f) => {
+      f.servers[0].protocol_settings.multiplex.max_connections = 1025;
+    },
+    (f) => {
+      f.servers[0].protocol_settings.multiplex.min_streams = 65536;
+    },
+    (f) => {
+      f.servers[0].protocol_settings.multiplex.max_streams = 65536;
+    },
+    (f) => {
+      f.servers[0].protocol_settings.multiplex.min_streams = 1.5;
+    },
+    (f) => {
+      f.servers[0].protocol_settings.multiplex.max_connections = 0;
+    },
+    (f) => {
+      f.servers[0].protocol_settings.multiplex.max_streams = 1;
+    },
+    (f) => {
+      f.servers[0].protocol_settings.multiplex.unknown = null;
+    },
+    (f) => {
+      f.servers[0].protocol_settings.multiplex.brutal = { unknown: 0 };
+    },
+    (f) => {
+      f.servers[0].protocol_settings.multiplex.brutal = { up_mbps: 20 };
+    },
+    (f) => {
+      f.servers[1].protocol_settings.multiplex.brutal = [];
+    },
+    (f) => {
+      f.servers[1].protocol_settings.multiplex.brutal.up_mbps = 0;
+    },
+    (f) => {
+      f.servers[1].protocol_settings.multiplex.brutal.down_mbps = 100001;
+    },
+    (f) => {
+      f.servers[1].protocol_settings.multiplex.brutal.up_mbps = -1;
+    },
+    (f) => {
+      f.servers[1].protocol_settings.multiplex.max_connections = 1;
+    },
+    (f) => {
+      f.servers[1].protocol_settings.multiplex.min_streams = 1;
+    },
+    (f) => {
+      f.servers[1].protocol_settings.multiplex.max_streams = 1;
+    },
+    (f) => {
+      f.servers[1].protocol_settings.network = "ws";
+    },
+    (f) => {
+      f.servers[1].protocol_settings.flow = "xtls-rprx-vision";
+    },
+    (f) => {
+      f.servers[1].protocol_settings.encryption = encryptedPair;
+    },
+    (f) => {
+      f.servers[0].protocol_settings.network = "xhttp";
+    },
+    (f) => {
+      f.servers[3].protocol_settings.multiplex = { enabled: true };
+    },
+  ];
+  for (const mutate of invalidMux) {
+    const invalid = structuredClone(muxFixture);
+    mutate(invalid);
+    const rejected = await generate(invalid, ["--allow-unmapped"], false);
+    assert.ok(
+      rejected.report.issues.some((issue) => issue.severity === "error"),
+    );
+    await assert.rejects(stat(join(rejected.out, "import.sql")), {
+      code: "ENOENT",
+    });
+  }
+  console.log(
+    `✓ Multiplex import preserves smux/yamux/h2mux, client-perspective 20/80 with direction notice, defaults and ${invalidMux.length} hard rejections even with allow-unmapped`,
+  );
+
   const protocolDb = await mf.getD1Database("PROTOCOLS");
   await migrate(protocolDb, migrations);
+  for (const type of ["mieru"]) {
+    const invalid = structuredClone(fixture);
+    invalid.servers[0].type = type;
+    invalid.servers[0].protocol_settings = {};
+    const rejected = await generate(invalid, ["--allow-unmapped"], false);
+    await assert.rejects(stat(join(rejected.out, "import.sql")), {
+      code: "ENOENT",
+    });
+  }
+  for (const key of ["mieru", "traffic_pattern"]) {
+    const invalid = structuredClone(fixture);
+    invalid.servers[0].protocol_settings[key] = {};
+    const rejected = await generate(invalid, ["--allow-unmapped"], false);
+    await assert.rejects(stat(join(rejected.out, "import.sql")), {
+      code: "ENOENT",
+    });
+  }
   const protocolFixture = structuredClone(fixture);
   protocolFixture.server_push_interval = 120;
   protocolFixture.server_pull_interval = 180;
@@ -525,6 +817,10 @@ try {
     password: "migration-obfs+&=",
   };
   sourceHy.protocol_settings.bandwidth = { up: 20, down: 80 };
+  // The real upstream export stores the hopping range in port, not necessarily ports.
+  sourceHy.port = "20000-21000";
+  sourceHy.server_port = 8443;
+  sourceHy.protocol_settings.hop_interval = 15;
   sourceTuic.protocol_settings.congestion_control = "new_reno";
   sourceTuic.protocol_settings.udp_relay_mode = "quic";
   const xhttpExtra = {
@@ -693,8 +989,6 @@ try {
       "http",
       { tls: 1, tls_settings: { server_name: "http.example.test" } },
     ],
-    [75, "mieru", { transport: "TCP", traffic_pattern: "CAE=" }],
-    [76, "mieru", { transport: "UDP", traffic_pattern: "CAI=" }],
   ];
   for (const [id, type, protocol_settings] of proxyCases)
     protocolFixture.servers.push({
@@ -722,24 +1016,17 @@ try {
       .first();
     assert.equal(stored.type, type);
     const settings = JSON.parse(stored.protocol_settings);
-    if (type === "mieru") assert.deepEqual(settings.mieru, original);
-    else {
-      assert.equal(settings.tls.enabled, !!original.tls);
-      assert.equal(
-        settings.tls.server_name,
-        original.tls_settings?.server_name ?? "",
-      );
-    }
+    assert.equal(settings.tls.enabled, !!original.tls);
+    assert.equal(
+      settings.tls.server_name,
+      original.tls_settings?.server_name ?? "",
+    );
   }
   for (const [id, patch] of [
     [71, { udp_over_tcp: true }],
     [73, { headers: { "X-Proxy": "drop" } }],
     [74, { username: "fixed-user" }],
-    [75, { transport: "QUIC" }],
-    [75, { traffic_pattern: "CAF=" }],
-    [75, { traffic_pattern: "***" }],
-    [76, { tls: 1 }],
-    [75, { network: "ws" }],
+    [73, { network: "ws" }],
     [71, { network_settings: { path: "/drop" } }],
   ]) {
     const invalid = structuredClone(protocolFixture);
@@ -754,14 +1041,14 @@ try {
   }
   {
     const invalid = structuredClone(protocolFixture);
-    invalid.servers.find((s) => s.id === 75).ports = "8000-9000";
+    invalid.servers.find((s) => s.id === 71).ports = "8000-9000";
     const rejected = await generate(invalid, ["--allow-unmapped"], false);
     await assert.rejects(stat(join(rejected.out, "import.sql")), {
       code: "ENOENT",
     });
   }
   console.log(
-    "✓ SOCKS/HTTP TLS and Mieru TCP/UDP patterns import exactly; unsupported endpoint/auth/transport/pattern semantics cannot be discarded with allow-unmapped",
+    "✓ SOCKS5 and HTTP/HTTPS settings import exactly; unsupported endpoint/auth/transport semantics cannot be discarded with allow-unmapped",
   );
   for (const id of [67, 68, 69, 70]) {
     const stored = await protocolDb
@@ -1180,7 +1467,91 @@ try {
     obfs: { enabled: true, password: "migration-obfs+&=" },
     up_mbps: 20,
     down_mbps: 80,
+    ports: "20000-21000",
+    hop_interval: 15,
   });
+  assert.deepEqual(
+    await protocolDb
+      .prepare("SELECT port,server_port FROM v2_server WHERE id=25")
+      .first(),
+    { port: 20000, server_port: 8443 },
+  );
+  const hoppingAlias = structuredClone(protocolFixture);
+  hoppingAlias.servers.find((n) => n.id === 25).ports = "20000-21000";
+  assert.deepEqual((await generate(hoppingAlias)).report.issues, []);
+  const explicitHopping = structuredClone(protocolFixture);
+  Object.assign(
+    explicitHopping.servers.find((n) => n.id === 25),
+    { port: 443, ports: "65535,1-2" },
+  );
+  const explicitGenerated = await generate(explicitHopping);
+  assert.deepEqual(explicitGenerated.report.issues, []);
+  assert.match(
+    await readFile(join(explicitGenerated.out, "import.sql"), "utf8"),
+    /"ports":"1-2,65535"/,
+  );
+  for (const mutate of [
+    (n) => {
+      n.ports = "20001-21000";
+    },
+    (n) => {
+      n.ports = "";
+    },
+    (n) => {
+      n.port = "1-5,5-9";
+    },
+    (n) => {
+      n.port = "65536-65537";
+    },
+    (n) => {
+      n.port = "1-1";
+    },
+    (n) => {
+      n.port = "1,2\n";
+    },
+    (n) => {
+      n.protocol_settings.hop_interval = 4;
+    },
+    (n) => {
+      n.protocol_settings.hop_interval = 86401;
+    },
+    (n) => {
+      n.protocol_settings.hop_interval = 5.5;
+    },
+    (n) => {
+      n.port = 443;
+    },
+    (n) => {
+      n.protocol_settings.hopInterval = 15;
+    },
+    (n) => {
+      n.protocol_settings.minHopInterval = 5;
+    },
+    (n) => {
+      n.protocol_settings.maxHopInterval = 60;
+    },
+    (n) => {
+      n.protocol_settings.hop_interval_max = 60;
+    },
+    (n) => {
+      n.protocol_settings.ports = "1,2";
+    },
+  ]) {
+    const invalid = structuredClone(protocolFixture);
+    mutate(invalid.servers.find((n) => n.id === 25));
+    await generate(invalid, ["--allow-unmapped"], false);
+  }
+  for (const override of [{ port: "1-2" }, { ports: "1-2" }]) {
+    const invalid = structuredClone(fixture);
+    Object.assign(
+      invalid.servers.find((n) => n.id === 21),
+      override,
+    );
+    await generate(invalid, ["--allow-unmapped"], false);
+  }
+  console.log(
+    "✓ Hysteria 2 import: real ranged port, explicit/equivalent ports, independent listener and 17 strict semantic rejection cases",
+  );
   const tuicSettings = JSON.parse(
     (
       await protocolDb

@@ -38,7 +38,12 @@ export function legacyNodeRoutes(protocol: "shadowsocks" | "trojan") {
       !["", "tcp"].includes(settings.transport.kind) ||
       settings.cipher.startsWith("2022-") ||
       settings.sip003.enabled ||
-      settings.tls.ech.enabled
+      settings.tls.ech.enabled ||
+      settings.multiplex.enabled ||
+      settings.node.kernel_type ||
+      settings.node.custom_outbounds.length ||
+      settings.node.custom_routes.length ||
+      settings.node.cert_config !== null
     )
       throw new ApiError(422, "此节点配置需要 UniProxy 或 V2 节点端");
     c.set("node", node);

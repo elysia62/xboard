@@ -13,8 +13,8 @@ import {
   validate_ech_keypair,
   validate_vless_encryption,
   validate_vless_keypair,
-} from "../generated/worker/xboard_wasm.js";
-import module from "../generated/worker/xboard_wasm_bg.wasm";
+} from "../generated/xboard_wasm.js";
+import module from "../generated/xboard_wasm_bg.wasm";
 // Instantiate the precompiled module once per isolate; no fetch or dynamic compilation.
 initSync({ module });
 export {

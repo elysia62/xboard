@@ -205,20 +205,25 @@ try {
   assert.equal(cleanup.counts.sessions_deleted, 200);
   assert.equal(cleanup.counts.login_attempts_deleted, 200);
   assert.equal(cleanup.counts.online_devices_deleted, 200);
+  assert.equal(cleanup.counts.traffic_events_deleted, 1);
   assert.equal(
     (await one("SELECT COUNT(*) AS n FROM sessions WHERE expires_at=1")).n,
     20,
   );
   assert.equal((await one("SELECT COUNT(*) AS n FROM online_device")).n, 20);
   assert.equal((await one("SELECT COUNT(*) AS n FROM traffic_batch")).n, 1);
-  assert.equal((await one("SELECT COUNT(*) AS n FROM traffic_event")).n, 1);
+  assert.equal((await one("SELECT COUNT(*) AS n FROM traffic_event")).n, 0);
+  assert.deepEqual(await one("SELECT u,d FROM user_traffic_daily"), {
+    u: 1,
+    d: 2,
+  });
   const cooldown = await api("/api/v2/admin/system/jobs/run", {
     job: "cleanup",
   });
   assert.equal(cooldown.status, "skipped");
   assert.equal(cooldown.error_code, "job_cooldown");
   console.log(
-    "✓ Bounded cleanup batches, capped backlog counts, manual cooldown, report evidence retained",
+    "✓ Bounded cleanup batches, capped backlog counts, manual cooldown, daily totals and report identities retained",
   );
 
   async function record(job, mode, key) {

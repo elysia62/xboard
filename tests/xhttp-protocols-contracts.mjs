@@ -5,13 +5,10 @@ import { serverInput } from "../packages/contracts/src/index.ts";
 import {
   initSync,
   generate_subscription,
-} from "../packages/wasm/generated/browser/xboard_wasm.js";
+} from "../packages/wasm/generated/xboard_wasm.js";
 initSync({
   module: await readFile(
-    new URL(
-      "../packages/wasm/generated/browser/xboard_wasm_bg.wasm",
-      import.meta.url,
-    ),
+    new URL("../packages/wasm/generated/xboard_wasm_bg.wasm", import.meta.url),
   ),
 });
 const pair = generateKeyPairSync("x25519").privateKey.export({ format: "jwk" });
@@ -68,6 +65,8 @@ for (const type of [
   "tuic",
   "anytls",
   "naive",
+  "socks",
+  "http",
 ])
   for (const kind of ["tcp", "xhttp", "ws", "grpc", "httpupgrade"])
     for (const security of ["none", "tls", "reality"]) {

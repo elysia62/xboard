@@ -2,13 +2,13 @@
 
 Cloudflare Cron 每五分钟顺序执行三个独立任务。每个任务先在 D1 原子取得租约，记录结果后释放；单任务失败不会阻断后面的任务。管理员也可在任务页运行单个有界批次。
 
-| 任务名          | 内容                                             | 单次边界                           |
-| --------------- | ------------------------------------------------ | ---------------------------------- |
-| `traffic_reset` | 对到达重置日期且仍有有效有限期权益的用户重置流量 | 20 名用户；异常日期单独计数并继续  |
-| `cleanup`       | 删除过期会话、登录限频桶与过时在线设备           | 每表最多 200 条                    |
-| `mail`          | 清理过期验证码和邮件正文，尝试投递持久队列       | 每类清理最多 200 条，投递最多 3 封 |
+| 任务名          | 内容                                                         | 单次边界                           |
+| --------------- | ------------------------------------------------------------ | ---------------------------------- |
+| `traffic_reset` | 对到达重置日期且仍有有效有限期权益的用户重置流量             | 20 名用户；异常日期单独计数并继续  |
+| `cleanup`       | 删除过期会话、登录限频桶、过时在线设备及超过 30 天的流量明细 | 临时表各 200 条；流量明细 1,000 条 |
+| `mail`          | 清理过期验证码和邮件正文，尝试投递持久队列                   | 每类清理最多 200 条，投递最多 3 封 |
 
-损坏的日期/锚点记录固定 `invalid_reset_schedule` 分类，并退避一小时，避免异常记录持续占据队列前排。成功重置或新的权益分配会清除旧诊断。流量事件、幂等批次、权益历史与审计不属于自动删除范围。
+损坏的日期/锚点记录固定 `invalid_reset_schedule` 分类，并退避一小时，避免异常记录持续占据队列前排。成功重置或新的权益分配会清除旧诊断。流量明细超过 30 天后分批删除；每日汇总、报告幂等批次、权益历史与审计长期保留，详见 [流量记录保留](traffic-retention.md)。
 
 ## 状态与手动运行
 
@@ -36,7 +36,7 @@ Cloudflare Cron 每五分钟顺序执行三个独立任务。每个任务先在 
 }
 ```
 
-积压项为 `traffic_resets`、`invalid_reset_schedules`、`expired_sessions`、`expired_login_attempts`、`stale_online_devices`、`pending_mail`、`failed_mail`。每项最多查看前 1,001 条匹配记录，计数显示上限 1,000；`capped=true` 表示“1,000+”。剩余过滤条件可能检查更多索引候选行。`duration_ms` 是墙钟耗时，不是 Workers CPU 时间。
+积压项为 `traffic_resets`、`invalid_reset_schedules`、`expired_sessions`、`expired_login_attempts`、`stale_online_devices`、`expired_traffic_events`、`pending_mail`、`failed_mail`、`pending_notifications`、`pending_campaigns`。每项最多查看前 1,001 条匹配记录，计数显示上限 1,000；`capped=true` 表示“1,000+”。剩余过滤条件可能检查更多索引候选行。`duration_ms` 是墙钟耗时，不是 Workers CPU 时间。
 
 `succeeded` 表示本批函数执行结束，`partial` 表示部分用户重置失败，`failed` 表示函数或数据库操作失败。邮件供应商失败会保存在 outbox 中等待重试，因此任务执行完成不等于全部邮件已发送，需一起查看积压。开发环境只清理与预览邮件，不投递。
 
@@ -47,7 +47,7 @@ POST /api/v2/admin/system/jobs/run
 
 返回 `{data:{job,run_id,status,counts,error_code}}`。结果状态可为 `succeeded/partial/failed/skipped`；失败或跳过仍使用 HTTP 200，应按任务状态展示。有效租约被占用时为 `job_busy`，手动冷却时为 `job_cooldown`，旧执行者失去租约时为 `lease_lost`。只支持表中三个任务名，未知任务返回 422。每次手动调用记录审计。
 
-`counts` 常见字段包括 `processed/failed`、`sessions_deleted/login_attempts_deleted/online_devices_deleted`、`backlog_before/backlog_after` 及对应 `backlog_capped_*`。并发业务会改变积压，不能用前后差值推断准确处理数量。
+`counts` 常见字段包括 `processed/failed`、`sessions_deleted/login_attempts_deleted/online_devices_deleted/traffic_events_deleted`、`backlog_before/backlog_after` 及对应 `backlog_capped_*`。`cleanup` 的前后积压仅指超过 30 天的流量明细，其它待清理记录分别在状态页显示。并发业务会改变积压，不能用前后差值推断准确处理数量。
 
 ## 租约与历史
 
@@ -59,7 +59,7 @@ POST /api/v2/admin/system/jobs/run
 
 ## 有界清理
 
-五分钟处理每表 200 条，持续处理能力约每分钟 40 条。积压持续增长时应调整安全批次、调度频率或资源配额，不能简单移除 `LIMIT` 做全表删除。
+临时记录每五分钟每表最多处理 200 条；流量明细每轮最多 1,000 条，默认调度理论上限为每天 288,000 条。执行延迟、失败与资源限额会降低实际吞吐；清理查询使用时间索引，流量明细删行与索引维护也消耗 D1 写入。积压持续增长时应调整安全批次、调度频率或资源配额，不能简单移除 `LIMIT` 做全表删除。
 
 邮件清理会分批标记过期任务并清除地址/标题/正文，删除过期超过一天的验证码、过期超过一小时的冷却桶、创建超过七天且已经终态的 outbox。积压会推迟物理删除，但过期验证码立即不可用、过期邮件不会被领取发送。供应商单次请求超时 10 秒，最多串行投递三封；客户端超时后应先刷新状态，使用当前租约和队列判断恢复进度。
 

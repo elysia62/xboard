@@ -1,5 +1,9 @@
 import type { Env } from "../env";
 import { db, now } from "../lib";
+import {
+  TRAFFIC_DETAIL_RETENTION_SECONDS,
+  TRAFFIC_DETAIL_CLEANUP_LIMIT,
+} from "../lib/traffic-retention";
 import { flushOutbox } from "../modules/mail";
 import { prepareNotifications } from "../modules/notifications";
 import { resetDueTraffic } from "../modules/traffic-reset";
@@ -11,7 +15,7 @@ import {
   type JobResult,
 } from "./monitor";
 
-/** Delete bounded, indexed batches; traffic evidence is deliberately retained. */
+/** Delete bounded, indexed batches; retain daily totals and report identities. */
 export async function cleanupExpired(env: Env): Promise<JobCounts> {
   const d = db(env),
     time = now();
@@ -28,11 +32,16 @@ export async function cleanupExpired(env: Env): Promise<JobCounts> {
       "DELETE FROM online_device WHERE rowid IN (SELECT rowid FROM online_device WHERE seen_at<=? ORDER BY seen_at,rowid LIMIT 200)",
       [time - 180],
     ),
+    d.statement(
+      `DELETE FROM traffic_event WHERE id IN (SELECT id FROM traffic_event WHERE created_at<? ORDER BY created_at,id LIMIT ${TRAFFIC_DETAIL_CLEANUP_LIMIT})`,
+      [time - TRAFFIC_DETAIL_RETENTION_SECONDS],
+    ),
   ]);
   return {
     sessions_deleted: result[0]?.meta.changes ?? 0,
     login_attempts_deleted: result[1]?.meta.changes ?? 0,
     online_devices_deleted: result[2]?.meta.changes ?? 0,
+    traffic_events_deleted: result[3]?.meta.changes ?? 0,
   };
 }
 export async function runScheduledJob(

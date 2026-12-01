@@ -1,6 +1,6 @@
 # 订阅模板与分流规则
 
-支持管理员创建多份 **Clash / Mihomo** YAML 或 JSON 模板，以及 **Sing-box** JSON 模板，每种格式最多启用一份。模板保存为草稿，启用后用于原来的 `/api/v1/client/subscribe?token=…&flag=…`；停用或删除已启用模板会恢复系统默认配置。Surge、Quantumult X 和 Base64 URI 仍使用现有生成器，不接受这两种 JSON 模板。
+支持管理员创建 **Clash / Mihomo**、**Stash** 的 YAML/JSON 模板、**Sing-box** JSON 模板及 **Surge** INI/JSON 模板，每种格式最多启用一份。模板保存为草稿，启用后用于原来的 `/api/v1/client/subscribe?token=…&flag=…`；停用或删除已启用模板会恢复系统默认配置。其余输出格式使用固定生成器，不接受自定义模板。
 
 后台「订阅模板」提供创建、编辑、校验、示例预览、启停和删除。用户「我的订阅」读取当前启用模板，浏览器 WebWorker 与服务端调用同一 Rust WASM 生成器；刷新订阅信息会重新读取模板。管理员示例预览只使用文档保留地址的两条虚拟线路，不连接节点。示例预览不保证每个真实用户的授权节点都能满足分组过滤条件。
 
@@ -9,7 +9,7 @@
 `$nodes` 必须作为策略组选项的完整字符串，不能放在 URL 或其他字段中充当变量。生成器先进行用户权限、订阅线路过滤和协议能力筛选，再将兼容节点插入 `$nodes`。模板不能定义 `proxies` 或静态协议 outbound，因此不能覆盖真实节点、用户 UUID、SS2022 密钥或 TLS 参数。节点标签仍使用 `线路名称 (编号)`，模板组名不能包含括号，避免与动态节点冲突。
 
 - 每份模板必须有 `PROXY` 组，且经组引用能到达 `$nodes`。
-- Clash 的最终规则必须是 `MATCH,PROXY`；Sing-box 的 `route.final` 必须是 `PROXY`，且显式保留 `direct` outbound。
+- Clash/Stash 的最终规则必须是 `MATCH,PROXY`，Surge 为 `FINAL,PROXY`；Sing-box 的 `route.final` 必须是 `PROXY`，且显式保留 `direct` outbound。
 - 组引用必须存在，禁止重复选项、循环引用和悬空规则目标。
 - `xboard-filter: { "include": […], "exclude": […] }` 对授权且兼容节点的名称和标签做大小写不敏感的子串匹配。它只影响所在组，不扩大用户线路权限。
 - 如果分组展开后无任何选项，可以通过 `xboard-fallback` 显式引用其它组或 `DIRECT` / `direct`。未配置回退时返回 422，不自动改为直连、不删除该组。回退只有在该组所有展开选项都为空时使用。
@@ -83,6 +83,59 @@
 
 依据：[selector](https://sing-box.sagernet.org/configuration/outbound/selector/)、[urltest](https://sing-box.sagernet.org/configuration/outbound/urltest/)、[路由规则](https://sing-box.sagernet.org/configuration/route/rule/)、[规则集](https://sing-box.sagernet.org/configuration/rule-set/)。面向已验证的现代原生字段，不做旧客户端配置降级。
 
+## Surge INI 与 Stash YAML
+
+Surge 示例可直接粘贴到后台 INI 编辑器；保存后以 `general`、`proxy-groups`、`rules` 三个 JSON 字段存储，重新编辑显示 JSON。JSON 和 INI 可切换；含 `xboard-filter` / `xboard-fallback` 的模板需保留 JSON 编辑，避免原生语法无法表达扩展时丢失设置。
+
+```ini
+[General]
+dns-server = 1.1.1.1, system
+encrypted-dns-server = https://1.1.1.1/dns-query
+proxy-test-url = https://www.gstatic.com/generate_204
+internet-test-url = https://www.gstatic.com/generate_204
+
+[Proxy Group]
+PROXY = select, Auto, $nodes, DIRECT
+Auto = url-test, $nodes, interval=600, tolerance=50
+
+[Rule]
+DOMAIN-SUFFIX,example.test,DIRECT
+FINAL,PROXY
+```
+
+Surge 支持 select/url-test/fallback；测试参数 interval 为 60–86400 秒、timeout 为 1–60、tolerance 为 0–5000（仅 url-test），测试组可设 evaluate-before-use/no-alert，全部组可设 hidden。测试组要求 General 中明确提供两个 HTTPS 测速地址。General 另支持 ipv6、test-timeout、DNS 和 encrypted-dns-follow-outbound-mode。规则支持 DOMAIN、DOMAIN-SUFFIX、IP-CIDR/IP-CIDR6、HTTPS RULE-SET 和最终 FINAL；IP/规则集支持 no-resolve。旧组 url 与 loglevel 已不再是有效配置项，本项目明确拒绝。依据：[Surge 组参数](https://manual.nssurge.com/policy-groups/parameters.html)、[General](https://manual.nssurge.com/profile/general.html)。
+
+INI 只接受 General、Proxy Group、Rule，以及空 Proxy 段或单一 DIRECT=direct。拒绝重复段、重复键、未知字段、带引号/转义的值、脚本、MITM、托管配置/include/条件指令和内嵌代理。支持整行及空白引导的注释、CRLF 和 Unicode 名称；URL 的 `https://` 不会被当作注释。生成节点名称会净化 INI 分隔符、引号、反斜杠和 `//`；纯分隔符名称使用 `Node (编号)`。
+
+Stash 示例：
+
+```yaml
+mode: rule
+dns:
+  nameserver: ["https://1.1.1.1/dns-query"]
+  default-nameserver: [system]
+  proxy-server-nameserver: [1.1.1.1]
+  follow-rule: false
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies: [Auto, "$nodes", DIRECT]
+  - name: Auto
+    type: url-test
+    proxies: ["$nodes"]
+    interval: 600
+    tolerance: 50
+rules:
+  - DOMAIN-SUFFIX,example.test,DIRECT
+  - MATCH,PROXY
+```
+
+Stash 支持 select/url-test/fallback/load-balance；interval 为 60–86400 秒、lazy/hidden 为布尔、tolerance 仅 url-test，负载策略仅 consistent-hashing/round-robin。不会注入 Mihomo 的本地监听或 TUN 字段。Stash 测速按代理自身 benchmark 设置执行，组级 `url` 不适用，本项目拒绝该字段。规则支持上述 Clash 子集，但源地址使用原生 `SRC-IP`，不接受仅桌面有效的 PROCESS-NAME。依据：[Stash 策略组](https://stash.wiki/en/proxy-protocols/proxy-groups)、[测速](https://stash.wiki/en/proxy-protocols/proxy-benchmark)、[规则](https://stash.wiki/en/rules/rule-types)。
+
+Stash 远程规则提供器使用原生 behavior/url，可选 format:yaml|text、interval、唯一 `./rules/` 路径，不接受 Mihomo 的 type:http/MRS/proxy/size-limit；inline 仅 type:inline、behavior、payload。DNS 支持 nameserver/default-nameserver/proxy-server-nameserver、域名 nameserver-policy、ipv6、follow-rule 与 skip-cert-verify:false。解析地址允许 system、IP、UDP/TCP/TLS/HTTPS，bootstrap 子集仅 system/IP；开启 follow-rule 要求独立 proxy-server-nameserver。暂不接受 fake-IP/fallback/QUIC/DHCP、规则集 DNS 策略及其他未列出的字段。原生 inline 和独立代理 DNS 需 Stash iOS/tvOS 3.6+ 或 macOS 4.3+，SRC-IP/SRC-PORT 需 5.0+。依据：[规则集](https://stash.wiki/en/rules/rule-set)、[DNS](https://stash.wiki/en/features/dns-server)。
+
+两种模板均限制为 64 KiB，保留顺序，沿用组循环/目标引用、权限和能力过滤、空组明确回退、版本冲突、单格式启用及缓存失效。没有远程规则抓取或任意字段透传。实际 Surge/Stash 终端验收仍待完成，WASM/API 测试不等于客户端实际联网测试。
+
 ## 原生 YAML 与解析边界
 
 使用维护中的纯 Rust [saphyr-parser 0.4.1](https://docs.rs/saphyr-parser/0.4.1/saphyr_parser/) 的事件解析器。核心逐个处理事件，不构造可执行对象、不解析自定义类型、不展开锚点。YAML 和 JSON 文本输入都拒绝重复映射键；另拒绝全部 tag（包括 `!!str`）、锚点、别名、合并键、复杂映射键、多文档、控制字符以及原型相关键。JSON 模式首先验证 JSON 语法，不把 YAML 当成 JSON 接收。
@@ -149,26 +202,26 @@ Sing-box TUN 最多一个入站，使用 type: tun、唯一 tag、1–2 个显�
 
 管理员前缀 `/api/v2/admin`，统一 `{data: …}` 信封；均使用现有管理员鉴权与来源检查。
 
-| 接口                                   | 请求 / 返回                                                                                                       |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `GET /subscribe/template/fetch?page=1` | 模板数组，每页 50 条；可用 `?id=` 读取单份                                                                        |
-| `POST /subscribe/template/validate`    | 旧 `{name,format,content}` 或文本 `{name,format,syntax,source}`；成功 `{valid:true,content:规范JSON对象}`，不写库 |
-| `POST /subscribe/template/save`        | 与 validate 相同的两种输入；修改增加 `{id,revision}`；返回完整模板                                                |
-| `POST /subscribe/template/activate`    | `{id,revision,enabled}`；返回完整模板                                                                             |
-| `POST /subscribe/template/drop`        | `{id,revision}`；返回 `true`                                                                                      |
-| `GET /api/v1/user/subscribe/templates` | 登录用户可读 `{revision,templates:[{id,name,format,content,revision}]}`，只含当前启用版本                         |
+| 接口                                   | 请求 / 返回                                                                                                    |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `GET /subscribe/template/fetch?page=1` | 模板数组，每页 50 条；可用 `?id=` 读取单份                                                                     |
+| `POST /subscribe/template/validate`    | `{name,format,content}` 或文本 `{name,format,syntax,source}`；成功 `{valid:true,content:规范JSON对象}`，不写库 |
+| `POST /subscribe/template/save`        | 与 validate 相同的两种输入；修改增加 `{id,revision}`；返回完整模板                                             |
+| `POST /subscribe/template/activate`    | `{id,revision,enabled}`；返回完整模板                                                                          |
+| `POST /subscribe/template/drop`        | `{id,revision}`；返回 `true`                                                                                   |
+| `GET /api/v1/user/subscribe/templates` | 登录用户可读 `{revision,templates:[{id,name,format,content,revision}]}`，只含当前启用版本                      |
 
-`format` 为 `clash` / `sing_box`。旧 `content` 是 JSON 对象；新 `syntax` 为 json/yaml，`source` 为文本，yaml 仅支持 clash。两种请求形式不能混用，未知字段拒绝。数据库与所有读取接口统一返回规范化 `content` 对象，不新增 source/format 存储列，也不保存原文注释。创建后格式不可变，更换格式请新建。并发修改同一版本只有一个成功，其余 409；过期的启用请求不会先停用别人的模板。不同模板的有效启用请求按数据库事务顺序执行，最终同格式始终最多一份启用。配置审计只记录操作、格式、模板编号/名称和 revision，不保存完整模板。
+`format` 为 `clash` / `sing_box` / `surge` / `stash`。`content` 是 JSON 对象；`syntax` 为 json/yaml/ini，`source` 为文本；yaml 仅支持 clash/stash，ini 仅支持 surge。两种请求形式不能混用，未知字段拒绝。数据库与所有读取接口统一返回规范化 `content` 对象，不新增 source/format 存储列，也不保存原文注释。创建后格式不可变，更换格式请新建。并发修改同一版本只有一个成功，其余 409；过期的启用请求不会先停用别人的模板。不同模板的有效启用请求按数据库事务顺序执行，最终同格式始终最多一份启用。配置审计只记录操作、格式、模板编号/名称和 revision，不保存完整模板。
 
 首次安装基线包含上游同名表 `v2_subscribe_templates`，增加 format/enabled/revision 和时间列；同格式模板名称唯一，启用状态通过部分唯一索引约束。没有默认业务记录，仅初始化 revisions 元数据。最大 100 份模板；源文本及规范化 UTF-8 JSON 各最多 64 KiB，解析限制见前文，组数 32、规则提供器/规则集各 32、路由规则 1000，组选择 64、分组 include/exclude 各 20 项且每项 100 字节。细分字段有更严格上限，均由 Rust 验证。
 
-每次订阅读取当前用户权限、节点 revision 和模板全局 revision 后，才查 `subscription:v11` KV 缓存。模板新增、编辑、启停、删除均通过 D1 trigger 递增全局 revision。旧 KV 内容自然过期，新的请求不再命中旧版本；权限禁用、令牌轮换仍立即验证 D1。模板内容仅在未命中订阅缓存时读 D1；服务端没有任意 URL 获取行为。`X-Subscription-Template-Revision` 可用于诊断版本，ETag 仍按实际输出内容生成。
+每次订阅读取当前用户权限、节点 revision 和模板全局 revision 后，才查 `subscription:v14` KV 缓存。模板新增、编辑、启停、删除均通过 D1 trigger 递增全局 revision。旧 KV 内容自然过期，新的请求不再命中旧版本；权限禁用、令牌轮换仍立即验证 D1。模板内容仅在未命中订阅缓存时读 D1；服务端没有任意 URL 获取行为。`X-Subscription-Template-Revision` 可用于诊断版本，ETag 仍按实际输出内容生成。
 
 一次请求读取权限与后续内容之间仍可能发生管理员修改，已开始的请求允许完成；下一次读取新 revision 的请求会使用新版本。缓存不用于代替鉴权。复杂模板与较多节点增加 WASM CPU 和结果大小，应根据实测使用合适 Workers 计划，不能保证免费计划 10ms 内完成。
 
 ## 上游兼容边界与验证
 
-参考 Xboard 固定提交 `d826a3b32f73bde24acce2a3ab033c6538ce121d` 的 `Models/SubscribeTemplate.php`、`Protocols/Clash.php`、`ClashMeta.php`、`SingBox.php`。上游通过配置项存取原始 YAML/JSON 模板，有正则组选项、空组移除、Sing-box 的 include/exclude/fallback 与旧版本转换。本项目保留“模板 + 授权节点 + 用户凭据”组装行为，但 API 为独立 CRUD，使用显式 `$nodes` 和安全字段列表，不自动导入上游原始模板，不兼容上游正则选项或其所有配置项；Clash 与 Mihomo 共用当前 `clash` 格式。现在支持 Clash 原生 YAML 输入与上述 DNS/TUN、fallback/load-balance 子集；不支持上游任意 YAML 字段透传、原文排版保留、Surge 模板、自动订阅域名直连规则；旧版 Sing-box 不属于兼容目标。
+参考 Xboard 固定提交 `d826a3b32f73bde24acce2a3ab033c6538ce121d` 的 `Models/SubscribeTemplate.php`、`Protocols/Clash.php`、`ClashMeta.php`、`SingBox.php`。上游通过配置项存取原始 YAML/JSON 模板，有正则组选项、空组移除、Sing-box 的 include/exclude/fallback 与旧版本转换。本项目保留“模板 + 授权节点 + 用户凭据”组装行为，但 API 为独立 CRUD，使用显式 `$nodes` 和安全字段列表，不自动导入上游原始模板，不兼容上游正则选项或其所有配置项；Clash 与 Mihomo 共用当前 `clash` 格式。现在支持 Clash/Stash 原生 YAML、Surge 原生 INI 及上述明确子集；不支持上游任意字段透传、原文排版保留、自动订阅域名直连规则；旧版 Sing-box 不属于兼容目标。
 
 本地验证（先生成 WASM 与 Worker 产物）：
 
@@ -177,6 +230,7 @@ cargo test --workspace
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 node tests/templates.mjs
 node tests/template-native.mjs
+node tests/apple-templates.mjs
 SING_BOX_BIN=/path/to/sing-box MIHOMO_BIN=/path/to/mihomo node tests/templates.mjs --clients --browser
 SING_BOX_BIN=/path/to/sing-box MIHOMO_BIN=/path/to/mihomo node tests/template-native.mjs --clients --browser
 ```
@@ -184,3 +238,5 @@ SING_BOX_BIN=/path/to/sing-box MIHOMO_BIN=/path/to/mihomo node tests/template-na
 测试只创建独立临时 D1/KV；覆盖权限、字段拒绝、并发编辑/启用、模板缓存更新、无可用分组、用户与服务端 WASM 一致、令牌撤销、原生客户端配置校验、管理端完整操作与用户 WebWorker 预览。HTTP 远程规则只验证保留配置，测试出站请求被禁止；真实客户端校验仅使用 inline 规则，不连接公网节点。
 
 新增原生模板测试覆盖 YAML/JSON 归一化一致性、映射顺序、重复键/标签/锚点/别名/深层输入拒绝且不写库、DNS 依赖循环与缺失引用、错误规则集类型、TUN 类型/范围约束、保存重新编辑、用户 WebWorker 预览。客户端只执行 check / -t，不启动 TUN 或代理连接。浏览器截图位于 `build/template-native-browser/`；测试不读取或修改现有本地 D1。
+
+`tests/apple-templates.mjs` 覆盖 Surge/Stash 原生输入与 JSON 一致性、管理员操作、按权限及客户端能力筛选、缓存/ETag、空组失败与显式回退、危险输入拒绝且不写库。`--browser` 另外覆盖后台语法切换、WASM 示例预览与保存重新编辑。当前环境禁止本地端口监听，离线 SQLite 适配器只验证真实 Worker/WASM 的业务路径，不能替代 workerd/D1 或浏览器验收；CI 保留真实运行入口。

@@ -2,8 +2,13 @@ import init, {
   generate_subscription,
   validate_subscription_template,
   normalize_subscription_template,
-} from "../generated/browser/xboard_wasm.js";
-import type { SubscriptionInput, SubscriptionOutput } from "@xboard/contracts";
+} from "../generated/xboard_wasm.js";
+import type {
+  SubscriptionInput,
+  SubscriptionOutput,
+  TemplateFormat,
+  TemplateSourceSyntax,
+} from "@xboard/contracts";
 let initialized: ReturnType<typeof init> | undefined;
 export async function generateSubscription(
   input: SubscriptionInput,
@@ -16,7 +21,7 @@ export async function generateSubscription(
 }
 
 export async function validateSubscriptionTemplate(
-  format: "clash" | "sing_box",
+  format: TemplateFormat,
   content: unknown,
 ): Promise<void> {
   initialized ??= init();
@@ -25,8 +30,8 @@ export async function validateSubscriptionTemplate(
 }
 
 export async function normalizeSubscriptionTemplate(
-  format: "clash" | "sing_box",
-  syntax: "json" | "yaml",
+  format: TemplateFormat,
+  syntax: TemplateSourceSyntax,
   source: string,
 ): Promise<import("@xboard/contracts").JsonObject> {
   initialized ??= init();

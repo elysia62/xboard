@@ -114,6 +114,10 @@ export async function nodeConfiguration(
   );
   const reality = !!p.tls.reality_public_key;
   const config = {
+    ...(p.node.kernel_type ? { kernel_type: p.node.kernel_type } : {}),
+    custom_outbounds: p.node.custom_outbounds,
+    custom_routes: p.node.custom_routes,
+    cert_config: p.node.cert_config,
     protocol: n.type === "hysteria2" ? "hysteria" : n.type,
     listen_ip: "0.0.0.0",
     server_port: n.server_port,
@@ -170,6 +174,20 @@ export async function nodeConfiguration(
         },
     server_name: p.tls.server_name,
     flow: p.flow,
+    ...(["vmess", "vless", "trojan"].includes(n.type)
+      ? {
+          multiplex: {
+            ...p.multiplex,
+            // Stored rates are client upload/download. An inbound's send/receive
+            // limits are the opposite direction; asymmetric rates must not collapse.
+            brutal: {
+              ...p.multiplex.brutal,
+              up_mbps: p.multiplex.brutal.down_mbps,
+              down_mbps: p.multiplex.brutal.up_mbps,
+            },
+          },
+        }
+      : {}),
     ...(n.type === "vless" && p.encryption.enabled
       ? { decryption: p.encryption.decryption }
       : {}),
@@ -191,12 +209,6 @@ export async function nodeConfiguration(
         }
       : {}),
     ...(n.type === "anytls" ? { padding_scheme: p.anytls.padding_scheme } : {}),
-    ...(n.type === "mieru"
-      ? {
-          transport: p.mieru.transport,
-          traffic_pattern: p.mieru.traffic_pattern,
-        }
-      : {}),
     ...(n.type === "tuic"
       ? {
           version: 5,

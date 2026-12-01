@@ -46,14 +46,16 @@ try {
     "INSERT INTO v2_server(id,name,type,host,port,server_port,group_ids,rate_bps) VALUES(1,'First','vmess','node.example.test',443,443,'[1]',15000),(2,'Other','vmess','other.example.test',443,443,'[2]',10000)",
   );
   const subscription = (await api(U + "/getSubscribe")).subscribe_url;
-  const subPath = new URL(subscription).pathname + new URL(subscription).search;
-  const response = await request(subPath + "&flag=clash", 0);
+  const subscriptionUrl = new URL(subscription);
+  subscriptionUrl.searchParams.set("flag", "clash");
+  const subPath = subscriptionUrl.pathname + subscriptionUrl.search;
+  const response = await request(subPath, 0);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   assert.equal((await response.json()).proxies.length, 1);
   assert.equal(
     (
-      await request(subPath + "&flag=clash", 0, undefined, {
+      await request(subPath, 0, undefined, {
         "if-none-match": response.headers.get("etag"),
       })
     ).status,
@@ -95,7 +97,7 @@ try {
   );
   await run("UPDATE v2_user SET u=transfer_enable WHERE id=2");
   assert.notEqual(
-    (await request(subPath + "&flag=clash", 0)).status,
+    (await request(subPath, 0)).status,
     200,
     "Cached content must recheck current quota",
   );
@@ -104,7 +106,7 @@ try {
     request_id: randomUUID(),
     reason: "Restore assigned traffic allowance",
   });
-  assert.equal((await request(subPath + "&flag=clash", 0)).status, 200);
+  assert.equal((await request(subPath, 0)).status, 200);
   const { mail_available: _, ...config } = await api(A + "/config/fetch", 1);
   await api(A + "/config/save", 1, { ...config, site_name: "Updated site" });
   assert.equal(

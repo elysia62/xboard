@@ -4,15 +4,15 @@
 
 ## 订阅格式
 
-| 格式                                    | 当前输出                                                             | 限制                                                                       |
-| --------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Clash / Mihomo                          | 结构化 JSON（合法 YAML 1.2 子集）、代理列表、select 组、MATCH 规则   | 目标为支持新协议的 Mihomo / Clash Meta；原始旧 Clash 不支持全部协议        |
-| Sing-box                                | JSON，mixed inbound、selector / direct outbound、代理和 final 路由   | 核心 outbound 字段与受校验的 JSON 规则模板                                 |
-| Surge                                   | INI 完整配置，SS / Trojan / AnyTLS / SOCKS / HTTP、策略组与 FINAL    | 按协议和 TLS 能力过滤，新增基础代理边界见下文                              |
-| Quantumult X                            | Base64 原生节点资源列表，SS / Trojan / VMess / AnyTLS / SOCKS / HTTP | 不支持 gRPC / Reality；不是带 `[server_local]` 的完整配置                  |
-| Shadowsocks SIP008                      | 经典 AEAD + v2ray-plugin 的 JSON 订阅、持久 UUID 和实时用量          | 具体字段与限制见 [SIP008](sip008.md)                                       |
-| Loon / Stash / Surfboard / Shadowrocket | 对应客户端原生配置或节点资源                                         | 协议矩阵及参数边界见 [客户端兼容](client-operations.md)                    |
-| Base64 URI                              | URI 列表整体 Base64                                                  | VMess、VLESS、Trojan、SS、Hysteria2、TUIC、AnyTLS、Naive、明文 SOCKS、HTTP |
+| 格式                                    | 当前输出                                                              | 限制                                                                              |
+| --------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Clash / Mihomo                          | 结构化 JSON（合法 YAML 1.2 子集）、代理列表、select 组、MATCH 规则    | 目标为支持新协议的 Mihomo / Clash Meta；原始旧 Clash 不支持全部协议               |
+| Sing-box                                | JSON，mixed inbound、selector / direct outbound、代理和 final 路由    | 核心 outbound 字段与受校验的 JSON 规则模板                                        |
+| Surge                                   | INI 完整配置，SS / Trojan / AnyTLS / SOCKS5 / HTTP、策略组与 FINAL    | 按协议和 TLS 能力过滤；支持 Surge INI/JSON 模板子集                               |
+| Quantumult X                            | Base64 原生节点资源列表，SS / Trojan / VMess / AnyTLS / SOCKS5 / HTTP | 不支持 gRPC / Reality；不是带 `[server_local]` 的完整配置                         |
+| Shadowsocks SIP008                      | 经典 AEAD + v2ray-plugin 的 JSON 订阅、持久 UUID 和实时用量           | 具体字段与限制见 [SIP008](sip008.md)                                              |
+| Loon / Stash / Surfboard / Shadowrocket | 对应客户端原生配置或节点资源                                          | 协议矩阵及参数边界见 [客户端兼容](client-operations.md)                           |
+| Base64 URI                              | URI 列表整体 Base64                                                   | VMess、VLESS、Trojan、SS、Hysteria2、TUIC、AnyTLS、Naive、明文 SOCKS5、HTTP/HTTPS |
 
 所有格式支持名称 / 标签 include、exclude 和协议过滤。被客户端能力过滤的节点数通过 `X-Subscription-Skipped` 返回。协议装配使用序列化器、字段验证、URI 编码和稳定 ID 标签，避免节点名称注入配置或重名冲突。
 
@@ -20,7 +20,7 @@
 
 VLESS Reality 使用安全配置组合，不是独立代理协议。私钥只进入受认证的节点配置和管理员编辑接口；订阅与用户节点列表只包含公钥、short ID 等客户端字段。Shadowsocks 支持 `aes-128-gcm`、`aes-256-gcm`、`chacha20-ietf-poly1305`，以及 SS2022 AES-128 / AES-256 多用户密钥派生；Surge / Quantumult X 跳过 SS2022。Hysteria2 支持 Salamander 和配置文件带宽参数，TUIC 5 支持三种拥塞算法与两种 UDP 模式。具体参数、旧库密钥恢复与限制见 [协议说明](protocols.md)。
 
-已用官方 sing-box 1.14.6 与 Mihomo 1.19.34 执行配置检查，历史配置检查覆盖原八类协议、Reality、WebSocket / Early Data、HTTPUpgrade、XHTTP、gRPC、两种 SS2022 AES、Salamander / 带宽和所有 TUIC 模式。设置 `SING_BOX_BIN`、`MIHOMO_BIN` 后执行 `bun run test:clients` 可复现配置检查；`bun run test:loopback` 另启动本机服务端，验证 43 组通信（Naive 仅 TCP，其余包含 TCP / UDP）。新增传输与 query 路径的支持边界见 [传输兼容](transports.md)。这些历史检查不覆盖任意客户端版本或公网连通性；新增 Reality TCP/XHTTP 数据通路的本机验证见 [XHTTP 协议组合](xhttp-protocols.md)，gRPC 数据通路仍未包含。新增客户端字段或传输支持应先增加协议 fixture，再在目标客户端运行。
+`test:clients` 使用官方 Sing-box / Mihomo 检查十种协议的配置，`test:loopback` 覆盖本机通信，`test:basic-proxies-clients` 覆盖 SOCKS5 与 HTTP/HTTPS、密码和证书拒绝场景。早期客户端通信统计只作为历史证据；当前验证见 [单一 WASM 与协议范围](shared-wasm.md)。传输和客户端可表达性仍有边界，见 [传输兼容](transports.md) 和 [XHTTP 协议组合](xhttp-protocols.md)。
 
 ## UniProxy
 
@@ -47,8 +47,10 @@ VLESS Reality 使用安全配置组合，不是独立代理协议。私钥只进
 
 扩展时应以固定上游 commit、可复现请求 / 响应样本和数据库回归测试声明兼容范围。
 
-业务只包含分配套餐和兑换续费码。续期码使用上游 gift-card 路径但仅支持现有同套餐的有效期奖励，合同见 [分配与续费](managed-service.md)。Naive 只生成原生 Sing-box outbound 与可表示的 naive+https URI，Mihomo / Surge / QX 跳过；AnyTLS 支持原有五种格式及新增客户端格式的可表达参数，padding_scheme 仅在节点侧下发；新增客户端的限制见 [客户端兼容](client-operations.md)。
+业务只包含分配套餐和兑换续费码。续期码使用上游 gift-card 路径但仅支持现有同套餐的有效期奖励，合同见 [分配与续费](managed-service.md)。AnyTLS 支持原有五种格式及新增客户端格式的可表达参数，padding_scheme 仅在节点侧下发；新增客户端的限制见 [客户端兼容](client-operations.md)。
 
 Shadowsocks 的 v2ray-plugin WebSocket/WSS 已贯通 Mihomo、Sing-box 和通用 URI；其它订阅格式明确过滤。UDP 不经过此传输封装，完整字段、导入约束和本机验证见 [SIP003](sip003.md)。
 
-新增 SOCKS5、HTTP/HTTPS 和 Mieru 的原生字段与全部格式过滤见 [基础代理协议](proxy-protocols.md)。Mieru 仅输出 Mihomo；HTTP 只代理 TCP；Sing-box 的 SOCKS 无原生 TLS 字段，因此过滤此组合。SOCKS over TLS 的原生 UDP 数据报不因控制连接启用 TLS 而加密。用户页面的协议筛选同时应用到 `types` 查询参数与本机 WASM 预览。
+SOCKS5、HTTP/HTTPS 字段与格式过滤见 [基础代理](basic-proxies.md)。HTTP CONNECT 只代理 TCP。Sing-box 的 SOCKS 无原生 TLS 字段，此组合会被过滤。SOCKS over TLS 的原生 UDP 数据报不因控制连接启用 TLS 而加密。用户页面的协议筛选同时应用到 `types` 查询参数与本机 WASM 预览。
+
+Naive 输出原生 Sing-box outbound 或可表达的 naive+https URI；Mihomo、Surge 和 Quantumult X 会过滤，独立 SNI 不能丢弃。Naive 的运行时要求见 [协议参数](protocols.md#naive)。

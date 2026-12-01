@@ -58,16 +58,6 @@ try {
       { tls: { enabled: true, server_name: "proxy.example.test" } },
       "TLS",
     ),
-    input(
-      "mieru",
-      { mieru: { transport: "TCP", traffic_pattern: "CAE=" } },
-      "TCP",
-    ),
-    input(
-      "mieru",
-      { mieru: { transport: "UDP", traffic_pattern: "CAE=" } },
-      "UDP",
-    ),
   ];
   const created = [];
   for (const draft of definitions) {
@@ -87,10 +77,6 @@ try {
       assert.equal(data.tls, draft.protocol_settings.tls?.enabled ? 1 : 0);
       assert.equal(data.base_config.push_interval, 120);
       assert.equal(data.base_config.pull_interval, 120);
-      if (draft.type === "mieru") {
-        assert.equal(data.transport, draft.protocol_settings.mieru.transport);
-        assert.equal(data.traffic_pattern, "CAE=");
-      }
       const cached = await config(node, version, {
         "if-none-match": response.headers.get("etag"),
       });
@@ -108,27 +94,18 @@ try {
     );
     assert.equal(publicNode.protocol, node.type);
     assert.equal(publicNode.protocol_settings, undefined);
-    if (node.type === "mieru")
-      assert.deepEqual(publicNode.mieru, draft.protocol_settings.mieru);
     assert.equal((await h.api(U + "/server/fetch", 3)).length, 0);
     const clash = await sub(node, "clash");
     assert.equal(clash.status, 200, await clash.clone().text());
     const proxy = (await clash.json()).proxies[0];
-    assert.equal(proxy.type, node.type === "socks" ? "socks5" : node.type);
+    assert.equal(proxy.type, node.type === "socks" ? "socks5" : "http");
+    if (node.type === "http") assert.equal(Object.hasOwn(proxy, "udp"), false);
     assert.equal(proxy.username, uuid);
     assert.equal(proxy.password, uuid);
-    if (node.type === "mieru") {
-      assert.equal(proxy.transport, draft.protocol_settings.mieru.transport);
-      assert.equal(proxy["traffic-pattern"], "CAE=");
-      assert.equal(proxy.udp, true);
-    }
     const sing = await sub(node, "sing_box");
     assert.equal(
       sing.status,
-      node.type === "mieru" ||
-        (node.type === "socks" && node.protocol_settings.tls.enabled)
-        ? 422
-        : 200,
+      node.type === "socks" && node.protocol_settings.tls.enabled ? 422 : 200,
     );
     if (sing.status === 200) {
       const outbound = (await sing.json()).outbounds.find(
@@ -142,10 +119,7 @@ try {
     const uri = await sub(node, "base64");
     assert.equal(
       uri.status,
-      node.type === "mieru" ||
-        (node.type === "socks" && node.protocol_settings.tls.enabled)
-        ? 422
-        : 200,
+      node.type === "socks" && node.protocol_settings.tls.enabled ? 422 : 200,
     );
     if (uri.status === 200) {
       const url = new URL(
@@ -165,11 +139,7 @@ try {
       }
     }
     for (const flag of ["surge", "quantumult_x", "stash"])
-      assert.equal(
-        (await sub(node, flag)).status,
-        node.type === "mieru" ? 422 : 200,
-        flag,
-      );
+      assert.equal((await sub(node, flag)).status, 200, flag);
     for (const flag of ["loon", "surfboard"])
       assert.equal((await sub(node, flag)).status, 422, flag);
     assert.equal(
@@ -178,7 +148,7 @@ try {
     );
   }
   console.log(
-    "✓ SOCKS/HTTP/Mieru admin CRUD, native V1/V2 config/user/ETag, 120s defaults, group isolation and all nine subscription format capabilities",
+    "✓ SOCKS5/HTTP/HTTPS admin CRUD, native V1/V2 config/user/ETag, 120s defaults, group isolation and all nine subscription format capabilities",
   );
 
   const snap = async () => ({
@@ -192,24 +162,20 @@ try {
   });
   const before = await snap();
   const bad = [
-    ["socks", { tls: { enabled: true, fingerprint: "chrome" } }],
-    ["http", { tls: { enabled: true, alpn: ["http/1.1"] } }],
-    ["http", { tls: { enabled: true, server_name: "bad.example\n" } }],
-    ["http", { tls: { enabled: false, server_name: "proxy.example.test" } }],
-    ["socks", { tls: { enabled: false, insecure: true } }],
-    ["mieru", { tls: { enabled: true } }],
-    ["mieru", { mieru: { transport: "quic" } }],
-    ["mieru", { mieru: { traffic_pattern: "***" } }],
-    ["mieru", { mieru: { traffic_pattern: "CAE=\n" } }],
-    ["mieru", { mieru: { traffic_pattern: "GgIIZQ==" } }],
-    ["mieru", { mieru: { traffic_pattern: "CAE=", unknown: 1 } }],
-    ["http", { mieru: { transport: "UDP" } }],
-    ["socks", { flow: "xtls-rprx-vision" }],
-    ...["socks", "http", "mieru"].flatMap((type) => [
-      [type, { transport: { kind: "ws" } }],
-      [type, { transport: { kind: "tcp", path: "/silently-dropped" } }],
-      [type, { transport: { host: "front.example.test" } }],
-    ]),
+    ...["mieru"].map((type) => [type, {}]),
+    ...[
+      { tls: { enabled: true, fingerprint: "chrome" } },
+      { tls: { enabled: true, alpn: ["h2"] } },
+      { tls: { enabled: true, server_name: "bad.example\n" } },
+      { tls: { enabled: false, server_name: "proxy.example.test" } },
+      { tls: { enabled: false, insecure: true } },
+      { flow: "xtls-rprx-vision" },
+      { transport: { kind: "ws" } },
+      { transport: { kind: "tcp", path: "/silently-dropped" } },
+      { transport: { host: "front.example.test" } },
+      { tuic: { congestion_control: "cubic" } },
+      { mieru: {} },
+    ].flatMap((settings) => ["socks", "http"].map((type) => [type, settings])),
   ];
   for (const [type, settings] of bad)
     await h.api(base + "/save", 1, input(type, settings, "invalid"), 422);
@@ -219,23 +185,26 @@ try {
     "Rejected fields cannot mutate nodes, revisions, receipts or audit",
   );
   console.log(
-    "✓ malformed pattern, TLS/transport collisions and cross-protocol settings reject before any D1 writes",
+    "✓ removed protocols, TLS/transport collisions and cross-protocol settings reject before any D1 writes",
   );
 
-  const mieru = created.find((n) => n.type === "mieru");
-  const cached = await sub(mieru, "clash"),
+  const plain = created[0];
+  const cached = await sub(plain, "clash"),
     oldETag = cached.headers.get("etag");
   await cached.text();
-  await update(mieru, {
-    ...mieru.protocol_settings,
-    mieru: { transport: "UDP", traffic_pattern: "CAI=" },
+  await update(plain, {
+    ...plain.protocol_settings,
+    tls: {
+      ...plain.protocol_settings.tls,
+      enabled: true,
+      server_name: plain.host,
+    },
   });
-  const changed = await sub(mieru, "clash", { "if-none-match": oldETag });
+  const changed = await sub(plain, "clash", { "if-none-match": oldETag });
   assert.equal(changed.status, 200);
   assert.notEqual(changed.headers.get("etag"), oldETag);
-  const changedNode = (await changed.json()).proxies[0];
-  assert.equal(changedNode.transport, "UDP");
-  assert.equal(changedNode["traffic-pattern"], "CAI=");
+  assert.equal((await changed.json()).proxies[0].tls, true);
+  assert.equal((await sub(plain, "sing_box")).status, 422);
   const socksTLS = created.find(
     (n) => n.type === "socks" && n.protocol_settings.tls.enabled,
   );
@@ -252,6 +221,35 @@ try {
     "SOCKS over TLS cannot silently ignore an independent SNI",
   );
   assert.equal((await sub(socksTLS, "surge")).status, 200);
+
+  const https = created.find(
+    (n) => n.type === "http" && n.protocol_settings.tls.enabled,
+  );
+  await update(https, {
+    ...https.protocol_settings,
+    tls: {
+      ...https.protocol_settings.tls,
+      server_name: "certificate.example.test",
+    },
+  });
+  const httpsClash = await sub(https, "clash");
+  assert.equal(httpsClash.status, 200);
+  assert.equal(
+    (await httpsClash.json()).proxies[0].sni,
+    "certificate.example.test",
+  );
+  const httpsSing = await sub(https, "sing_box");
+  assert.equal(httpsSing.status, 200);
+  assert.equal(
+    (await httpsSing.json()).outbounds.find((n) => n.type === "http").tls
+      .server_name,
+    "certificate.example.test",
+  );
+  assert.equal(
+    (await sub(https, "stash")).status,
+    422,
+    "Stash cannot preserve independent HTTPS SNI",
+  );
 
   let sumU = 0,
     sumD = 0;
@@ -291,13 +289,13 @@ try {
     d: 0,
   });
   await h.run("UPDATE v2_user SET banned=1 WHERE id=2");
-  assert.equal((await sub(mieru, "clash")).status, 403);
+  assert.equal((await sub(plain, "clash")).status, 403);
   assert.deepEqual(
     (await h.db.prepare("PRAGMA foreign_key_check").all()).results,
     [],
   );
   console.log(
-    "✓ cache/ETag revisions preserve Mieru changes, TLS capability changes filter, every new protocol reports exactly once and revoked users lose cached access",
+    "✓ cache/ETag revisions preserve TLS changes, TLS capability changes filter, each native proxy node reports exactly once and revoked users lose cached access",
   );
 } finally {
   await h.dispose();

@@ -60,6 +60,7 @@ export function KnowledgePage() {
       });
       setEdit(undefined);
       query.reload();
+      categories.reload();
     } catch (e) {
       setError(messageOf(e));
     } finally {
@@ -77,6 +78,7 @@ export function KnowledgePage() {
       });
       setDrop(null);
       query.reload();
+      categories.reload();
     } catch (e) {
       setError(messageOf(e));
     } finally {

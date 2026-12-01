@@ -33,7 +33,7 @@ docs/                       API、Schema、兼容性、操作与部署说明
 
 ## 本地启动
 
-先安装 Node `26.13.1` 和 Bun `1.4.5`。与 CDT 一样，`bun run build` 会准备 Rust stable、WASM target 和 wasm-pack `0.15.1`，按锁文件安装依赖，并完成检查与构建：
+先安装 Node `26.13.1` 和 Bun `1.4.5`。与 CDT 一样，`bun run build` 会准备 Rust stable、WASM target 和 wasm-pack `0.15.1`，按锁文件安装依赖，并完成检查与构建。Rust 仅编译一份 `packages/wasm/generated/xboard_wasm_bg.wasm`，Worker 与浏览器复用相同字节，前后台共用一个静态下载地址：
 
 ```sh
 bun run build
@@ -87,21 +87,21 @@ bun run preflight --artifacts
 
 ## 支持范围
 
-| 领域       | 实现                                                                                                                                                    |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 身份       | 注册开关、邮箱域白名单、邮箱验证与恢复、Argon2id / 旧 bcrypt、Cookie / Bearer 会话、改密、会话与订阅令牌撤销                                            |
-| 套餐权益   | 管理员分配、修改与撤销；个人额度、权限组、限速、设备数、UTC 重置策略；容量与版本冲突保护                                                                |
-| 优惠码续费 | 批量生成、套餐 / 用户绑定、次数 / 时间限制、预览、原子兑换、幂等与历史                                                                                  |
-| 节点       | VMess、VLESS、Trojan、SS AEAD / SS2022 AES、Hysteria2、TUIC 5、Reality、AnyTLS、Naive                                                                   |
-| 订阅       | Clash/Mihomo、Sing-box、Surge、QX、URI、Loon、Stash、Surfboard、Shadowrocket、Shadowsocks SIP008；过滤、Clash YAML/Sing-box JSON 模板、DNS/TUN 与策略组 |
-| 通信       | V1 UniProxy、V2 HTTP/WebSocket、Tidalab 适配、机器鉴权、合并上报与去重；节点路由/父子别名/时段倍率                                                      |
-| 流量       | WASM 整数倍率、每日统计、五种重置策略、人工重置、续费码重置和不可变历史                                                                                 |
-| 用户运营   | 批量创建/封禁、订阅重置、CSV 导出、历史保留归档、用户/节点流量排名                                                                                      |
-| 通知       | 邮箱偏好、固定到期/流量提醒、经用户同意的公告邮件队列                                                                                                   |
-| 客户端应用 | 元数据、平台版本与 HTTPS 下载链接管理；兼容配置接口                                                                                                     |
-| 内容与运维 | 公告、多语言知识库、内容权限、编辑冲突保护、审计、三项后台任务与备份恢复                                                                                |
+| 领域       | 实现                                                                                                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 身份       | 注册开关、邮箱域白名单、邮箱验证与恢复、Argon2id / 旧 bcrypt、Cookie / Bearer 会话、改密、会话与订阅令牌撤销                                                          |
+| 套餐权益   | 管理员分配、修改与撤销；个人额度、权限组、限速、设备数、UTC 重置策略；容量与版本冲突保护                                                                              |
+| 优惠码续费 | 批量生成、套餐 / 用户绑定、次数 / 时间限制、预览、原子兑换、幂等与历史                                                                                                |
+| 节点       | VLESS、VMess、Shadowsocks（含 SS2022 AES）、Trojan、AnyTLS、Hysteria2、SOCKS5、TUIC 5、Naive、HTTP/HTTPS；支持 Reality                                                |
+| 订阅       | Clash/Mihomo、Sing-box、Surge、QX、URI、Loon、Stash、Surfboard、Shadowrocket、Shadowsocks SIP008；过滤、Clash/Stash YAML、Surge INI、Sing-box JSON 模板及原生规则子集 |
+| 通信       | V1 UniProxy、V2 HTTP/WebSocket、Tidalab 适配、机器鉴权、合并上报与去重；节点路由/父子别名/时段倍率                                                                    |
+| 流量       | WASM 整数倍率、每日统计、五种重置策略、人工重置、续费码重置和不可变历史                                                                                               |
+| 用户运营   | 批量创建/封禁、订阅重置、CSV 导出、历史保留归档、用户/节点流量排名                                                                                                    |
+| 通知       | 邮箱偏好、固定到期/流量提醒、经用户同意的公告邮件队列                                                                                                                 |
+| 客户端应用 | 元数据、平台版本与 HTTPS 下载链接管理；兼容配置接口                                                                                                                   |
+| 内容与运维 | 公告、多语言知识库、内容权限、编辑冲突保护、审计、三项后台任务与备份恢复                                                                                              |
 
-协议能力和迁移合同存在明确边界，见 [协议说明](docs/protocols.md) 与 [对齐核查](docs/xboard-alignment.md)。不声称任意上游主题或节点版本可直接替换。WebSocket 已支持心跳驱动同步；工单（含附件）、可编辑邮件模板、快捷邮件登录、Captcha、Telegram、插件和主题管理按当前要求暂不实现；HY1（Hysteria 1）不实现。模板支持受校验的 Clash YAML/JSON、Sing-box JSON、DNS/TUN、策略组及 HTTPS 规则定义；任意扩展字段、服务端远程规则抓取和第三方代理提供器尚未实现。设备数通过节点与在线 IP 协作控制，不能精确识别同 NAT 下的物理设备。
+协议能力和迁移合同存在明确边界，见 [协议说明](docs/protocols.md) 与 [对齐核查](docs/xboard-alignment.md)。不声称任意上游主题或节点版本可直接替换。WebSocket 已支持心跳驱动同步；工单（含附件）、可编辑邮件模板、快捷邮件登录、Captcha、Telegram、插件和主题管理按当前要求暂不实现；HY1（Hysteria 1）不实现。模板支持受校验的 Clash/Stash YAML/JSON、Surge INI/JSON、Sing-box JSON，以及各自 DNS、策略组及 HTTPS 规则子集；Clash/Sing-box 另支持 TUN 子集；任意扩展字段、服务端远程规则抓取和第三方代理提供器尚未实现。设备数通过节点与在线 IP 协作控制，不能精确识别同 NAT 下的物理设备。
 
 完整认证保留 Argon2id 安全参数，无法保证 Workers Free 的 10ms CPU 预算；部署与容量选择应以实际测量为依据，见 [性能说明](docs/performance.md) 与 [免费额度与容量](docs/free-tier-capacity.md)。
 
@@ -113,8 +113,8 @@ bun run preflight --artifacts
 - [权益修改](docs/user-service.md)、[套餐容量](docs/plan-capacity.md)、[流量重置](docs/traffic-reset.md)
 - [节点运营](docs/node-operations.md)、[用户运营与通知](docs/user-operations.md)、[WebSocket](docs/node-websocket.md)、[客户端兼容](docs/client-operations.md)
 - [节点 V2](docs/node-v2.md)、[机器管理](docs/machines.md)、[节点监控](docs/node-telemetry.md)、[同步间隔](docs/node-intervals.md)
-- [订阅兼容](docs/compatibility.md)、[传输配置](docs/transports.md)、[SIP003](docs/sip003.md)、[XHTTP 高级配置](docs/xhttp-advanced.md)、[XHTTP 与 Reality 协议组合](docs/xhttp-protocols.md)、[ECH 与 VLESS 新加密](docs/advanced-tls.md)、[订阅模板](docs/subscription-templates.md)
+- [短订阅地址](docs/short-subscriptions.md)、[订阅兼容](docs/compatibility.md)、[传输配置](docs/transports.md)、[SIP003](docs/sip003.md)、[XHTTP 高级配置](docs/xhttp-advanced.md)、[XHTTP 与 Reality 协议组合](docs/xhttp-protocols.md)、[ECH 与 VLESS 新加密](docs/advanced-tls.md)、[订阅模板](docs/subscription-templates.md)
 - [会话与节点流程](docs/workflows.md)、[不实现的功能范围](docs/retired-support.md)、[后台任务](docs/operations.md)
 - [迁移](docs/migration.md)、[部署](docs/deployment.md)、[测试](docs/testing.md)
 
-基础节点协议还包括 SOCKS5、HTTP/HTTPS 与 Mieru，配置、订阅能力及本机验证见 [基础代理协议](docs/proxy-protocols.md)。
+协议范围为以上十种类型，HTTP 与 HTTPS 通过 TLS 开关区分；Mieru 暂不实现。基础代理配置与客户端边界见 [SOCKS5 与 HTTP/HTTPS](docs/basic-proxies.md)。

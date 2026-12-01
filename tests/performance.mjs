@@ -8,11 +8,11 @@ import {
   hash_password,
   verify_password,
   prepare_traffic_report,
-} from "../packages/wasm/generated/worker/xboard_wasm.js";
+} from "../packages/wasm/generated/xboard_wasm.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const bytes = await readFile(
-  resolve(root, "packages/wasm/generated/worker/xboard_wasm_bg.wasm"),
+  resolve(root, "packages/wasm/generated/xboard_wasm_bg.wasm"),
 );
 const started = performance.now();
 initSync({ module: bytes });

@@ -17,7 +17,7 @@ import { waitForSocksListener } from "./native-client-helpers.mjs";
 import {
   initSync,
   generate_subscription,
-} from "../packages/wasm/generated/browser/xboard_wasm.js";
+} from "../packages/wasm/generated/xboard_wasm.js";
 
 const xray = process.env.XRAY_BIN,
   mihomo = process.env.MIHOMO_BIN;
@@ -27,10 +27,7 @@ assert.ok(
 );
 initSync({
   module: await readFile(
-    new URL(
-      "../packages/wasm/generated/browser/xboard_wasm_bg.wasm",
-      import.meta.url,
-    ),
+    new URL("../packages/wasm/generated/xboard_wasm_bg.wasm", import.meta.url),
   ),
 });
 const temporary = await mkdtemp(join(tmpdir(), "xboard-xhttp-advanced-"));

@@ -5,7 +5,7 @@
 | 格式         | 输出与限制                                                                                                                                                                                   |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Loon         | 原生节点行：SS/SS2022、VMess、VLESS/Reality、Trojan、Hy2、AnyTLS；保留 TCP/WS/gRPC、SNI、ALPN、Reality 与可表达的指纹。Hy2 支持 Salamander 和下载带宽；有独立上传带宽时跳过。TUIC/Naive 跳过 |
-| Stash        | JSON 格式的 YAML 配置，包含策略组与规则；支持现有核心协议，TUIC 明确 version=5、VLESS 使用 sni。Naive 跳过；不自动套用只验证过 Mihomo 的自定义模板                                           |
+| Stash        | JSON 格式的 YAML 配置，包含策略组与规则；支持现有核心协议，TUIC 明确 version=5、VLESS 使用 sni。Naive 跳过；支持独立 Stash YAML/JSON 模板子集，见 [模板](subscription-templates.md)          |
 | Surfboard    | 原生 INI 的代理、组和规则；SS/SS2022、VMess TCP/WS、Trojan TCP、AnyTLS TCP。无法表达的 ALPN、指纹、Reality 或传输跳过                                                                        |
 | Shadowrocket | Base64 URI 集合；TUIC 使用本客户端的查询凭据格式，Hy2 增加原生带宽参数，其余沿用标准协议 URI。Naive 跳过                                                                                     |
 

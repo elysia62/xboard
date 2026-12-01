@@ -6,6 +6,7 @@ export interface Env {
   ENVIRONMENT: "development" | "production";
   APP_URL: string;
   API_URL: string;
+  SUBSCRIBE_PATH?: string;
   ALLOWED_ORIGINS: string;
   ADMIN_EMAIL?: string;
   ADMIN_PASSWORD?: string;

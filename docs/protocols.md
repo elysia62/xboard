@@ -1,6 +1,6 @@
 # 节点协议参数与密钥
 
-节点管理提供协议表单与高级 JSON，保存前共用 TypeScript 校验；订阅由 Rust/WASM 再次校验和生成。切换协议会清理不适用的参数，避免把旧配置错误带到新协议。项目尚未发布，数据库使用 `0001_schema.sql` 和 `0002_invariants.sql` 两个新库基线；十一种协议约束、外键、节点分组与缓存版本触发器在初始化时建立，不需要历史协议升级迁移。
+节点管理提供协议表单与高级 JSON，保存前共用 TypeScript 校验；订阅由 Rust/WASM 再次校验和生成。切换协议会清理不适用的参数，避免把旧配置错误带到新协议。项目尚未发布，数据库使用 `0001_schema.sql` 和 `0002_invariants.sql` 两个新库基线；十种协议约束、外键、节点分组与缓存版本触发器在初始化时建立，不需要历史协议升级迁移。
 
 ## Shadowsocks SIP008
 
@@ -19,7 +19,7 @@
 
 用户密钥遵循参考 Xboard `Helper::uuidToBase64`：截取 UUID **字符串 UTF-8 字节**的前 16 / 32 字节后 Base64 编码，而不是把 UUID 解析为 16 字节。Rust `ss2022_user_key` 同时供订阅生成与测试使用，浏览器和 Worker 得到相同结果。UniProxy `/user` 继续下发原始 UUID，兼容节点端按相同规则派生；`/config` 下发 `cipher` 和 `server_key`。
 
-客户端密码组合为 `server_key:user_key`。Clash/Mihomo 与 Sing-box 将其写入密码字段；URI 按 SIP002 的 AEAD-2022 规则对 userinfo 分量编码，不再对整个 userinfo 使用旧式 Base64。Surge / Quantumult X 保守跳过这些节点，未提供 SS2022 ChaCha20 或多跳身份链。SIP003 已支持 [v2ray-plugin WebSocket/WSS](sip003.md)。参考 [Sing-box 多用户入站](https://sing-box.sagernet.org/configuration/inbound/shadowsocks/) 和 [Shadowsocks SIP002](https://shadowsocks.org/doc/sip002.html)。
+客户端密码组合为 `server_key:user_key`。Clash/Mihomo 与 Sing-box 将其写入密码字段；URI 按 SIP002 的 AEAD-2022 规则对 userinfo 分量编码，不再对整个 userinfo 使用旧式 Base64。Surge / Quantumult X 保守跳过这些节点，未提供 SS2022 ChaCha20 或多跳身份链；ChaCha20 与现有单端口多用户实现的限制见 [核查说明](ss2022-chacha20.md)。SIP003 已支持 [v2ray-plugin WebSocket/WSS](sip003.md)。参考 [Sing-box 多用户入站](https://sing-box.sagernet.org/configuration/inbound/shadowsocks/) 和 [Shadowsocks SIP002](https://shadowsocks.org/doc/sip002.html)。
 
 服务器密钥是授权客户端连接时必需的共享密钥，会出现在已授权用户的订阅和节点列表中。其权限范围由节点用户组控制；不能将含凭据的内容公开缓存或粘贴到日志。轮换服务器密钥需要节点重新拉取配置，并让该节点所有用户更新订阅；它和节点 API 鉴权 token 是两个独立凭据。
 
@@ -32,14 +32,16 @@
   "hysteria2": {
     "obfs": { "enabled": true, "password": "自己的混淆密码" },
     "up_mbps": 20,
-    "down_mbps": 80
+    "down_mbps": 80,
+    "ports": "443,20000-21000",
+    "hop_interval": 30
   }
 }
 ```
 
 支持 Salamander 混淆。启用后密码必须非空，不含控制字符，UTF-8 最多 256 字节；关闭时清空密码。带宽使用整数 Mbps，0 表示不指定固定带宽。Rust 将其映射到 Clash 的 `obfs/obfs-password/up/down`、Sing-box 的 `obfs/up_mbps/down_mbps`，UniProxy 使用上游字段 `obfs/obfs-password/up_mbps/down_mbps`。
 
-URI 中混淆参数为 `obfs=salamander&obfs-password=...`，密码做 URL 编码。遵循官方 URI 约定，分享链接不包含带宽参数；需要带宽设置时使用 Clash/Sing-box 配置。尚未提供端口跳跃或 Gecko；Hysteria 1 按要求不实现。参考 [Hysteria URI](https://v2.hysteria.network/docs/developers/URI-Scheme/) 和 [Sing-box Hysteria2](https://sing-box.sagernet.org/configuration/outbound/hysteria2/)。
+URI 中混淆参数为 `obfs=salamander&obfs-password=...`，密码做 URL 编码。遵循官方 URI 约定，分享链接不包含带宽参数；需要带宽设置时使用 Clash/Sing-box 配置。已支持固定间隔的公网 UDP 端口跳跃：Mihomo 输出 `ports/hop-interval`，Sing-box 输出 `server_ports/hop_interval` 并省略 `server_port`；通用 URI 仅保留默认 30 秒，其它格式过滤跳跃节点。端口校验、监听端口区别和防火墙映射前提见 [Hysteria 2 端口跳跃](hysteria2-hopping.md)。Gecko 尚未提供；Hysteria 1 按要求不实现。参考 [Hysteria URI](https://v2.hysteria.network/docs/developers/URI-Scheme/) 和 [Sing-box Hysteria2](https://sing-box.sagernet.org/configuration/outbound/hysteria2/)。
 
 ## TUIC 5
 
@@ -56,9 +58,9 @@ URI 中混淆参数为 `obfs=salamander&obfs-password=...`，密码做 URL 编�
 
 Native 使用 QUIC 数据报，Quic 使用流式转发，具体取舍及客户端支持见 [Sing-box TUIC](https://sing-box.sagernet.org/configuration/outbound/tuic/) 和 [Mihomo TUIC](https://wiki.metacubex.one/config/proxies/tuic/)。面板参数不会替代节点端证书、端口和监听配置。
 
-## SOCKS5、HTTP/HTTPS 和 Mieru
+## SOCKS5 与 HTTP/HTTPS
 
-三类节点使用每用户 UUID 认证，支持后台表单、严格导入、节点下发和客户端能力过滤。SOCKS5 的原生 UDP 与 HTTP 的 TCP-only 边界、Mieru 流量特征格式和验证方法见 [基础代理协议](proxy-protocols.md)。
+两类节点使用每用户 UUID 认证，支持后台表单、严格导入、节点下发和客户端能力过滤。HTTP 与 HTTPS 共用 `http` 类型，由 TLS 开关区分；HTTP CONNECT 仅代理 TCP。格式边界和验证方法见 [基础代理](basic-proxies.md)。
 
 ## AnyTLS
 
@@ -113,6 +115,8 @@ Clash Reality 输出固定 `support-x25519mlkem768: true`，与本项目仅兼�
 
 ## 验证
 
+当前范围为十种协议，Mieru 暂不支持，仍只编译一份共享 WASM。本轮执行结果见 [共享模块验证](shared-wasm.md)；下文的原生客户端通信次数为历史记录，不表示本轮重新运行。
+
 `bun run test:protocols` 使用真实 workerd / D1 / KV，检查密钥生成权限、独立 X25519 推导、用户组隔离、节点字段、订阅编码、错误输入和修改后的缓存失效。Rust 单元测试覆盖 SS2022 固定派生向量和各客户端参数映射。
 
 安装官方 Sing-box、Mihomo 及 OpenSSL 后，可以执行：
@@ -127,3 +131,7 @@ bun run test:loopback
 配置检查使用官方 Sing-box 1.14.6 / Mihomo 1.19.34 解析器。回环测试启动临时 Sing-box 或 Mihomo 服务端、两个客户端和 TCP/UDP 回显服务；两种 SS2022 AES、Salamander 混淆、三种 TUIC 算法 × 两种 UDP 模式各与两个客户端配合，原有 18 组外，加入 AnyTLS 默认/自定义填充 × 两种客户端和 Naive 原生 HTTP2，构成 23 组协议回归；另增加 12 组 HTTPUpgrade / WS Early Data、4 组 TLS XHTTP 与 4 组明文 XHTTP，共 43 组。传输字段与客户端限制见 [传输兼容](transports.md)。AnyTLS 与原有协议验证 32 KiB TCP 和随机 UDP，Naive 验证实际 TCP，并保持证书验证。所有监听与目标限定 `127.0.0.1`，使用随机临时凭据和自签证书，退出时清理进程与目录。测试证书仅在本机使用；生产应配置可信证书并保持验证开启。这些测试不覆盖公网路由、防火墙、证书签发或任意 Xboard-Node/XrayR 版本，部署后仍需按实际节点版本联调。
 
 `node tests/extended-protocols.mjs` 从两个新库基线初始化真实 workerd/D1，验证管理员保存、参数拒绝、V1/V2 配置与用户下发、协议筛选及缓存失效。数据库测试在已有节点、流量、在线、指标和机器绑定的基础上注入非法协议，核对整个 batch 原子回滚、外键、节点分组和缓存版本不变量；不再维护尚未发布项目的历史升级路径。
+
+## 通用 multiplex / Brutal
+
+VMess、VLESS、Trojan 已支持 Sing-box multiplex 的 `smux` / `yamux` / `h2mux`、填充和 TCP Brutal；后台、导入、节点下发与 Mihomo/Sing-box 订阅使用同一参数合同。其他订阅格式跳过启用线路；当前不开放 XHTTP、Vision、VLESS 新加密组合。Brutal 速率按用户方向填写，节点端方向自动反转。内核依赖、阈值约束及验证边界见 [多路复用](multiplex.md)。

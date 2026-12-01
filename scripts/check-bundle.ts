@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { resolve, relative } from "node:path";
 import {
   apiConfig,
@@ -35,8 +35,14 @@ try {
   const bytes = (
     await Promise.all(emitted.map(async (path) => (await stat(path)).size))
   ).reduce((a, b) => a + b, 0);
-  if (!emitted.some((path) => path.endsWith(".wasm")))
-    throw new Error("Worker bundle contains no compiled WASM module");
+  const wasm = emitted.filter((path) => path.endsWith(".wasm"));
+  if (wasm.length !== 1)
+    throw new Error("Worker must contain exactly one shared WASM module");
+  const shared = await readFile(
+    resolve(root, "packages/wasm/generated/xboard_wasm_bg.wasm"),
+  );
+  if (!shared.equals(await readFile(wasm[0]!)))
+    throw new Error("Worker WASM differs from the shared Rust artifact");
   if (bytes > 8 * 1024 * 1024)
     throw new Error(
       "Worker exceeds the project bundle budget of 8 MiB; inspect the dependency change",

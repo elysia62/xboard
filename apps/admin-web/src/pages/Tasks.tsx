@@ -29,7 +29,8 @@ const names: Record<ScheduledJobName, string> = {
 };
 const descriptions: Record<ScheduledJobName, string> = {
   traffic_reset: "重置已到计划时间且符合条件的订阅用量，保留每次重置记录。",
-  cleanup: "分批清理过期登录会话、登录尝试与离线设备等临时记录。",
+  cleanup:
+    "分批清理过期会话、登录尝试、离线设备及超过 30 天的流量明细；保留每日统计和报告去重记录。",
   mail: "向已配置的邮件服务提交待发送邮件；本地开发环境仅保留预览。",
 };
 const statuses: Record<ScheduledJobState["status"] | "skipped", string> = {
@@ -47,6 +48,7 @@ const backlogNames: Record<string, string> = {
   expired_sessions: "过期会话",
   expired_login_attempts: "过期登录尝试",
   stale_online_devices: "过期在线记录",
+  expired_traffic_events: "超过 30 天的流量明细",
   pending_mail: "待发送邮件",
   failed_mail: "失败邮件",
   pending_notifications: "待生成通知",
@@ -71,6 +73,7 @@ const countNames: Record<string, string> = {
   sessions_deleted: "已清理会话",
   login_attempts_deleted: "已清理登录尝试",
   online_devices_deleted: "已清理在线记录",
+  traffic_events_deleted: "已清理流量明细",
   reminders_created: "已创建提醒",
   campaign_recipients: "已展开群发收件人",
   notifications_queued: "已生成通知邮件",

@@ -12,7 +12,7 @@ import {
   initSync,
   generate_subscription,
   ss2022_user_key,
-} from "../packages/wasm/generated/browser/xboard_wasm.js";
+} from "../packages/wasm/generated/xboard_wasm.js";
 
 const sing = process.env.SING_BOX_BIN,
   mihomo = process.env.MIHOMO_BIN;
@@ -22,10 +22,7 @@ assert.ok(
 );
 initSync({
   module: await readFile(
-    new URL(
-      "../packages/wasm/generated/browser/xboard_wasm_bg.wasm",
-      import.meta.url,
-    ),
+    new URL("../packages/wasm/generated/xboard_wasm_bg.wasm", import.meta.url),
   ),
 });
 const temporary = await mkdtemp(join(tmpdir(), "xboard-loopback-"));
@@ -246,6 +243,16 @@ try {
     },
     { name: "Naive HTTP2 native", protocol: "naive" },
     {
+      name: "SOCKS5 authenticated",
+      protocol: "socks",
+      tls: { enabled: false },
+    },
+    {
+      name: "HTTP CONNECT authenticated",
+      protocol: "http",
+      tls: { enabled: false },
+    },
+    {
       name: "SS2022 AES-128",
       protocol: "shadowsocks",
       cipher: "2022-blake3-aes-128-gcm",
@@ -313,6 +320,7 @@ try {
       serverPort = await freePort(
         ["hysteria2", "tuic"].includes(test.protocol),
       );
+    const { padding, ...publicTest } = test;
     const node = {
       id: index + 1,
       host: "127.0.0.1",
@@ -324,7 +332,7 @@ try {
         alpn: ["hysteria2", "tuic"].includes(test.protocol) ? ["h3"] : [],
       },
       transport: { kind: "tcp" },
-      ...test,
+      ...publicTest,
     };
     const inbound = {
       type: test.protocol,
@@ -342,6 +350,8 @@ try {
           },
         ],
       });
+    else if (["socks", "http"].includes(test.protocol))
+      inbound.users = [{ username: credential, password: credential }];
     else {
       inbound.tls = {
         enabled: true,
@@ -364,7 +374,7 @@ try {
       else if (test.protocol === "anytls")
         Object.assign(inbound, {
           users: [{ name: "fixture", password: credential }],
-          padding_scheme: test.padding,
+          padding_scheme: padding,
         });
       else if (test.protocol === "naive")
         Object.assign(inbound, {
@@ -533,11 +543,11 @@ try {
             tcpEcho.address().port,
             udpEcho.address().port,
             test.name,
-            test.protocol === "naive",
+            ["naive", "http"].includes(test.protocol),
           );
           completed++;
           console.log(
-            `✓ ${format}: ${test.name} actual TCP${test.protocol === "naive" ? " (native HTTP2)" : " + UDP"} loopback`,
+            `✓ ${format}: ${test.name} actual TCP${test.protocol === "naive" ? " (native HTTP2)" : test.protocol === "http" ? " (HTTP CONNECT)" : " + UDP"} loopback`,
           );
         } catch (error) {
           throw new Error(

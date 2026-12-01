@@ -13,7 +13,7 @@ fn host(value: &str) -> bool {
                     && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
             }))
 }
-fn pattern(value: &str) -> CoreResult<()> {
+pub(super) fn pattern(value: &str) -> CoreResult<()> {
     let suffix = value
         .strip_prefix("+.")
         .or_else(|| value.strip_prefix("*."))
@@ -55,7 +55,7 @@ fn interface(value: &Value) -> CoreResult<()> {
     }
     Ok(())
 }
-fn endpoint(value: &str, bootstrap: bool) -> CoreResult<()> {
+pub(super) fn endpoint(value: &str, bootstrap: bool) -> CoreResult<()> {
     if value.parse::<IpAddr>().is_ok() {
         return Ok(());
     }

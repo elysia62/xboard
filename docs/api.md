@@ -61,7 +61,7 @@
 | `/knowledge/fetch`                      | language 默认 zh-CN；可按 category、keyword 查询；view=grouped 返回分类对象 |
 | `/knowledge/fetch?id=123`               | 已发布单项，不受列表语言限制；不存在或草稿为 404                            |
 
-内容包含 content/body 别名。语言使用规范 BCP 47 标签。先删除不可访问的 `<!--access start-->...<!--access end-->`，再匹配正文和替换 `{{siteName}}`、`{{subscribeUrl}}`、`{{urlEncodeSubscribeUrl}}`、`{{safeBase64SubscribeUrl}}`。订阅凭据仅为有效用户展开；响应 private/no-store。单语言分类目录最多 2000 条，超出须按语言或分类缩小范围；未经授权的搜索与上限错误都不依据隐藏正文。
+内容包含 content/body 别名。语言使用规范 BCP 47 标签。先删除不可访问的 `<!--access start-->...<!--access end-->`，再匹配正文和替换 `{{siteName}}`、`{{subscribeUrl}}`、`{{urlEncodeSubscribeUrl}}`、`{{safeBase64SubscribeUrl}}`。订阅凭据仅为有效用户展开；响应 private/no-store。单语言分类目录最多 2000 条，超出须按语言或分类缩小范围；未经授权的搜索与上限错误都不依据隐藏正文。所有读者统一在内容权限处理后使用 Unicode 小写转换进行不区分大小写的字面搜索；目录上限在搜索前检查。
 
 ## 管理接口
 
@@ -91,7 +91,7 @@
 
 续费码管理提供 `/gift-card/generate-codes`、`codes`、`batches`、`toggle-code`、`disable-batch`、`usages`，完整参数见 [优惠码](managed-service.md)。机器管理路径和 token 合同见 [机器管理](machines.md)。
 
-知识库管理提供 GET `/knowledge/fetch?page=&language=&category=`、`detail?id=`、`getCategory?language=`；POST `/knowledge/save` 为 `{id?,revision?,title,category,content,language,show,sort}`。新建 language 默认 zh-CN；更新必须带当前 revision。显隐 `/knowledge/show` 为 `{id,revision,show}`，删除 `/knowledge/drop` 为 `{id,revision}`。成功返回新版本；并发过期请求为 409，失败不写成功审计。
+知识库管理提供 GET `/knowledge/fetch?page=&language=&category=`、`detail?id=`、`getCategory?language=`；POST `/knowledge/save` 为 `{id?,revision?,title,category,content,language,show,sort}`。新建 language 默认 zh-CN；更新必须带当前 revision。显隐 `/knowledge/show` 为 `{id,revision,show}`，删除 `/knowledge/drop` 为 `{id,revision}`。成功返回新版本；并发过期请求为 409，失败不写成功审计。文章编号不因删除而复用，旧编辑窗口的保存、显隐或删除不能命中新建文章。
 
 管理端节点监控提供 GET `/server/manage/telemetry/nodes?page=&search=`、`/server/manage/telemetry?node_id=`、`/server/manage/telemetry/online?node_id=&page=`，区分心跳、状态、度量的时间与过期状态；不返回节点凭据或原始 IP，详见 [节点监控](node-telemetry.md)。
 

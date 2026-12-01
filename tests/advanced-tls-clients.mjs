@@ -12,8 +12,8 @@ import { waitForSocksListener } from "./native-client-helpers.mjs";
 import {
   initSync,
   generate_subscription,
-} from "../packages/wasm/generated/browser/xboard_wasm.js";
-import * as browserWasm from "../packages/wasm/generated/browser/xboard_wasm.js";
+} from "../packages/wasm/generated/xboard_wasm.js";
+import * as sharedWasm from "../packages/wasm/generated/xboard_wasm.js";
 
 for (const name of [
   "generate_ech_keypair",
@@ -21,9 +21,9 @@ for (const name of [
   "validate_vless_keypair",
 ])
   assert.equal(
-    browserWasm[name],
-    undefined,
-    "Server key functions must not enter browser WASM",
+    typeof sharedWasm[name],
+    "function",
+    "Shared WASM includes pure key functions; access to real secrets stays in the API",
   );
 
 const sing = process.env.SING_BOX_BIN,
@@ -34,10 +34,7 @@ assert.ok(
 );
 initSync({
   module: await readFile(
-    new URL(
-      "../packages/wasm/generated/browser/xboard_wasm_bg.wasm",
-      import.meta.url,
-    ),
+    new URL("../packages/wasm/generated/xboard_wasm_bg.wasm", import.meta.url),
   ),
 });
 const temporary = await mkdtemp(join(tmpdir(), "xboard-advanced-tls-"));
@@ -211,13 +208,10 @@ import {
   generate_ech_keypair,
   validate_ech_keypair,
   validate_vless_keypair,
-} from "../packages/wasm/generated/worker/xboard_wasm.js";
+} from "../packages/wasm/generated/xboard_wasm.js";
 initServer({
   module: await readFile(
-    new URL(
-      "../packages/wasm/generated/worker/xboard_wasm_bg.wasm",
-      import.meta.url,
-    ),
+    new URL("../packages/wasm/generated/xboard_wasm_bg.wasm", import.meta.url),
   ),
 });
 

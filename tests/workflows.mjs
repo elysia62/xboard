@@ -9,14 +9,11 @@ import { statements } from "./sql.mjs";
 import {
   initSync,
   hash_password,
-} from "../packages/wasm/generated/worker/xboard_wasm.js";
+} from "../packages/wasm/generated/xboard_wasm.js";
 
 initSync({
   module: await readFile(
-    new URL(
-      "../packages/wasm/generated/worker/xboard_wasm_bg.wasm",
-      import.meta.url,
-    ),
+    new URL("../packages/wasm/generated/xboard_wasm_bg.wasm", import.meta.url),
   ),
 });
 const password = randomBytes(24).toString("base64url");
@@ -264,7 +261,8 @@ try {
   const subscription = new URL(
     (await api(U + "/getSubscribe", 6)).subscribe_url,
   );
-  const subPath = subscription.pathname + subscription.search + "&flag=clash";
+  subscription.searchParams.set("flag", "clash");
+  const subPath = subscription.pathname + subscription.search;
   const profile = await request(subPath, 0);
   assert.equal(profile.status, 200);
   const content = await profile.text(),

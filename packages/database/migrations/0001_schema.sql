@@ -161,7 +161,7 @@ CREATE TABLE v2_server (
     AND substr(subscription_id,24,1)='-' AND length(replace(subscription_id,'-',''))=32
     AND replace(subscription_id,'-','') NOT GLOB '*[^0-9a-f]*'),
   name TEXT NOT NULL,
-  type TEXT NOT NULL CHECK(type IN ('vmess','vless','trojan','shadowsocks','hysteria2','tuic','anytls','naive','socks','http','mieru')),
+  type TEXT NOT NULL CHECK(type IN ('vmess','vless','trojan','shadowsocks','hysteria2','tuic','anytls','naive','socks','http')),
   host TEXT NOT NULL,
   port INTEGER NOT NULL CHECK(port BETWEEN 1 AND 65535),
   server_port INTEGER NOT NULL CHECK(server_port BETWEEN 1 AND 65535),
@@ -394,7 +394,7 @@ CREATE TABLE revisions (
 CREATE TABLE v2_subscribe_templates (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 80),
-  format TEXT NOT NULL CHECK(format IN ('clash','sing_box')),
+  format TEXT NOT NULL CHECK(format IN ('clash','sing_box','surge','stash')),
   content TEXT NOT NULL CHECK(json_valid(content) AND json_type(content)='object' AND length(CAST(content AS BLOB))<=65536),
   enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
   revision INTEGER NOT NULL DEFAULT 1 CHECK(revision BETWEEN 1 AND 9007199254740990),
@@ -419,7 +419,7 @@ CREATE TABLE v2_notice (
 ) STRICT;
 
 CREATE TABLE v2_knowledge (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   title TEXT NOT NULL,
   category TEXT NOT NULL,
   content TEXT NOT NULL,
@@ -582,6 +582,8 @@ CREATE INDEX group_nodes ON server_group_members(group_id,server_id);
 CREATE INDEX traffic_day ON user_traffic_daily(day,node_id);
 
 CREATE INDEX traffic_batch_expiry ON traffic_batch(created_at);
+
+CREATE INDEX traffic_event_expiry ON traffic_event(created_at,id);
 
 CREATE INDEX online_user ON online_device(user_id,seen_at);
 

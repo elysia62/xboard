@@ -12,18 +12,20 @@ fn encode(value: &str) -> String {
 }
 fn label(n: &Node) -> String {
     // INI formats cannot quote arbitrary separators. IDs keep duplicate names unique.
-    format!(
-        "{} ({})",
-        n.name
-            .chars()
-            .map(|c| if c.is_control() || ",=[];#".contains(c) {
+    let sanitized = n
+        .name
+        .chars()
+        .map(|c| {
+            if c.is_control() || ",=[];#\"\\".contains(c) {
                 ' '
             } else {
                 c
-            })
-            .collect::<String>(),
-        n.id
-    )
+            }
+        })
+        .collect::<String>()
+        .replace("//", " ");
+    let name = sanitized.trim();
+    format!("{} ({})", if name.is_empty() { "Node" } else { name }, n.id)
 }
 fn authority(n: &Node) -> String {
     if n.host.contains(':') {
@@ -33,7 +35,9 @@ fn authority(n: &Node) -> String {
     }
 }
 fn validate(n: &Node) -> CoreResult<()> {
-    crate::proxy_protocols::validate(n)?;
+    crate::basic_proxies::validate(n)?;
+    crate::hysteria2::ranges(&n.hysteria2)?;
+    crate::multiplex::validate(n)?;
     crate::sip003::validate(&n.sip003)?;
     if n.sip003.enabled && n.protocol != Protocol::Shadowsocks {
         return Err("SIP003 requires Shadowsocks".into());
@@ -362,11 +366,18 @@ fn extended_supported(format: Format, n: &Node) -> bool {
 }
 
 fn supported(format: Format, n: &Node) -> bool {
+    if !crate::multiplex::supported(n, format) {
+        return false;
+    }
+    if n.protocol == Protocol::Hysteria2
+        && !n.hysteria2.ports.is_empty()
+        && !matches!(format, Format::Clash | Format::SingBox)
+        && !(format == Format::Base64 && n.hysteria2.hop_interval == 30)
+    {
+        return false;
+    }
     if format == Format::Shadowsocks {
         return crate::sip008::supported(n);
-    }
-    if n.protocol == Protocol::Mieru {
-        return format == Format::Clash;
     }
     if matches!(n.protocol, Protocol::Socks | Protocol::Http) {
         let independent_sni =
@@ -616,19 +627,27 @@ pub fn render(mut input: SubscriptionInput) -> CoreResult<SubscriptionOutput> {
                 })
                 .collect();
             // JSON is a YAML 1.2 subset. The template never supplies generated proxies or credentials.
-            let profile = crate::template::assemble(
-                if input.format == Format::Stash {
-                    Format::Clash
-                } else {
-                    input.format
-                },
-                input.template.as_ref(),
-                nodes,
-                &names,
-            )?;
+            let profile =
+                crate::template::assemble(input.format, input.template.as_ref(), nodes, &names)?;
             serde_json::to_string_pretty(&profile).map_err(|e| e.to_string())?
         }
-        Format::Surge | Format::Surfboard => {
+        Format::Surge => {
+            let names = selected
+                .iter()
+                .map(|n| {
+                    (
+                        label(n),
+                        format!("{} {}", n.name, n.tags.join(" ")).to_lowercase(),
+                    )
+                })
+                .collect::<Vec<_>>();
+            crate::template::surge::assemble(
+                input.template.as_ref(),
+                selected.iter().map(|n| surge(n, c)).collect(),
+                &names,
+            )?
+        }
+        Format::Surfboard => {
             let mut lines = vec![
                 "[General]".into(),
                 "loglevel = notify".into(),
@@ -636,11 +655,7 @@ pub fn render(mut input: SubscriptionInput) -> CoreResult<SubscriptionOutput> {
                 "DIRECT = direct".into(),
             ];
             for n in &selected {
-                lines.push(if input.format == Format::Surfboard {
-                    surfboard(n, c)
-                } else {
-                    surge(n, c)
-                });
+                lines.push(surfboard(n, c));
             }
             let names = selected
                 .iter()
@@ -722,25 +737,18 @@ fn clash(n: &Node, c: &str) -> Value {
         Protocol::Anytls => "anytls",
         Protocol::Socks => "socks5",
         Protocol::Http => "http",
-        Protocol::Mieru => "mieru",
         Protocol::Naive => unreachable!("Naive is unsupported by Clash"),
     };
     let mut v = json!({"name":label(n),"type":kind,"server":n.host,"port":n.port,"udp":true});
-    if matches!(
-        n.protocol,
-        Protocol::Socks | Protocol::Http | Protocol::Mieru
-    ) {
+    if n.multiplex.enabled {
+        v["smux"] = crate::multiplex::outbound(&n.multiplex, true);
+    }
+    if matches!(n.protocol, Protocol::Socks | Protocol::Http) {
         v["username"] = json!(c);
         v["password"] = json!(c);
     }
     if n.protocol == Protocol::Http {
         v.as_object_mut().unwrap().remove("udp");
-    }
-    if n.protocol == Protocol::Mieru {
-        v["transport"] = json!(n.mieru.transport);
-        if !n.mieru.traffic_pattern.is_empty() {
-            v["traffic-pattern"] = json!(n.mieru.traffic_pattern);
-        }
     }
     if matches!(
         n.protocol,
@@ -782,6 +790,10 @@ fn clash(n: &Node, c: &str) -> Value {
         v["alpn"] = json!(["h3"]);
     }
     if n.protocol == Protocol::Hysteria2 {
+        if !n.hysteria2.ports.is_empty() {
+            v["ports"] = json!(crate::hysteria2::ports(&n.hysteria2, '-').join(","));
+            v["hop-interval"] = json!(n.hysteria2.hop_interval);
+        }
         if n.hysteria2.obfs.enabled {
             v["obfs"] = json!("salamander");
             v["obfs-password"] = json!(n.hysteria2.obfs.password);
@@ -875,6 +887,14 @@ fn clash(n: &Node, c: &str) -> Value {
 
 fn singbox(n: &Node, c: &str) -> Value {
     let mut v = json!({"tag":label(n),"type":n.protocol,"server":n.host,"server_port":n.port});
+    if n.multiplex.enabled {
+        v["multiplex"] = crate::multiplex::outbound(&n.multiplex, false);
+    }
+    if n.protocol == Protocol::Hysteria2 && !n.hysteria2.ports.is_empty() {
+        v.as_object_mut().unwrap().remove("server_port");
+        v["server_ports"] = json!(crate::hysteria2::ports(&n.hysteria2, ':'));
+        v["hop_interval"] = json!(format!("{}s", n.hysteria2.hop_interval));
+    }
     if matches!(n.protocol, Protocol::Socks | Protocol::Http) {
         v["username"] = json!(c);
         v["password"] = json!(c);
@@ -1432,9 +1452,22 @@ fn uri(n: &Node, c: &str) -> String {
             encode(&n.transport.service_name)
         ));
     }
+    let endpoint = if n.protocol == Protocol::Hysteria2 && !n.hysteria2.ports.is_empty() {
+        let host = if n.host.contains(':') {
+            format!("[{}]", n.host)
+        } else {
+            n.host.clone()
+        };
+        format!(
+            "{host}:{}",
+            crate::hysteria2::ports(&n.hysteria2, '-').join(",")
+        )
+    } else {
+        authority(n)
+    };
     format!(
         "{scheme}://{auth}@{}?{}#{}",
-        authority(n),
+        endpoint,
         query.join("&"),
         encode(&label(n))
     )
@@ -1448,6 +1481,7 @@ mod tests {
             format,
             credential: "550e8400-e29b-41d4-a716-446655440000".into(),
             nodes: vec![Node {
+                multiplex: Default::default(),
                 id: 1,
                 subscription_id: String::new(),
                 name: "HK\n[Rule],危险".into(),
@@ -1469,13 +1503,20 @@ mod tests {
                 sip003: Sip003::default(),
                 hysteria2: Hysteria2Settings::default(),
                 tuic: TuicSettings::default(),
-                mieru: MieruSettings::default(),
             }],
             include: vec![],
             exclude: vec![],
             types: vec![],
             template: None,
         }
+    }
+    #[test]
+    fn ini_labels_remove_quotes_comments_and_keep_empty_names_usable() {
+        let mut n = fixture(Format::Surge).nodes.remove(0);
+        n.name = "  a\" \\ // b  ".into();
+        assert_eq!(label(&n), "a      b (1)");
+        n.name = " ;#[]=,\"\\// ".into();
+        assert_eq!(label(&n), "Node (1)");
     }
     #[test]
     fn reality_and_filter() {
@@ -1717,6 +1758,7 @@ mod tests {
                 },
                 up_mbps: 25,
                 down_mbps: 100,
+                ..Default::default()
             };
             let result = render(f).unwrap();
             if matches!(format, Format::Base64) {

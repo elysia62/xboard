@@ -12,7 +12,7 @@ import { waitForSocksListener } from "./native-client-helpers.mjs";
 import {
   initSync,
   generate_subscription,
-} from "../packages/wasm/generated/browser/xboard_wasm.js";
+} from "../packages/wasm/generated/xboard_wasm.js";
 const mihomo = process.env.MIHOMO_BIN,
   sing = process.env.SING_BOX_BIN;
 assert.ok(
@@ -20,11 +20,11 @@ assert.ok(
   "Set MIHOMO_BIN and SING_BOX_BIN to official binaries",
 );
 const wasmPath = new URL(
-  "../packages/wasm/generated/browser/xboard_wasm_bg.wasm",
+  "../packages/wasm/generated/xboard_wasm_bg.wasm",
   import.meta.url,
 );
 initSync({ module: await readFile(wasmPath) });
-const temporary = await mkdtemp(join(tmpdir(), "xboard-proxy-protocols-")),
+const temporary = await mkdtemp(join(tmpdir(), "xboard-basic-proxies-")),
   children = new Set(),
   sockets = new Set(),
   results = [];
@@ -155,7 +155,12 @@ async function transfer(clientPort, tcpPort, udpPort, name, tcpOnly = false) {
       randomBytes(98304),
     ]);
     connection.socket.write(payload);
-    assert.deepEqual(await connection.read(payload.length).catch(e=>{throw new Error(`TCP echo payload: ${e.message}`);}), payload);
+    assert.deepEqual(
+      await connection.read(payload.length).catch((e) => {
+        throw new Error(`TCP echo payload: ${e.message}`);
+      }),
+      payload,
+    );
   } finally {
     connection.socket.destroy();
   }
@@ -231,10 +236,7 @@ async function certificate() {
     key: await readFile(key, "utf8"),
   };
 }
-const fullPattern = Buffer.from([
-  8, 42, 16, 1, 26, 4, 8, 1, 16, 1, 34, 8, 8, 2, 16, 1, 24, 6, 32, 8, 42, 5, 8,
-  64, 16, 255, 1, 50, 4, 8, 3, 16, 48,
-]).toString("base64");
+
 try {
   const cert = await certificate();
   tcpEcho = createServer((s) => {
@@ -259,20 +261,12 @@ try {
     { protocol: "socks", tls: true },
     { protocol: "http", tls: false },
     { protocol: "http", tls: true },
-    ...["TCP", "UDP"].flatMap((transport) =>
-      ["", fullPattern].map((traffic_pattern) => ({
-        protocol: "mieru",
-        transport,
-        traffic_pattern,
-        tls: false,
-      })),
-    ),
   ];
   if (process.argv.includes("--smoke")) cases.splice(1);
   for (const [i, test] of cases.entries()) {
     const user = randomUUID(),
-      port = await freePort(test.transport === "UDP"),
-      name = `${test.protocol} ${test.tls ? "TLS" : "native"} ${test.transport ?? ""} ${test.traffic_pattern ? "full-pattern" : "default"}`;
+      port = await freePort(),
+      name = `${test.protocol} ${test.tls ? "TLS" : "plain"}`;
     const node = {
       id: i + 1,
       name,
@@ -287,31 +281,15 @@ try {
         server_name: test.tls ? "proxy.example.test" : "",
         insecure: false,
       },
-      mieru: {
-        transport: test.transport ?? "TCP",
-        traffic_pattern: test.traffic_pattern ?? "",
-      },
     };
     const listener = {
       name: "fixture",
       type: test.protocol,
       listen: "127.0.0.1",
       port,
-      ...(test.protocol === "mieru"
-        ? {
-            transport: test.transport,
-            users: { [user]: user },
-            ...(test.traffic_pattern
-              ? { "traffic-pattern": test.traffic_pattern }
-              : {}),
-          }
-        : {
-            users: [{ username: user, password: user }],
-            ...(test.protocol === "socks" ? { udp: true } : {}),
-            ...(test.tls
-              ? { certificate: cert.cert, "private-key": cert.key }
-              : {}),
-          }),
+      users: [{ username: user, password: user }],
+      ...(test.protocol === "socks" ? { udp: true } : {}),
+      ...(test.tls ? { certificate: cert.cert, "private-key": cert.key } : {}),
     };
     const serverConfig = {
       "log-level": "debug",
@@ -324,7 +302,7 @@ try {
     };
     const sf = join(temporary, `server-${i}.json`);
     const serverWork = join(temporary, `server-work-${i}`);
-    await mkdir(serverWork, {mode:0o700});
+    await mkdir(serverWork, { mode: 0o700 });
     await writeFile(sf, JSON.stringify(serverConfig));
     check(mihomo, ["-t", "-d", serverWork, "-f", sf]);
     const server = await start(
@@ -334,7 +312,7 @@ try {
     );
     try {
       const kinds =
-        test.protocol === "mieru" || (test.protocol === "socks" && test.tls)
+        test.protocol === "socks" && test.tls
           ? ["mihomo"]
           : ["mihomo", "sing-box"];
       if (test.protocol === "socks" && test.tls)
@@ -367,13 +345,6 @@ try {
               false,
             );
           }
-          if (test.protocol === "mieru") {
-            assert.equal(outbound.transport, test.transport);
-            assert.equal(
-              outbound["traffic-pattern"] ?? "",
-              test.traffic_pattern,
-            );
-          }
           if (kind === "mihomo")
             Object.assign(config, {
               "mixed-port": socksPort,
@@ -401,7 +372,7 @@ try {
         async function run(config, socksPort, label, action) {
           const cf = join(temporary, `client-${i}-${kind}-${label}.json`);
           const work = join(temporary, `client-work-${i}-${kind}-${label}`);
-          await mkdir(work, {mode:0o700});
+          await mkdir(work, { mode: 0o700 });
           await writeFile(cf, JSON.stringify(config));
           check(
             kind === "mihomo" ? mihomo : sing,
@@ -421,12 +392,28 @@ try {
             if (kind === "mihomo") {
               let ready = false;
               for (let attempt = 0; attempt < 120; attempt++) {
-                const response = await fetch(`http://${config["external-controller"]}/proxies/PROXY`, {headers:{authorization:`Bearer ${config.secret}`},signal:AbortSignal.timeout(1000)});
+                const response = await fetch(
+                  `http://${config["external-controller"]}/proxies/PROXY`,
+                  {
+                    headers: { authorization: `Bearer ${config.secret}` },
+                    signal: AbortSignal.timeout(1000),
+                  },
+                );
                 const state = await response.json();
-                if(response.ok && state.now === config.proxies[0].name && state.all?.includes(state.now)) {ready=true;break;}
+                if (
+                  response.ok &&
+                  state.now === config.proxies[0].name &&
+                  state.all?.includes(state.now)
+                ) {
+                  ready = true;
+                  break;
+                }
                 await delay(25);
               }
-              assert.ok(ready,"Mihomo generated proxy group must be active before transfer");
+              assert.ok(
+                ready,
+                "Mihomo generated proxy group must be active before transfer",
+              );
             }
             await action(client);
           } catch (e) {
@@ -457,9 +444,7 @@ try {
             `✓ ${kind}: ${name} real ${test.protocol === "http" ? "CONNECT TCP" : "TCP+UDP"}`,
           );
         });
-        // Check one default Mieru instance per underlying transport; custom padding
-        // has no bearing on username/password authentication.
-        if (!test.traffic_pattern) {
+        {
           const bad = await clientConfig();
           bad.outbound.password = randomUUID();
           await run(
@@ -526,7 +511,7 @@ try {
     const dir = process.env.VERIFICATION_DIR;
     await mkdir(dir, { recursive: true });
     await writeFile(
-      join(dir, "proxy-protocols-results.json"),
+      join(dir, "basic-proxies-results.json"),
       JSON.stringify(results, null, 2) + "\n",
     );
     const hash = async (p) =>
@@ -543,7 +528,7 @@ try {
         sha256: await hash(path),
       };
     await writeFile(
-      join(dir, "proxy-protocols-environment.json"),
+      join(dir, "basic-proxies-environment.json"),
       JSON.stringify(
         {
           ...binaries,

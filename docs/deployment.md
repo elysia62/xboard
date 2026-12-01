@@ -43,7 +43,9 @@ bun run test:tooling
 
 两套 Vite 输出合并为一个静态资源目录 `apps/web/dist`：用户应用在根目录，管理应用在 `admin/`，其脚本、Web Worker 和 WASM 使用 `/admin/assets/` 前缀。该目录只含前端资源；没有 Pages Worker、Pages 配置或 `API` service binding。`apps/api/src/index.ts` 是唯一运行入口，直接处理 API、静态路由与 Cron。
 
-`assets` 绑定名为 `ASSETS`，设置 `html_handling:none`、`not_found_handling:none`。已有静态文件优先由资产服务返回；`/api`、`/api/*`、`/health`、`/admin` 强制先进入 Worker，防止静态文件覆盖 API 鉴权或后台跳转。未匹配的应用路径由 `web-assets.ts` 显式选择 `/index.html` 或 `/admin/index.html`，因此刷新后台深链仍进入后台，缺失脚本/WASM 则返回 404。`/admin` 跳转至 `/admin/`，保留查询参数。浏览器通过同源 `/api` 直接请求这个 Worker，没有额外代理 Worker。配置依据 [Static Assets 绑定](https://developers.cloudflare.com/workers/static-assets/binding/) 与 [路由顺序](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/)。
+`assets` 绑定名为 `ASSETS`，设置 `html_handling:none`、`not_found_handling:none`。已有静态文件优先由资产服务返回；`/api`、`/api/*`、`/s`、`/s/*`、`/admin` 强制先进入 Worker，防止静态文件覆盖 API 鉴权或后台跳转。未匹配的应用路径由 `web-assets.ts` 显式选择 `/index.html` 或 `/admin/index.html`，因此刷新后台深链仍进入后台，缺失脚本/WASM 则返回 404。`/admin` 跳转至 `/admin/`，保留查询参数。浏览器通过同源 `/api` 直接请求这个 Worker，没有额外代理 Worker。配置依据 [Static Assets 绑定](https://developers.cloudflare.com/workers/static-assets/binding/) 与 [路由顺序](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/)。
+
+订阅默认使用 `/s/{token}`，可通过 `SUBSCRIBE_PATH` 改前缀，需同时更新两份配置的 worker-first 路由；预检会检查一致性，详见 [短订阅](short-subscriptions.md)。
 
 两端共享同域 HttpOnly 会话，普通用户访问后台会被拒绝，管理 API 始终校验管理员身份；`/admin/` 本身不是权限边界。同一浏览器标签页之间登录或退出会通知刷新身份，不广播凭据。要同时使用不同账号，应使用独立浏览器上下文。静态 `_headers` 与 Worker 生成的页面响应均设置 CSP 等安全响应头，详见 [官方响应头规则](https://developers.cloudflare.com/workers/static-assets/headers/)。
 

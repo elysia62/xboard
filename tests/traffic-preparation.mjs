@@ -1,27 +1,22 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import * as worker from "../packages/wasm/generated/worker/xboard_wasm.js";
-import * as browser from "../packages/wasm/generated/browser/xboard_wasm.js";
+import * as worker from "../packages/wasm/generated/xboard_wasm.js";
 
 worker.initSync({
   module: await readFile(
-    new URL(
-      "../packages/wasm/generated/worker/xboard_wasm_bg.wasm",
-      import.meta.url,
-    ),
+    new URL("../packages/wasm/generated/xboard_wasm_bg.wasm", import.meta.url),
   ),
 });
 assert.equal(
-  browser.prepare_traffic_report,
-  undefined,
-  "Billing belongs to the server build",
+  typeof worker.prepare_traffic_report,
+  "function",
+  "Shared WASM exports the pure batch calculator",
 );
 assert.equal(
   worker.bill_bytes,
   undefined,
   "The obsolete per-counter WASM API is removed",
 );
-assert.equal(browser.bill_bytes, undefined);
 const defaults = {
   rate_bps: 10000,
   rate_time_enable: false,
@@ -174,5 +169,5 @@ assert.throws(() =>
 );
 assert.throws(() => worker.prepare_traffic_report(" ".repeat(262145)));
 console.log(
-  "Traffic WASM: UTC boundaries, exact billing, 500-user batches, stable identity, strict input and server-only exports passed",
+  "Traffic WASM: UTC boundaries, exact billing, 500-user batches, stable identity, strict input and shared module exports passed",
 );

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import "./Servers.css";
 import { NodeOperationFields } from "./NodeOperationFields";
+import { NodeConfigFields } from "./NodeConfigFields";
 import {
   NodeBulkOperation,
   nodeActionNames,
@@ -84,6 +85,7 @@ function ServerEditor({
       node?.group_ids ?? (groups[0] ? [groups[0].id] : []),
     ),
     [protocolLocked, setProtocolLocked] = useState(false),
+    [nodeConfigLocked, setNodeConfigLocked] = useState(false),
     [settings, setSettings] = useState<ProtocolSettings>(() =>
       protocolSettings.parse(
         node?.protocol_settings ?? defaultProtocolSettings,
@@ -96,7 +98,7 @@ function ServerEditor({
   };
   const save = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (protocolLocked) return;
+    if (protocolLocked || nodeConfigLocked) return;
     const form = new FormData(e.currentTarget);
     setBusy(true);
     setError("");
@@ -164,8 +166,8 @@ function ServerEditor({
         >
           <select
             aria-label="父节点 / 线路别名"
-            disabled={busy || protocolLocked}
             value={parentId ?? ""}
+            disabled={busy || protocolLocked || nodeConfigLocked}
             onChange={(event) =>
               setParentId(
                 event.target.value ? Number(event.target.value) : null,
@@ -204,7 +206,7 @@ function ServerEditor({
           >
             <select
               name="type"
-              disabled={busy || protocolLocked || !!parent}
+              disabled={busy || protocolLocked || nodeConfigLocked || !!parent}
               value={parent?.type ?? type}
               onChange={(event) =>
                 changeType(event.target.value as AdminNode["type"])
@@ -212,7 +214,11 @@ function ServerEditor({
             >
               {protocol.options.map((p) => (
                 <option key={p} value={p}>
-                  {p === "socks" ? "SOCKS5" : p.toUpperCase()}
+                  {p === "socks"
+                    ? "SOCKS5"
+                    : p === "http"
+                      ? "HTTP / HTTPS"
+                      : p.toUpperCase()}
                 </option>
               ))}
             </select>
@@ -375,11 +381,21 @@ function ServerEditor({
                 type={type}
                 value={settings}
                 onChange={setSettings}
-                disabled={busy}
+                disabled={busy || nodeConfigLocked}
                 onLock={setProtocolLocked}
               />
             )}
           </div>
+          {!parent && (
+            <div className="span-2">
+              <NodeConfigFields
+                value={settings.node}
+                onChange={(node) => setSettings({ ...settings, node })}
+                disabled={busy || protocolLocked}
+                onEditing={setNodeConfigLocked}
+              />
+            </div>
+          )}
           <div className="span-2">
             <NodeOperationFields
               routes={routes}
@@ -397,7 +413,11 @@ function ServerEditor({
           <Button variant="secondary" disabled={busy} onClick={onClose}>
             取消
           </Button>
-          <Button type="submit" loading={busy} disabled={protocolLocked}>
+          <Button
+            type="submit"
+            loading={busy}
+            disabled={protocolLocked || nodeConfigLocked}
+          >
             保存节点
           </Button>
         </div>
@@ -469,6 +489,7 @@ function Preview({
             transport: p.transport,
             cipher: p.cipher,
             flow: p.flow,
+            ...(p.multiplex.enabled ? { multiplex: p.multiplex } : {}),
             ...(n.type === "vless" && p.encryption.enabled
               ? { encryption: p.encryption.encryption }
               : {}),
@@ -480,7 +501,6 @@ function Preview({
               : {}),
             ...(n.type === "hysteria2" ? { hysteria2: p.hysteria2 } : {}),
             ...(n.type === "tuic" ? { tuic: p.tuic } : {}),
-            ...(n.type === "mieru" ? { mieru: p.mieru } : {}),
           };
         });
       instance.postMessage({
@@ -545,6 +565,9 @@ function Preview({
                 {output.warnings.length} 条不支持的节点已跳过
               </span>
             </div>
+            {output.count === 0 && (
+              <Alert>当前格式没有可用节点，请调整客户端格式或节点设置。</Alert>
+            )}
             <pre className="preview">{display()}</pre>
           </>
         )}
@@ -786,7 +809,11 @@ export function ServersPage() {
                             ? "SS2022"
                             : n.type === "socks"
                               ? "SOCKS5"
-                              : n.type.toUpperCase()}
+                              : n.type === "http"
+                                ? n.protocol_settings.tls.enabled
+                                  ? "HTTPS"
+                                  : "HTTP"
+                                : n.type.toUpperCase()}
                           {n.protocol_settings.tls.reality_public_key
                             ? " / Reality"
                             : ""}

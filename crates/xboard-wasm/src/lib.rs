@@ -10,7 +10,6 @@ pub fn validate_vless_encryption(input: &str) -> Result<(), JsError> {
     xboard_core::advanced_tls::validate_vless_encryption(input).map_err(|e| JsError::new(&e))
 }
 
-#[cfg(feature = "server")]
 #[wasm_bindgen]
 pub fn generate_ech_keypair(
     public_name: &str,
@@ -22,13 +21,11 @@ pub fn generate_ech_keypair(
     serde_json::to_string(&value).map_err(|e| JsError::new(&e.to_string()))
 }
 
-#[cfg(feature = "server")]
 #[wasm_bindgen]
 pub fn validate_ech_keypair(config: &str, key: &str) -> Result<(), JsError> {
     xboard_core::advanced_tls::validate_ech_keypair(config, key).map_err(|e| JsError::new(&e))
 }
 
-#[cfg(feature = "server")]
 #[wasm_bindgen]
 pub fn validate_vless_keypair(encryption: &str, decryption: &str) -> Result<(), JsError> {
     xboard_core::advanced_tls::validate_vless_keypair(encryption, decryption)
@@ -45,7 +42,6 @@ pub fn generate_subscription(input: &str) -> Result<String, JsError> {
     serde_json::to_string(&result).map_err(|e| JsError::new(&e.to_string()))
 }
 
-#[cfg(feature = "server")]
 #[wasm_bindgen]
 pub fn prepare_traffic_report(input: &str) -> Result<String, JsError> {
     let report =
@@ -58,17 +54,14 @@ pub fn ss2022_user_key(cipher: &str, uuid: &str) -> Result<String, JsError> {
     xboard_core::protocol::ss2022_user_key(cipher, uuid).map_err(|e| JsError::new(&e))
 }
 
-#[cfg(feature = "server")]
 #[wasm_bindgen]
 pub fn hash_password(password: &str, salt: &[u8]) -> Result<String, JsError> {
     xboard_core::crypto::hash_password(password, salt).map_err(|e| JsError::new(&e))
 }
-#[cfg(feature = "server")]
 #[wasm_bindgen]
 pub fn verify_password(password: &str, hash: &str) -> bool {
     xboard_core::crypto::verify_password(password, hash)
 }
-#[cfg(feature = "server")]
 #[wasm_bindgen]
 pub fn verify_hmac(secret: &str, payload: &str, signature: &str) -> bool {
     xboard_core::crypto::verify_hmac(secret, payload, signature)
@@ -82,7 +75,13 @@ pub fn validate_subscription_template(format: &str, input: &str) -> Result<(), J
     let format = match format {
         "clash" => xboard_core::model::Format::Clash,
         "sing_box" => xboard_core::model::Format::SingBox,
-        _ => return Err(JsError::new("Templates support clash and sing_box only")),
+        "surge" => xboard_core::model::Format::Surge,
+        "stash" => xboard_core::model::Format::Stash,
+        _ => {
+            return Err(JsError::new(
+                "Templates support clash, sing_box, surge and stash only",
+            ));
+        }
     };
     xboard_core::template::normalize_template(format, "json", input)
         .map(|_| ())
@@ -98,7 +97,13 @@ pub fn normalize_subscription_template(
     let format = match format {
         "clash" => xboard_core::model::Format::Clash,
         "sing_box" => xboard_core::model::Format::SingBox,
-        _ => return Err(JsError::new("Templates support clash and sing_box only")),
+        "surge" => xboard_core::model::Format::Surge,
+        "stash" => xboard_core::model::Format::Stash,
+        _ => {
+            return Err(JsError::new(
+                "Templates support clash, sing_box, surge and stash only",
+            ));
+        }
     };
     let value = xboard_core::template::normalize_template(format, syntax, input)
         .map_err(|e| JsError::new(&e))?;

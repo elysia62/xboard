@@ -106,7 +106,7 @@ const prod = {
     binding: "ASSETS",
     html_handling: "none",
     not_found_handling: "none",
-    run_worker_first: ["/api", "/api/*", "/health", "/admin"],
+    run_worker_first: ["/api", "/api/*", "/admin", "/s", "/s/*"],
   },
   d1_databases: [
     {
@@ -123,6 +123,11 @@ try {
   await cp(join(root, "scripts"), join(fixture, "scripts"), {
     recursive: true,
   });
+  await mkdir(join(fixture, "packages/contracts/src"), { recursive: true });
+  await cp(
+    join(root, "packages/contracts/src/subscription-path.ts"),
+    join(fixture, "packages/contracts/src/subscription-path.ts"),
+  );
   for (const directory of [
     "apps/api/src",
     "apps/web/dist/admin",
@@ -162,6 +167,7 @@ try {
     "export default {fetch:()=>new Response('fixture')};\n",
   );
   await put("build/worker/module.wasm", "fixture wasm bytes");
+  await put("packages/wasm/generated/xboard_wasm_bg.wasm", "built wasm");
   await put(
     "packages/database/migrations/0001_fixture.sql",
     "CREATE TABLE fixture(id INTEGER);\n",
@@ -293,7 +299,7 @@ if(args[0]==='d1' && args[1]==='export') fs.writeFileSync(at('--output'),process
       await run("preflight.ts", [], { error: /Worker assets/ });
       await put("apps/api/wrangler.jsonc", {
         ...prod,
-        assets: { ...prod.assets, run_worker_first: ["/health"] },
+        assets: { ...prod.assets, run_worker_first: ["/admin"] },
       });
       await run("preflight.ts", [], { error: /Worker assets/ });
       await put("apps/api/wrangler.jsonc", {
@@ -308,6 +314,42 @@ if(args[0]==='d1' && args[1]==='export') fs.writeFileSync(at('--output'),process
       });
       await put("apps/api/wrangler.jsonc", prod);
       await run("preflight.ts", ["--production"]);
+    },
+  );
+  await check(
+    "subscription prefix rejects reserved paths and requires matching Worker routes",
+    async () => {
+      for (const prefix of [
+        "",
+        "/s",
+        "S",
+        "s/t",
+        "api",
+        "admin",
+        "assets",
+        "subscription",
+        "s?x",
+        "a".repeat(33),
+      ]) {
+        await put("apps/api/wrangler.jsonc", {
+          ...prod,
+          vars: { ...prod.vars, SUBSCRIBE_PATH: prefix },
+        });
+        await run("preflight.ts", [], { error: /SUBSCRIBE_PATH/ });
+      }
+      const custom = {
+        ...prod,
+        vars: { ...prod.vars, SUBSCRIBE_PATH: "feed" },
+      };
+      await put("apps/api/wrangler.jsonc", custom);
+      await run("preflight.ts", [], { error: /Worker assets/ });
+      custom.assets = {
+        ...prod.assets,
+        run_worker_first: ["/api", "/api/*", "/admin", "/feed", "/feed/*"],
+      };
+      await put("apps/api/wrangler.jsonc", custom);
+      await run("preflight.ts");
+      await put("apps/api/wrangler.jsonc", prod);
     },
   );
   await check(
@@ -456,8 +498,8 @@ if(args[0]==='d1' && args[1]==='export') fs.writeFileSync(at('--output'),process
         error: /Compile password hashing first/,
       });
       await cp(
-        join(root, "packages/wasm/generated/worker"),
-        join(fixture, "packages/wasm/generated/worker"),
+        join(root, "packages/wasm/generated"),
+        join(fixture, "packages/wasm/generated"),
         { recursive: true },
       );
       await clearLog();
@@ -536,15 +578,12 @@ if(args[0]==='d1' && args[1]==='export') fs.writeFileSync(at('--output'),process
       await run("check-wasm-fixture.ts", [], { error: /wasm stale/ });
       await put("crates/demo/src/lib.rs", rust);
       await run("check-wasm-fixture.ts");
-      await put(
-        "packages/wasm/generated/worker/xboard_wasm_bg.wasm",
-        "changed",
-      );
+      await put("packages/wasm/generated/xboard_wasm_bg.wasm", "changed");
       await run("check-wasm-fixture.ts", [], { error: /wasm stale/ });
     },
   );
   await check(
-    "backup SQL parser preserves quoted text, CRLF and chunk boundaries",
+    "backup SQL parser preserves quoted text, chunk boundaries and deleted ID sequences",
     async () => {
       await put(
         "scripts/backup-parser-fixture.ts",
@@ -556,7 +595,7 @@ import {normalizeExport,sqlStatements} from './backup-sql';
 const text="'quoted'; -- comment\\r\\n/* block */ END; 中文"+'x'.repeat(65531)+"'tail";
 const escaped=text.replaceAll("'", "''");
 const raw=process.env.TOOLING_FIXTURE+'/dump.raw.sql', output=process.env.TOOLING_FIXTURE+'/dump.sql';
-await writeFile(raw,"-- dump header\\r\\nPRAGMA foreign_keys=OFF; BEGIN TRANSACTION; CREATE TABLE t(id INTEGER PRIMARY KEY,body TEXT); INSERT INTO t VALUES(1,'"+escaped+"'); CREATE TABLE audit(value TEXT); CREATE TRIGGER apply AFTER INSERT ON t BEGIN\\r\\n-- internal schema comment; END;\\r\\n/* keep BEGIN CASE END; verbatim */ INSERT INTO audit VALUES(CASE WHEN NEW.id>1 THEN 'END;' ELSE 'BEGIN;' END); END; COMMIT;");
+await writeFile(raw,"-- dump header\\r\\nPRAGMA foreign_keys=OFF; BEGIN TRANSACTION; CREATE TABLE t(id INTEGER PRIMARY KEY AUTOINCREMENT,body TEXT); INSERT INTO t VALUES(1,'"+escaped+"'); CREATE TABLE audit(value TEXT); CREATE TRIGGER apply AFTER INSERT ON t BEGIN\\r\\n-- internal schema comment; END;\\r\\n/* keep BEGIN CASE END; verbatim */ INSERT INTO audit VALUES(CASE WHEN NEW.id>1 THEN 'END;' ELSE 'BEGIN;' END); END; DELETE FROM sqlite_sequence; INSERT INTO sqlite_sequence(name,seq) VALUES('t',9); COMMIT;");
 await normalizeExport(raw,output);
 const sql=await readFile(output,'utf8'),db=new Database(':memory:');db.exec(sql);
 assert.ok(sql.includes('-- internal schema comment; END;\\r\\n'));
@@ -564,9 +603,9 @@ assert.ok(sql.includes('/* keep BEGIN CASE END; verbatim */'));
 assert.ok(!sql.includes('-- dump header'));
 assert.equal(db.query('SELECT body FROM t').get().body,text);
 assert.equal(db.query('SELECT COUNT(*) AS count FROM audit').get().count,0);
-db.exec("INSERT INTO t VALUES(2,'new');");assert.equal(db.query('SELECT value FROM audit').get().value,'END;');db.close();
+db.exec("INSERT INTO t(body) VALUES('new');");assert.equal(db.query("SELECT id FROM t WHERE body='new'").get().id,10);assert.equal(db.query('SELECT value FROM audit').get().value,'END;');db.close();
 const fragments=[];for await(const fragment of sqlStatements(output)) fragments.push(fragment);
-assert.equal(fragments.length,5);
+assert.equal(fragments.length,7);
 assert.ok(sql.indexOf('CREATE TABLE audit')<sql.indexOf('INSERT INTO t'));
 assert.ok(sql.indexOf('INSERT INTO t')<sql.indexOf('CREATE TRIGGER'));
 `,

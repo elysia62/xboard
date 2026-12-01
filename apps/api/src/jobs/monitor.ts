@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Env } from "../env";
 import { ApiError, db, now } from "../lib";
+import { TRAFFIC_DETAIL_RETENTION_SECONDS } from "../lib/traffic-retention";
 
 export const jobName = z.enum(["traffic_reset", "cleanup", "mail"]);
 export type JobName = z.infer<typeof jobName>;
@@ -49,6 +50,7 @@ const backlogQueries = {
     "SELECT bucket FROM login_attempts WHERE expires_at<=unixepoch()",
   stale_online_devices:
     "SELECT rowid FROM online_device WHERE seen_at<=unixepoch()-180",
+  expired_traffic_events: `SELECT id FROM traffic_event WHERE created_at<unixepoch()-${TRAFFIC_DETAIL_RETENTION_SECONDS}`,
   pending_mail:
     "SELECT id FROM mail_outbox WHERE status IN ('pending','retry','sending')",
   failed_mail: "SELECT id FROM mail_outbox WHERE status='failed'",
@@ -59,6 +61,7 @@ const backlogQueries = {
 type BacklogName = keyof typeof backlogQueries;
 const jobQueue: Partial<Record<JobName, BacklogName>> = {
   traffic_reset: "traffic_resets",
+  cleanup: "expired_traffic_events",
   mail: "pending_mail",
 };
 async function queueCount(env: Env, job: JobName): Promise<JobCounts> {

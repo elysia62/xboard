@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { subscriptionUrl } from "@xboard/contracts";
 import { z } from "zod";
 import type { AppEnv } from "../env";
 import { ApiError, available, db, queryId, settings } from "../lib";
@@ -51,15 +52,13 @@ knowledgeRoutes.get("/knowledge/fetch", async (c) => {
     });
   const u = c.get("user"),
     active = u && available(u);
-  // For inactive readers, even the row-limit error must not reveal whether a
-  // keyword matches restricted content. Filter their text only after redaction.
-  const searchSql = active
-    ? "AND (instr(lower(title),lower(?))>0 OR instr(lower(content),lower(?))>0)"
-    : "";
+  // Apply the same Unicode case folding to every reader after redaction.
+  // SQLite lower() only folds ASCII. Enforce the catalog limit before searching
+  // so even a limit error cannot reveal restricted keyword membership.
   // Like Xboard, id selects a published article independently of the listing locale.
   const rows = await db(c.env).all<Article>(
     `SELECT id,title,category,content,language,revision,updated_at FROM v2_knowledge WHERE show=1
-     ${single ? "AND id=?" : "AND language=? AND (? IS NULL OR category=?) " + searchSql}
+     ${single ? "AND id=?" : "AND language=? AND (? IS NULL OR category=?)"}
      ORDER BY sort,id DESC LIMIT 2001`,
     single
       ? [queryId(c)]
@@ -67,14 +66,13 @@ knowledgeRoutes.get("/knowledge/fetch", async (c) => {
           input.language ?? "zh-CN",
           input.category ?? null,
           input.category ?? null,
-          ...(active ? [input.keyword, input.keyword] : []),
         ],
   );
   if (single && !rows.length) throw new ApiError(404, "文章不存在");
   if (rows.length > 2000)
     throw new ApiError(422, "目录过大，请按语言和分类缩小查询范围");
   const url = active
-    ? c.env.API_URL + "/api/v1/client/subscribe?token=" + u.token
+    ? subscriptionUrl(c.env.API_URL, u.token, c.env.SUBSCRIBE_PATH)
     : "";
   const values = rows.length ? await settings(c.env) : {};
   const replacements: Record<string, string> = {

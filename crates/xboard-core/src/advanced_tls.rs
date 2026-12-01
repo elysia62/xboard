@@ -103,9 +103,7 @@ impl<'a> Reader<'a> {
 #[derive(Debug)]
 struct Config {
     id: u8,
-    #[cfg(feature = "server")]
     public_key: [u8; 32],
-    #[cfg(feature = "server")]
     bytes: Vec<u8>,
 }
 
@@ -156,9 +154,7 @@ fn config(bytes: &[u8]) -> CoreResult<Config> {
     }
     Ok(Config {
         id,
-        #[cfg(feature = "server")]
         public_key,
-        #[cfg(feature = "server")]
         bytes: bytes.to_vec(),
     })
 }
@@ -243,7 +239,6 @@ pub fn validate_vless_encryption(value: &str) -> CoreResult<()> {
     Ok(())
 }
 
-#[cfg(feature = "server")]
 pub fn validate_vless_keypair(encryption: &str, decryption: &str) -> CoreResult<()> {
     validate_vless_encryption(encryption)?;
     let client = vless_parts(encryption)?;
@@ -282,13 +277,11 @@ pub fn validate_vless_keypair(encryption: &str, decryption: &str) -> CoreResult<
     Ok(())
 }
 
-#[cfg(feature = "server")]
 fn append_vector(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(&(bytes.len() as u16).to_be_bytes());
     out.extend_from_slice(bytes);
 }
 
-#[cfg(feature = "server")]
 pub fn generate_ech_keypair(
     public_name: &str,
     seed: &[u8],
@@ -320,7 +313,6 @@ pub fn generate_ech_keypair(
     Ok(serde_json::json!({"config":pem("ECH CONFIGS", &list), "key":pem("ECH KEYS", &key)}))
 }
 
-#[cfg(feature = "server")]
 pub fn validate_ech_keypair(public_config: &str, private_key: &str) -> CoreResult<()> {
     let bytes = decode_pem_or_base64(private_key, "ECH KEYS", true)?;
     let mut r = Reader::new(&bytes);
@@ -362,7 +354,7 @@ pub fn validate_ech_keypair(public_config: &str, private_key: &str) -> CoreResul
     Ok(())
 }
 
-#[cfg(all(test, feature = "server"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -8,7 +8,7 @@ import {
   generate_subscription,
   initSync,
   ss2022_user_key,
-} from "../packages/wasm/generated/browser/xboard_wasm.js";
+} from "../packages/wasm/generated/xboard_wasm.js";
 const sing = process.env.SING_BOX_BIN,
   mihomo = process.env.MIHOMO_BIN;
 assert.ok(
@@ -17,10 +17,7 @@ assert.ok(
 );
 initSync({
   module: await readFile(
-    new URL(
-      "../packages/wasm/generated/browser/xboard_wasm_bg.wasm",
-      import.meta.url,
-    ),
+    new URL("../packages/wasm/generated/xboard_wasm_bg.wasm", import.meta.url),
   ),
 });
 const temporary = await mkdtemp(join(tmpdir(), "xboard-clients-"));
@@ -93,6 +90,18 @@ try {
       obfs: { enabled: true, password: "local+obfs/fixture&secret" },
       up_mbps: 20,
       down_mbps: 80,
+    },
+  });
+  base.push({
+    ...base[4],
+    id: 51,
+    name: "Hysteria 2 port hopping",
+    hysteria2: {
+      obfs: { enabled: true, password: "hopping-fixture" },
+      up_mbps: 20,
+      down_mbps: 80,
+      ports: "443,20000-21000",
+      hop_interval: 15,
     },
   });
   for (const [i, congestion] of ["bbr", "cubic", "new_reno"].entries())
@@ -170,6 +179,44 @@ try {
         mode,
       },
     });
+  for (const [i, protocol] of ["socks", "http"].entries()) {
+    for (const enabled of [false, true]) {
+      base.push({
+        ...base[0],
+        id: 120 + i * 2 + Number(enabled),
+        name: `${protocol.toUpperCase()} ${enabled ? "TLS" : "plain"}`,
+        protocol,
+        host: "proxy.example.test",
+        tls: { enabled, server_name: enabled ? "proxy.example.test" : "" },
+      });
+    }
+  }
+  for (const [i, source] of base.slice(0, 3).entries()) {
+    for (const [j, protocol] of ["smux", "yamux", "h2mux"].entries())
+      base.push({
+        ...source,
+        id: 200 + i * 3 + j,
+        name: `Multiplex ${source.protocol} ${protocol}`,
+        multiplex: {
+          enabled: true,
+          protocol,
+          max_connections: 4,
+          min_streams: 8,
+          padding: true,
+        },
+      });
+    base.push({
+      ...source,
+      id: 220 + i,
+      name: `TCP Brutal ${source.protocol}`,
+      multiplex: {
+        enabled: true,
+        protocol: "yamux",
+        padding: true,
+        brutal: { enabled: true, up_mbps: 20, down_mbps: 80 },
+      },
+    });
+  }
   for (const format of ["sing_box", "clash"]) {
     const rendered = JSON.parse(
       generate_subscription(
@@ -183,7 +230,8 @@ try {
     const selected = base.filter((n) =>
       format === "clash"
         ? n.protocol !== "naive"
-        : n.transport.kind !== "xhttp" &&
+        : !(n.protocol === "socks" && n.tls.enabled) &&
+          n.transport.kind !== "xhttp" &&
           !(n.transport.kind === "ws" && n.transport.path.includes("?")),
     );
     assert.equal(rendered.count, selected.length);
@@ -192,6 +240,27 @@ try {
     const parsed = JSON.parse(content),
       entries = format === "clash" ? parsed.proxies : parsed.outbounds.slice(2);
     for (const [i, node] of selected.entries()) {
+      if (node.multiplex) {
+        const expected = {
+          enabled: true,
+          protocol: node.multiplex.protocol,
+          padding: true,
+        };
+        if (node.multiplex.brutal)
+          expected[format === "clash" ? "brutal-opts" : "brutal"] =
+            format === "clash"
+              ? { enabled: true, up: 20, down: 80 }
+              : { enabled: true, up_mbps: 20, down_mbps: 80 };
+        else {
+          expected[format === "clash" ? "max-connections" : "max_connections"] =
+            4;
+          expected[format === "clash" ? "min-streams" : "min_streams"] = 8;
+        }
+        assert.deepEqual(
+          entries[i][format === "clash" ? "smux" : "multiplex"],
+          expected,
+        );
+      }
       if (node.ss2022)
         assert.equal(
           entries[i].password,
@@ -209,6 +278,16 @@ try {
         );
       if (node.hysteria2)
         assert.equal(entries[i][format === "clash" ? "down" : "down_mbps"], 80);
+      if (node.hysteria2?.ports) {
+        if (format === "clash") {
+          assert.equal(entries[i].ports, "443,20000-21000");
+          assert.equal(entries[i]["hop-interval"], 15);
+        } else {
+          assert.deepEqual(entries[i].server_ports, ["443", "20000:21000"]);
+          assert.equal(entries[i].hop_interval, "15s");
+          assert.equal(entries[i].server_port, undefined);
+        }
+      }
       if (node.transport.kind === "httpupgrade") {
         assert.equal(
           format === "clash"
@@ -248,10 +327,12 @@ try {
     console.log(
       "✓ " +
         format +
-        " imports supported protocols, HTTPUpgrade, WebSocket early data and capability-filtered XHTTP",
+        " imports supported protocols, HTTPUpgrade, WebSocket early data, capability-filtered XHTTP and 12 multiplex/Brutal fixtures",
     );
   }
-  const extensions = base.filter((n) => n.ss2022 || n.hysteria2 || n.tuic);
+  const extensions = base.filter(
+    (n) => n.ss2022 || (n.hysteria2 && !n.hysteria2.ports) || n.tuic,
+  );
   const uriResult = JSON.parse(
     generate_subscription(
       JSON.stringify({

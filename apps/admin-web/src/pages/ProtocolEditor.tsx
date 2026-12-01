@@ -7,12 +7,16 @@ import {
   type RealityKeys,
   type Shadowsocks2022Key,
 } from "@xboard/api-client";
-import { protocolSettings } from "@xboard/contracts";
+import {
+  protocolSettings,
+  multiplexSettings,
+  nodeConfigSettings,
+} from "@xboard/contracts";
 import { Alert, Button, CopyButton, Field, Input, messageOf } from "@xboard/ui";
 import { EchFields, VlessEncryptionFields } from "./AdvancedTlsFields";
 import { XhttpAdvancedFields } from "./XhttpAdvancedFields";
 import { Sip003Fields } from "./Sip003Fields";
-import { MieruFields } from "./MieruFields";
+import { MultiplexFields } from "./MultiplexFields";
 
 type Protocol = AdminNode["type"];
 export const defaultProtocolSettings: ProtocolSettings = {
@@ -43,15 +47,18 @@ export const defaultProtocolSettings: ProtocolSettings = {
   ech_private_key: "",
   encryption: { enabled: false, encryption: "", decryption: "" },
   ss2022: { server_key: "" },
+  multiplex: multiplexSettings.parse({}),
+  node: nodeConfigSettings.parse({}),
   sip003: { enabled: false, host: "", path: "/", tls: false, mux: true },
   hysteria2: {
     obfs: { enabled: false, password: "" },
     up_mbps: 0,
     down_mbps: 0,
+    ports: "",
+    hop_interval: 30,
   },
   tuic: { congestion_control: "bbr", udp_relay_mode: "native" },
   anytls: { padding_scheme: [] },
-  mieru: { transport: "TCP", traffic_pattern: "" },
 };
 export function settingsForProtocol(
   settings: ProtocolSettings,
@@ -65,12 +72,12 @@ export function settingsForProtocol(
   }
   if (type !== "hysteria2")
     value.hysteria2 = structuredClone(defaultProtocolSettings.hysteria2);
+  if (!["vmess", "vless", "trojan"].includes(type))
+    value.multiplex = multiplexSettings.parse({});
   if (type !== "anytls")
     value.anytls = structuredClone(defaultProtocolSettings.anytls);
   if (type !== "tuic")
     value.tuic = structuredClone(defaultProtocolSettings.tuic);
-  if (type !== "mieru")
-    value.mieru = structuredClone(defaultProtocolSettings.mieru);
   if (type !== "vless") {
     value.encryption = structuredClone(defaultProtocolSettings.encryption);
     value.flow = "";
@@ -95,11 +102,10 @@ export function settingsForProtocol(
     value.tls.insecure = false;
     value.tls.alpn = [];
   }
-  if (["socks", "http", "mieru"].includes(type)) {
+  if (["socks", "http"].includes(type)) {
     value.transport = structuredClone(defaultProtocolSettings.transport);
     value.tls.fingerprint = "";
     value.tls.alpn = [];
-    if (type === "mieru") value.tls.enabled = false;
     if (!value.tls.enabled) {
       value.tls.server_name = "";
       value.tls.insecure = false;
@@ -278,19 +284,13 @@ export function ProtocolEditor({
           <Alert kind="info">
             {type === "socks"
               ? "SOCKS5 使用 TCP 连接，可按节点端能力转发 UDP。"
-              : "HTTP CONNECT 只代理 TCP，不转发 UDP。"}
+              : "HTTP CONNECT 只代理 TCP，不转发 UDP。启用 TLS 后使用 HTTPS 代理。"}
             用户名与密码使用各用户的订阅凭据，节点端须支持按用户鉴权。 TLS
             可选，证书在节点端配置；没有 TLS
             时用户名、密码与连接内容不受加密保护。
             {type === "socks" &&
               "SOCKS5 的原生 UDP 数据报不经过 TLS。Sing-box 仅支持无 TLS 的 SOCKS5；Mihomo 的 SOCKS5 TLS 服务器名称须留空或与连接地址相同。"}
           </Alert>
-        )}
-        {type === "mieru" && (
-          <MieruFields
-            value={value.mieru}
-            onChange={(mieru) => onChange({ ...value, mieru })}
-          />
         )}
         {type === "anytls" && (
           <Field
@@ -407,7 +407,7 @@ export function ProtocolEditor({
             />
           </>
         )}
-        {!["shadowsocks", "mieru"].includes(type) && (
+        {type !== "shadowsocks" && (
           <>
             <div className="row-wrap">
               <label className="check-row">
@@ -918,8 +918,62 @@ export function ProtocolEditor({
             )}
           </div>
         )}
+        {["vmess", "vless", "trojan"].includes(type) && (
+          <MultiplexFields
+            value={value.multiplex}
+            onChange={(multiplex) => onChange({ ...value, multiplex })}
+            disabled={disabled}
+          />
+        )}
         {type === "hysteria2" && (
           <>
+            <div className="form-grid">
+              <Field
+                label="Hysteria2 公网跳跃端口"
+                hint="留空关闭；例如 443,20000-21000。须将这些 UDP 端口转发到同一个节点监听端口，面板不会配置防火墙。"
+              >
+                <Input
+                  value={value.hysteria2.ports}
+                  maxLength={383}
+                  placeholder="443,20000-21000"
+                  onChange={(event) =>
+                    onChange({
+                      ...value,
+                      hysteria2: {
+                        ...value.hysteria2,
+                        ports: event.target.value,
+                        hop_interval: event.target.value
+                          ? value.hysteria2.hop_interval
+                          : 30,
+                      },
+                    })
+                  }
+                />
+              </Field>
+              <Field
+                label="Hysteria2 跳跃间隔（秒）"
+                hint="5–86400 秒。Mihomo / Sing-box 原生配置支持；通用 URI 仅支持默认 30 秒，其他格式过滤此节点。"
+              >
+                <Input
+                  type="number"
+                  min={5}
+                  max={86400}
+                  step={1}
+                  required
+                  disabled={!value.hysteria2.ports}
+                  value={value.hysteria2.hop_interval}
+                  onChange={(event) =>
+                    onChange({
+                      ...value,
+                      hysteria2: {
+                        ...value.hysteria2,
+                        hop_interval: Number(event.target.value),
+                      },
+                    })
+                  }
+                />
+              </Field>
+            </div>
             <div className="form-grid">
               <Field
                 label="Hysteria2 上行带宽（Mbps）"
