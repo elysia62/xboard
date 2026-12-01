@@ -17,6 +17,20 @@ const pemText = z
     "密钥与配置不能包含控制字符",
   );
 export const echPrivateKey = pemText.default("");
+// This path belongs to the remote node and is never part of a public subscription.
+export const echKeyPath = z
+  .string()
+  .max(4096)
+  .refine(
+    (value) =>
+      value === "" ||
+      (value.startsWith("/") &&
+        !value.endsWith("/") &&
+        !/[\p{Cc}\p{Cs}]/u.test(value) &&
+        !value.split("/").some((part) => part === "." || part === "..")),
+    "ECH 密钥路径须为无 . 或 .. 路径段的绝对文件路径",
+  )
+  .default("");
 export const echSettings = z
   .strictObject({
     enabled: z.boolean().default(false),

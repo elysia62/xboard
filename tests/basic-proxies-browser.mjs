@@ -53,7 +53,7 @@ try {
     page.getByRole("checkbox", { name: label, exact: true });
   const selectType = (type) => page.locator('[name="type"]').selectOption(type);
   const save = async () => {
-    await button("保存节点").click();
+    await button("提交").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   };
   const edit = async (name) => {
@@ -64,7 +64,7 @@ try {
     await row.getByRole("button", { name: "编辑", exact: true }).click();
   };
   const create = async (name, host) => {
-    await button("创建节点").click();
+    await button("添加节点").click();
     await page.locator('[name="name"]').fill(name);
     await page.locator('[name="host"]').fill(host);
   };
@@ -73,6 +73,7 @@ try {
       kind: "tcp",
       path: "/",
       host: "",
+      hosts: [],
       service_name: "",
       max_early_data: 0,
       early_data_header_name: "",
@@ -101,18 +102,18 @@ try {
   };
   await page.goto(server.origin + "/admin/servers");
   await create("SOCKS plain", "socks.example.test");
-  await field("传输方式").selectOption("ws");
+  await field("传输协议").selectOption("ws");
   await field("WebSocket 路径").fill("/discard-this-transport");
   await check("启用 ECH").check();
   await check("启用 VLESS 新加密").check();
   await selectType("socks");
   await expect(check("启用 ECH")).toHaveCount(0);
   await expect(check("启用 VLESS 新加密")).toHaveCount(0);
-  await expect(field("传输方式")).toHaveCount(0);
+  await expect(field("传输协议")).toHaveCount(0);
   await expect(field("TLS 指纹")).toHaveCount(0);
-  await field("TLS 服务器名称（SNI）").fill("remove.example.test");
-  await check("跳过证书验证").check();
-  await check("启用 TLS").uncheck();
+  await field("服务器名称指示(SNI)").fill("remove.example.test");
+  await check("允许不安全连接").check();
+  await field("安全性").selectOption("none");
   await save();
   let node = await current("SOCKS plain");
   cleanNativeSettings(node.protocol_settings);
@@ -120,38 +121,38 @@ try {
   assert.equal(node.protocol_settings.tls.server_name, "");
   assert.equal(node.protocol_settings.tls.insecure, false);
   await edit("SOCKS plain");
-  await expect(check("启用 TLS")).not.toBeChecked();
+  await expect(field("安全性")).toHaveValue("none");
   await button("取消").click();
 
   await create("SOCKS TLS", "tls-socks.example.test");
   await selectType("socks");
-  await field("TLS 服务器名称（SNI）").fill("tls-socks.example.test");
+  await field("服务器名称指示(SNI)").fill("tls-socks.example.test");
   await save();
   await create("HTTP plain", "http.example.test");
   await selectType("http");
-  await check("启用 TLS").uncheck();
+  await field("安全性").selectOption("none");
   await save();
   await create("HTTPS", "https.example.test");
-  await check("启用 Reality").check();
+  await field("安全性").selectOption("reality");
   await button("生成 Reality 密钥对").click();
   await expect(field("Reality 私钥")).not.toHaveValue("");
   await selectType("http");
   await expect(field("Reality 私钥")).toHaveCount(0);
   await expect(page.getByRole("dialog")).toContainText("只代理 TCP");
-  await field("TLS 服务器名称（SNI）").fill("cert.example.test");
+  await field("服务器名称指示(SNI)").fill("cert.example.test");
   await save();
   node = await current("HTTPS");
   cleanNativeSettings(node.protocol_settings);
   assert.equal(node.protocol_settings.tls.enabled, true);
   await edit("HTTPS");
-  await expect(field("TLS 服务器名称（SNI）")).toHaveValue("cert.example.test");
+  await expect(field("服务器名称指示(SNI)")).toHaveValue("cert.example.test");
   await button("取消").click();
   await edit("SOCKS TLS");
-  await expect(field("TLS 服务器名称（SNI）")).toHaveValue(
+  await expect(field("服务器名称指示(SNI)")).toHaveValue(
     "tls-socks.example.test",
   );
   await page.setViewportSize({ width: 390, height: 844 });
-  await field("TLS 服务器名称（SNI）").scrollIntoViewIfNeeded();
+  await field("服务器名称指示(SNI)").scrollIntoViewIfNeeded();
   await mkdir("build/basic-proxies-browser", { recursive: true });
   await page.screenshot({
     path: "build/basic-proxies-browser/socks-mobile.png",
@@ -281,7 +282,7 @@ try {
     ],
   );
   await selectType("vless");
-  await expect(field("传输方式")).toBeVisible();
+  await expect(field("传输协议")).toBeVisible();
   await save();
   node = await current("SOCKS TLS");
   assert.equal(node.type, "vless");

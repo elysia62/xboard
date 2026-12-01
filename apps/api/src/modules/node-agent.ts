@@ -136,20 +136,22 @@ export async function nodeConfiguration(
           }
         : p.transport.kind === "grpc"
           ? { serviceName: p.transport.service_name }
-          : p.transport.kind === "httpupgrade" || p.transport.kind === "xhttp"
-            ? {
-                path: p.transport.path,
-                host: p.transport.host,
-                ...(p.transport.kind === "xhttp"
-                  ? {
-                      mode: p.transport.mode,
-                      ...(Object.keys(p.transport.extra).length
-                        ? { extra: p.transport.extra }
-                        : {}),
-                    }
-                  : {}),
-              }
-            : null,
+          : p.transport.kind === "h2"
+            ? { path: p.transport.path, host: p.transport.hosts }
+            : p.transport.kind === "httpupgrade" || p.transport.kind === "xhttp"
+              ? {
+                  path: p.transport.path,
+                  host: p.transport.host,
+                  ...(p.transport.kind === "xhttp"
+                    ? {
+                        mode: p.transport.mode,
+                        ...(Object.keys(p.transport.extra).length
+                          ? { extra: p.transport.extra }
+                          : {}),
+                      }
+                    : {}),
+                }
+              : null,
     tls: reality ? 2 : p.tls.enabled ? 1 : 0,
     tls_settings: reality
       ? {
@@ -162,12 +164,13 @@ export async function nodeConfiguration(
       : {
           server_name: p.tls.server_name,
           allow_insecure: p.tls.insecure,
-          ...(n.type === "anytls" ? { alpn: p.tls.alpn } : {}),
+          ...(p.tls.alpn.length ? { alpn: p.tls.alpn } : {}),
           ...(p.tls.ech.enabled
             ? {
                 ech: {
                   ...p.tls.ech,
                   ...(p.ech_private_key ? { key: p.ech_private_key } : {}),
+                  ...(p.ech_key_path ? { key_path: p.ech_key_path } : {}),
                 },
               }
             : {}),
@@ -214,9 +217,6 @@ export async function nodeConfiguration(
           version: 5,
           congestion_control: p.tuic.congestion_control,
           udp_relay_mode: p.tuic.udp_relay_mode,
-          auth_timeout: "3s",
-          zero_rtt_handshake: false,
-          heartbeat: "3s",
         }
       : {}),
     ...(routes.length
@@ -394,8 +394,8 @@ export async function ingestNodeUpdate(
     );
     statements.push(
       d.statement(
-        `INSERT INTO traffic_event(node_id,batch_id,user_id,raw_u,raw_d,billed_u,billed_d,created_at)
-      SELECT ?,?,u.id,json_extract(j.value,'$[1]'),json_extract(j.value,'$[2]'),json_extract(j.value,'$[3]'),json_extract(j.value,'$[4]'),?
+        `INSERT INTO traffic_event(node_id,batch_id,user_id,raw_u,raw_d,billed_u,billed_d,created_at,rate_bps)
+      SELECT ?,?,u.id,json_extract(j.value,'$[1]'),json_extract(j.value,'$[2]'),json_extract(j.value,'$[3]'),json_extract(j.value,'$[4]'),?,?
       FROM json_each(?) j CROSS JOIN v2_user u ON u.id=json_extract(j.value,'$[0]')
       CROSS JOIN server_group_members g ON g.server_id=? AND g.group_id=u.group_id
       WHERE (json_extract(j.value,'$[1]')>0 OR json_extract(j.value,'$[2]')>0)
@@ -405,6 +405,7 @@ export async function ingestNodeUpdate(
           node.id,
           batch,
           time,
+          traffic.rate_bps,
           traffic.rows_json,
           node.id,
           node.id,

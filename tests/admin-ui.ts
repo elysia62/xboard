@@ -233,7 +233,7 @@ try {
   await filters.getByRole("button", { name: "应用筛选", exact: true }).click();
   await expect(page.locator("tbody tr")).toHaveCount(12);
   await expect(page.getByLabel("跳转页码")).toHaveValue("1");
-  await expect(page.locator("tbody tr").first()).toContainText("已封禁");
+  await expect(page.locator("tbody tr").first()).toContainText("封禁");
   const openFilters = () =>
     page.getByRole("button", { name: /^高级筛选/ }).click();
   const addCondition = async (index: number, field: string) => {

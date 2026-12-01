@@ -137,7 +137,16 @@ const downloadTls = z
       .refine((value) => new Set(value).size === value.length, "ALPN 不能重复")
       .default([]),
     fingerprint: z
-      .enum(["", "chrome", "firefox", "safari", "edge", "random", "unsafe"])
+      .enum([
+        "",
+        "chrome",
+        "firefox",
+        "safari",
+        "ios",
+        "edge",
+        "random",
+        "unsafe",
+      ])
       .default(""),
   })
   .superRefine((value, ctx) => {

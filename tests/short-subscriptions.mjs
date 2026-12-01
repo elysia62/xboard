@@ -279,22 +279,22 @@ for (const prefix of ["s", "feed"]) {
     const preflight = await fetch(short(user.token), {
       method: "OPTIONS",
       headers: {
-        origin: "https://panel.test",
+        origin: "https://api.test",
         "access-control-request-method": "GET",
       },
     });
     assert.equal(preflight.status, 204);
     assert.equal(
       preflight.headers.get("access-control-allow-origin"),
-      "https://panel.test",
+      "https://api.test",
     );
     const cors = await fetch(short(user.token), {
-      headers: { origin: "https://panel.test" },
+      headers: { origin: "https://api.test" },
     });
     assert.equal(cors.status, 200);
     assert.equal(
       cors.headers.get("access-control-allow-origin"),
-      "https://panel.test",
+      "https://api.test",
     );
     assert.equal(
       (
@@ -450,7 +450,6 @@ for (const prefix of ["s", "feed"]) {
       const errors = [];
       server = await serveWorker({
         worker: () => h.mf,
-        allowedOrigin: "https://panel.test",
         onError: (e) => errors.push(String(e)),
       });
       browser = await chromium.launch(browserOptions);

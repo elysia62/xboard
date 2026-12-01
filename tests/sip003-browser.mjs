@@ -62,7 +62,7 @@ try {
   const check = (label) =>
     page.getByRole("checkbox", { name: label, exact: true });
   const save = async () => {
-    await button("保存节点").click();
+    await button("提交").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   };
   const edit = async () => {
@@ -73,7 +73,7 @@ try {
     await row.getByRole("button", { name: "编辑", exact: true }).click();
   };
   await page.goto(server.origin + "/admin/servers");
-  await button("创建节点").click();
+  await button("添加节点").click();
   await page.locator('[name="name"]').fill(name);
   await page.locator('[name="host"]').fill("ss.example.test");
   await page.locator('[name="type"]').selectOption("shadowsocks");
@@ -81,7 +81,7 @@ try {
   await expect(check("启用 SIP003 WebSocket")).not.toBeChecked();
   await expect(field("SIP003 Host")).toHaveCount(0);
   await check("启用 SIP003 WebSocket").check();
-  await button("保存节点").click();
+  await button("提交").click();
   assert.equal(
     await field("SIP003 Host").evaluate((input) => input.validity.valid),
     false,
@@ -89,7 +89,7 @@ try {
   assert.equal((await all()).length, 0);
   await field("SIP003 Host").fill(configured.host);
   await field("SIP003 路径").fill("/invalid?query=1");
-  await button("保存节点").click();
+  await button("提交").click();
   await expect(page.getByRole("alert")).toContainText("SIP003");
   assert.equal((await all()).length, 0);
   await field("SIP003 路径").fill(configured.path);

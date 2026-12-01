@@ -291,6 +291,7 @@ CREATE TABLE traffic_event (
   raw_d INTEGER NOT NULL CHECK(raw_d>=0),
   billed_u INTEGER NOT NULL CHECK(billed_u>=0),
   billed_d INTEGER NOT NULL CHECK(billed_d>=0),
+  rate_bps INTEGER NOT NULL DEFAULT 10000 CHECK(rate_bps BETWEEN 0 AND 1000000),
   created_at INTEGER NOT NULL,
   FOREIGN KEY(node_id,batch_id) REFERENCES traffic_batch(node_id,batch_id),
   UNIQUE(node_id,batch_id,user_id)
@@ -304,7 +305,8 @@ CREATE TABLE user_traffic_daily (
   d INTEGER NOT NULL DEFAULT 0,
   raw_u INTEGER NOT NULL DEFAULT 0,
   raw_d INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY(user_id,node_id,day)
+  rate_bps INTEGER NOT NULL DEFAULT 10000 CHECK(rate_bps BETWEEN 0 AND 1000000),
+  PRIMARY KEY(user_id,node_id,day,rate_bps)
 ) STRICT;
 
 CREATE TABLE traffic_reset_log (
@@ -629,9 +631,9 @@ INSERT INTO v2_settings(key,value) VALUES
 
 CREATE TRIGGER traffic_apply AFTER INSERT ON traffic_event BEGIN
   UPDATE v2_user SET u=u+NEW.billed_u,d=d+NEW.billed_d WHERE id=NEW.user_id;
-  INSERT INTO user_traffic_daily(user_id,node_id,day,u,d,raw_u,raw_d)
-    VALUES(NEW.user_id,NEW.node_id,NEW.created_at/86400*86400,NEW.billed_u,NEW.billed_d,NEW.raw_u,NEW.raw_d)
-    ON CONFLICT(user_id,node_id,day) DO UPDATE SET
+  INSERT INTO user_traffic_daily(user_id,node_id,day,u,d,raw_u,raw_d,rate_bps)
+    VALUES(NEW.user_id,NEW.node_id,NEW.created_at/86400*86400,NEW.billed_u,NEW.billed_d,NEW.raw_u,NEW.raw_d,NEW.rate_bps)
+    ON CONFLICT(user_id,node_id,day,rate_bps) DO UPDATE SET
       u=u+excluded.u,d=d+excluded.d,raw_u=raw_u+excluded.raw_u,raw_d=raw_d+excluded.raw_d;
 END;
 

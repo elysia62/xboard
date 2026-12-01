@@ -1,35 +1,20 @@
 import { Button, Field, Input } from "@xboard/ui";
 import type { NodeRoute, RateTimeRange } from "@xboard/contracts";
 
-export function NodeOperationFields({
+export function NodeRoutesFields({
   routes,
   selected,
   onRoutes,
-  enabled,
-  onEnabled,
-  ranges,
-  onRanges,
   disabled,
 }: {
   routes: NodeRoute[];
   selected: number[];
   onRoutes: (value: number[]) => void;
-  enabled: boolean;
-  onEnabled: (value: boolean) => void;
-  ranges: RateTimeRange[];
-  onRanges: (value: RateTimeRange[]) => void;
   disabled: boolean;
 }) {
-  const update = (index: number, patch: Partial<RateTimeRange>) =>
-    onRanges(
-      ranges.map((range, i) => (i === index ? { ...range, ...patch } : range)),
-    );
   return (
     <div className="stack">
-      <Field
-        label="服务端路由"
-        hint="按以下列表顺序下发。子节点继承父节点规则；每条规则的匹配语法需由节点内核支持。"
-      >
+      <Field label="路由组" hint="按所选顺序匹配，子节点继承父节点规则。">
         <select
           aria-label="添加服务端路由"
           value=""
@@ -38,7 +23,7 @@ export function NodeOperationFields({
             if (e.target.value) onRoutes([...selected, Number(e.target.value)]);
           }}
         >
-          <option value="">选择要绑定的规则…</option>
+          <option value="">选择路由组</option>
           {routes
             .filter((r) => !selected.includes(r.id))
             .map((route) => (
@@ -75,22 +60,50 @@ export function NodeOperationFields({
           </Button>
         </div>
       ))}
-      {!selected.length && <p className="tiny muted">未绑定服务端路由。</p>}
-      <label className="checkbox">
+      {!selected.length && <p className="tiny muted">未选择路由组</p>}
+    </div>
+  );
+}
+
+export function DynamicRateFields({
+  enabled,
+  onEnabled,
+  ranges,
+  onRanges,
+  disabled,
+}: {
+  enabled: boolean;
+  onEnabled: (value: boolean) => void;
+  ranges: RateTimeRange[];
+  onRanges: (value: RateTimeRange[]) => void;
+  disabled: boolean;
+}) {
+  const update = (index: number, patch: Partial<RateTimeRange>) =>
+    onRanges(
+      ranges.map((range, i) => (i === index ? { ...range, ...patch } : range)),
+    );
+  return (
+    <div className="stack server-dynamic-rate">
+      <label className="server-setting-toggle">
+        <span>
+          <span>启用动态倍率</span>
+          <small className="muted">根据时间段设置不同的倍率乘数</small>
+        </span>
         <input
           type="checkbox"
+          role="switch"
+          aria-label="启用动态倍率"
+          className="admin-status-switch"
           checked={enabled}
           disabled={disabled}
           onChange={(e) => onEnabled(e.target.checked)}
         />
-        启用 UTC 时段倍率
       </label>
-      <p className="tiny muted">
-        未匹配时间使用基础倍率。开始包含、结束不包含；跨午夜请拆成两段，时段不可重叠。按服务端收到流量批次的
-        UTC 时间计算，同一批次重试不会重复扣量。
-      </p>
       {enabled && (
         <>
+          <p className="tiny muted">
+            按 UTC 时间生效，未匹配时使用基础倍率。跨午夜请拆分规则。
+          </p>
           {ranges.map((range, index) => (
             <div className="form-grid" key={index}>
               <Field label={`时段 ${index + 1} 开始（UTC）`}>
@@ -137,7 +150,7 @@ export function NodeOperationFields({
                   disabled={disabled}
                   onClick={() => onRanges(ranges.filter((_, i) => i !== index))}
                 >
-                  删除时段
+                  删除规则
                 </Button>
               </div>
             </div>
@@ -153,7 +166,7 @@ export function NodeOperationFields({
                 ])
               }
             >
-              添加时段
+              添加规则
             </Button>
           </div>
         </>

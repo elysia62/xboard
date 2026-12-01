@@ -36,6 +36,7 @@ fn input(protocol: Protocol, kind: &str, format: Format) -> SubscriptionInput {
             sip003: Sip003::default(),
             hysteria2: Hysteria2Settings::default(),
             tuic: TuicSettings::default(),
+            anytls: AnytlsSettings::default(),
         }],
         include: vec![],
         exclude: vec![],
@@ -130,6 +131,17 @@ fn xhttp_download_has_independent_tls_headers_and_xmux_defaults() {
     assert_eq!(
         value["xhttp-opts"]["download-settings"]["alpn"],
         json!(["http/1.1"])
+    );
+
+    let mut fixture = input(Protocol::Vless, "xhttp", Format::Clash);
+    fixture.nodes[0].transport.path = "/xhttp/".into();
+    let mut download = download_fixture();
+    download["tlsSettings"]["fingerprint"] = json!("ios");
+    fixture.nodes[0].transport.extra = json!({"downloadSettings": download});
+    let value = native(fixture);
+    assert_eq!(
+        value["xhttp-opts"]["download-settings"]["client-fingerprint"],
+        "ios"
     );
 }
 
@@ -493,4 +505,345 @@ fn incompatible_or_ambiguous_transport_fields_are_rejected() {
         fixture.nodes[0].transport.early_data_header_name = "Sec-WebSocket-Protocol".into();
         assert!(render(fixture).is_err());
     }
+}
+
+#[test]
+fn h2_preserves_multiple_hosts_path_and_http2_without_silent_fallback() {
+    for protocol in [Protocol::Vmess, Protocol::Vless, Protocol::Trojan] {
+        for format in [
+            Format::Clash,
+            Format::SingBox,
+            Format::Base64,
+            Format::Surge,
+            Format::Stash,
+            Format::Loon,
+            Format::QuantumultX,
+            Format::Surfboard,
+            Format::Shadowrocket,
+        ] {
+            let mut f = input(protocol, "h2", format);
+            f.nodes[0].transport.host.clear();
+            f.nodes[0].transport.hosts =
+                vec!["first.example.test".into(), "second.example.test".into()];
+            f.nodes[0].transport.path = "/通道/h2".into();
+            let supported = format == Format::SingBox
+                || (format == Format::Clash && protocol == Protocol::Vmess);
+            let out = render(f).unwrap();
+            assert_eq!(out.count, usize::from(supported), "{protocol:?}/{format:?}");
+            assert_eq!(out.warnings.len(), usize::from(!supported));
+            if !supported {
+                assert!(out.content.is_empty());
+                if protocol == Protocol::Vless && format == Format::Clash {
+                    assert!(out.warnings[0].contains("UDP interoperability"));
+                }
+                continue;
+            }
+            let value: Value = serde_json::from_str(&out.content).unwrap();
+            if format == Format::Clash {
+                let proxy = &value["proxies"][0];
+                assert_eq!(proxy["network"], "h2");
+                assert_eq!(
+                    proxy["h2-opts"],
+                    json!({"host":["first.example.test","second.example.test"],"path":"/通道/h2"})
+                );
+                assert_eq!(proxy["alpn"], json!(["h2"]));
+            } else {
+                let proxy = &value["outbounds"][2];
+                assert_eq!(
+                    proxy["transport"],
+                    json!({"type":"http","host":["first.example.test","second.example.test"],"path":"/通道/h2"})
+                );
+                assert_eq!(proxy["tls"]["alpn"], json!(["h2"]));
+            }
+        }
+    }
+    for format in [Format::Clash, Format::SingBox] {
+        let mut f = input(Protocol::Vmess, "h2", format);
+        f.nodes[0].transport.host.clear();
+        f.nodes[0].transport.path = "/".into();
+        let proxy = native(f);
+        assert_eq!(
+            if format == Format::Clash {
+                &proxy["h2-opts"]["host"]
+            } else {
+                &proxy["transport"]["host"]
+            },
+            &json!(["127.0.0.1"])
+        );
+    }
+}
+
+#[test]
+fn h2_rejects_unrepresentable_host_tls_and_transport_combinations() {
+    let mut f = input(Protocol::Vless, "h2", Format::SingBox);
+    f.nodes[0].transport.host.clear();
+    f.nodes[0].transport.path = "/h2".into();
+    let valid = serde_json::to_value(&f).unwrap();
+    let cases = [
+        ("/nodes/0/transport/path", json!("/h2?key=value")),
+        ("/nodes/0/transport/path", json!("/h2%2F")),
+        ("/nodes/0/transport/host", json!("legacy.example.test")),
+        ("/nodes/0/transport/hosts", json!(["one.test", "ONE.test"])),
+        ("/nodes/0/transport/hosts", json!([""])),
+        ("/nodes/0/transport/hosts", json!(["a.test\nHeader: value"])),
+        ("/nodes/0/transport/hosts", json!(["a.test/path"])),
+        (
+            "/nodes/0/transport/hosts",
+            json!((0..17).map(|i| format!("{i}.test")).collect::<Vec<_>>()),
+        ),
+        ("/nodes/0/tls/enabled", json!(false)),
+        ("/nodes/0/tls/alpn", json!(["http/1.1"])),
+        ("/nodes/0/tls/alpn", json!(["h2", "h2"])),
+        ("/nodes/0/tls/reality_public_key", json!("public-key")),
+        ("/nodes/0/flow", json!("xtls-rprx-vision")),
+        ("/nodes/0/protocol", json!("shadowsocks")),
+    ];
+    for (path, value) in cases {
+        let mut invalid = valid.clone();
+        *invalid.pointer_mut(path).unwrap() = value;
+        assert!(
+            render(serde_json::from_value(invalid).unwrap()).is_err(),
+            "{path}"
+        );
+    }
+    f.nodes[0].transport.hosts = vec!["one.test".into()];
+    f.nodes[0].transport.kind = "ws".into();
+    assert!(render(f).is_err());
+    for kind in ["kcp", "mkcp"] {
+        assert!(render(input(Protocol::Vmess, kind, Format::Clash)).is_err());
+    }
+}
+
+#[test]
+fn ios_fingerprint_and_aes192_are_emitted_only_where_supported() {
+    for protocol in [
+        Protocol::Vmess,
+        Protocol::Vless,
+        Protocol::Trojan,
+        Protocol::Anytls,
+    ] {
+        for format in [
+            Format::Clash,
+            Format::SingBox,
+            Format::Base64,
+            Format::Stash,
+            Format::Surge,
+            Format::Loon,
+            Format::QuantumultX,
+            Format::Shadowrocket,
+        ] {
+            let mut f = input(protocol, "tcp", format);
+            f.nodes[0].tls.fingerprint = "ios".into();
+            let out = render(f).unwrap();
+            let supported = matches!(format, Format::Clash | Format::SingBox)
+                || (format == Format::Base64 && protocol != Protocol::Anytls);
+            assert_eq!(out.count, usize::from(supported), "{protocol:?}/{format:?}");
+            if format == Format::Clash {
+                let value: Value = serde_json::from_str(&out.content).unwrap();
+                assert_eq!(value["proxies"][0]["client-fingerprint"], "ios");
+            } else if format == Format::SingBox {
+                let value: Value = serde_json::from_str(&out.content).unwrap();
+                assert_eq!(value["outbounds"][2]["tls"]["utls"]["fingerprint"], "ios");
+            } else if supported {
+                let uri = String::from_utf8(STANDARD.decode(out.content).unwrap()).unwrap();
+                if protocol == Protocol::Vmess {
+                    let value: Value = serde_json::from_slice(
+                        &STANDARD
+                            .decode(uri.strip_prefix("vmess://").unwrap())
+                            .unwrap(),
+                    )
+                    .unwrap();
+                    assert_eq!(value["fp"], "ios");
+                } else {
+                    assert!(uri.contains("fp=ios"));
+                }
+            }
+        }
+    }
+    for format in [
+        Format::Clash,
+        Format::SingBox,
+        Format::Base64,
+        Format::Shadowsocks,
+        Format::Stash,
+        Format::Surge,
+        Format::Loon,
+        Format::QuantumultX,
+        Format::Shadowrocket,
+    ] {
+        let mut f = input(Protocol::Shadowsocks, "tcp", format);
+        f.nodes[0].tls = Tls::default();
+        f.nodes[0].cipher = "aes-192-gcm".into();
+        f.nodes[0].subscription_id = "20f97b6d-1a35-4f42-b295-4b754036e87d".into();
+        let out = render(f).unwrap();
+        let supported = matches!(
+            format,
+            Format::Clash | Format::SingBox | Format::Base64 | Format::Shadowsocks
+        );
+        assert_eq!(out.count, usize::from(supported), "{format:?}");
+        if supported && format != Format::Base64 {
+            assert!(out.content.contains("aes-192-gcm"));
+        }
+        if format == Format::Base64 {
+            let uri = String::from_utf8(STANDARD.decode(out.content).unwrap()).unwrap();
+            let userinfo = uri
+                .strip_prefix("ss://")
+                .unwrap()
+                .split('@')
+                .next()
+                .unwrap();
+            assert!(
+                String::from_utf8(URL_SAFE_NO_PAD.decode(userinfo).unwrap())
+                    .unwrap()
+                    .starts_with("aes-192-gcm:")
+            );
+        }
+    }
+    let mut f = input(Protocol::Shadowsocks, "tcp", Format::Clash);
+    f.nodes[0].tls = Tls::default();
+    f.nodes[0].cipher = "aes-192-gcm".into();
+    f.nodes[0].sip003.enabled = true;
+    assert!(render(f).is_err());
+    let mut f = input(Protocol::Hysteria2, "tcp", Format::Clash);
+    f.nodes[0].tls.fingerprint = "ios".into();
+    assert!(render(f).is_err());
+}
+
+#[test]
+fn session_settings_keep_units_and_filter_unsupported_profiles() {
+    for format in [
+        Format::Clash,
+        Format::SingBox,
+        Format::Base64,
+        Format::Stash,
+        Format::Surge,
+        Format::QuantumultX,
+        Format::Loon,
+        Format::Surfboard,
+        Format::Shadowrocket,
+    ] {
+        for protocol in [Protocol::Tuic, Protocol::Anytls] {
+            let mut f = input(protocol, "tcp", format);
+            if protocol == Protocol::Tuic {
+                f.nodes[0].tuic.heartbeat = "17s".into();
+                f.nodes[0].tuic.zero_rtt_handshake = true;
+            } else {
+                f.nodes[0].anytls = AnytlsSettings {
+                    idle_session_check_interval: "17s".into(),
+                    idle_session_timeout: "43s".into(),
+                    min_idle_session: 7,
+                };
+            }
+            let out = render(f).unwrap();
+            let supported = matches!(format, Format::Clash | Format::SingBox);
+            assert_eq!(out.count, usize::from(supported), "{protocol:?}/{format:?}");
+            if !supported {
+                assert!(out.content.is_empty());
+                assert_eq!(out.warnings.len(), 1);
+                continue;
+            }
+            let value: Value = serde_json::from_str(&out.content).unwrap();
+            if format == Format::Clash {
+                let proxy = &value["proxies"][0];
+                if protocol == Protocol::Tuic {
+                    assert_eq!(proxy["heartbeat-interval"], 17000);
+                    assert_eq!(proxy["reduce-rtt"], true);
+                } else {
+                    assert_eq!(proxy["idle-session-check-interval"], 17);
+                    assert_eq!(proxy["idle-session-timeout"], 43);
+                    assert_eq!(proxy["min-idle-session"], 7);
+                }
+            } else {
+                let proxy = &value["outbounds"][2];
+                if protocol == Protocol::Tuic {
+                    assert_eq!(proxy["heartbeat"], "17s");
+                    assert_eq!(proxy["zero_rtt_handshake"], true);
+                } else {
+                    assert_eq!(proxy["idle_session_check_interval"], "17s");
+                    assert_eq!(proxy["idle_session_timeout"], "43s");
+                    assert_eq!(proxy["min_idle_session"], 7);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn session_settings_validate_duration_bounds_and_protocol_ownership() {
+    for duration in ["1s", "86400s"] {
+        let mut f = input(Protocol::Tuic, "tcp", Format::Clash);
+        f.nodes[0].tuic.heartbeat = duration.into();
+        assert_eq!(render(f).unwrap().count, 1);
+        let mut f = input(Protocol::Anytls, "tcp", Format::Clash);
+        f.nodes[0].anytls.idle_session_check_interval = duration.into();
+        f.nodes[0].anytls.idle_session_timeout = duration.into();
+        f.nodes[0].anytls.min_idle_session = 1024;
+        assert_eq!(render(f).unwrap().count, 1);
+    }
+    for duration in [
+        "0s",
+        "01s",
+        "1.5s",
+        "1000ms",
+        "1m",
+        "86401s",
+        "999999999999999999999s",
+        "1s\n",
+        "-1s",
+        "1",
+        "",
+    ] {
+        for field in ["tuic", "check", "timeout"] {
+            let mut f = input(
+                if field == "tuic" {
+                    Protocol::Tuic
+                } else {
+                    Protocol::Anytls
+                },
+                "tcp",
+                Format::Clash,
+            );
+            match field {
+                "tuic" => f.nodes[0].tuic.heartbeat = duration.into(),
+                "check" => f.nodes[0].anytls.idle_session_check_interval = duration.into(),
+                _ => f.nodes[0].anytls.idle_session_timeout = duration.into(),
+            }
+            assert!(render(f).is_err(), "{field}/{duration}");
+        }
+    }
+    let mut f = input(Protocol::Anytls, "tcp", Format::Clash);
+    f.nodes[0].anytls.min_idle_session = 1025;
+    assert!(render(f).is_err());
+    let mut f = input(Protocol::Vless, "tcp", Format::Clash);
+    f.nodes[0].anytls.min_idle_session = 1;
+    assert!(render(f).is_err());
+    let mut f = input(Protocol::Vless, "tcp", Format::Clash);
+    f.nodes[0].tuic.zero_rtt_handshake = true;
+    assert!(render(f).is_err());
+}
+
+#[test]
+fn tls_tuic_and_anytls_reject_unknown_keys_arrays_nulls_and_duplicates() {
+    for field in ["tls", "tuic", "anytls"] {
+        for invalid in [json!([]), json!(null), json!({"unknown":"not ignored"})] {
+            let mut value =
+                serde_json::to_value(input(Protocol::Vless, "tcp", Format::Clash)).unwrap();
+            value["nodes"][0][field] = invalid;
+            assert!(
+                serde_json::from_value::<SubscriptionInput>(value).is_err(),
+                "{field}"
+            );
+        }
+    }
+    assert!(serde_json::from_str::<Tls>(r#"{"enabled":true,"enabled":false}"#).is_err());
+    assert!(
+        serde_json::from_str::<TuicSettings>(r#"{"heartbeat":"1s","heartbeat":"2s"}"#).is_err()
+    );
+    assert!(
+        serde_json::from_str::<AnytlsSettings>(r#"{"min_idle_session":1,"min_idle_session":2}"#)
+            .is_err()
+    );
+    assert!(serde_json::from_value::<TuicSettings>(json!({"auth_timeout":"3s"})).is_err());
+    assert!(serde_json::from_value::<AnytlsSettings>(json!({"padding_scheme":[]})).is_err());
+    assert!(serde_json::from_value::<AnytlsSettings>(json!({"min_idle_session":1.5})).is_err());
 }

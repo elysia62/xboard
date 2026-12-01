@@ -2,7 +2,7 @@ import "./UserPages.css";
 import { useState } from "react";
 import {
   USER,
-  type TrafficDay,
+  type UserTrafficLog,
   type TrafficResetEvent,
   type UserProfile,
 } from "@xboard/api-client";
@@ -32,7 +32,7 @@ export function Traffic({
   const history = useQuery<TrafficResetEvent[]>(
     USER + "/traffic/resetLogs?page=" + page,
   );
-  const daily = useQuery<TrafficDay[]>(USER + "/stat/getTrafficLog");
+  const daily = useQuery<UserTrafficLog[]>(USER + "/stat/getTrafficLog");
   const used = user.u + user.d;
   const policy = user.plan_id
     ? resetPolicyNames[user.reset_traffic_method]
@@ -43,44 +43,82 @@ export function Traffic({
     user.expired_at <= Date.now() / 1000 ||
     user.reset_traffic_method === "never";
   return (
-    <div className="user-page">
-      <Panel>
+    <div className="user-page user-traffic">
+      <Panel className="user-traffic-panel">
         <p className="user-traffic-notice">
-          流量明细显示最近 30 个有记录日期的数据。
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"
+            />
+          </svg>
+          流量明细仅保留近一个月数据以供查询。
         </p>
         <QueryState
           loading={daily.loading}
           error={daily.error}
           retry={daily.reload}
         >
-          {daily.data?.length ? (
-            <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>记录日期（UTC）</th>
-                    <th>折算上传</th>
-                    <th>折算下载</th>
-                    <th>总计</th>
+          <div className="table-scroll user-traffic-table">
+            <table>
+              <thead>
+                <tr>
+                  <th title="按 UTC 日期统计">记录时间</th>
+                  <th>实际上行</th>
+                  <th>实际下行</th>
+                  <th>扣费倍率</th>
+                  <th>
+                    总计{" "}
+                    <span
+                      className="user-traffic-help"
+                      tabIndex={0}
+                      title="公式：(实际上行 + 实际下行) x 扣费倍率 = 扣除流量"
+                      aria-label="流量扣费公式"
+                    >
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        aria-hidden="true"
+                      >
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M12 11v6m0-10v1" />
+                      </svg>
+                    </span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {(daily.data ?? []).map((day) => (
+                  <tr key={day.record_at + ":" + day.server_rate}>
+                    <td>
+                      {new Date(day.record_at * 1000)
+                        .toISOString()
+                        .slice(0, 10)}
+                    </td>
+                    <td>{trafficBytes(day.raw_u)}</td>
+                    <td>{trafficBytes(day.raw_d)}</td>
+                    <td>
+                      <span className="user-traffic-rate">
+                        {day.server_rate} x
+                      </span>
+                    </td>
+                    <td>{trafficBytes(day.u + day.d)}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {daily.data.map((day) => (
-                    <tr key={day.day}>
-                      <td>
-                        {new Date(day.day * 1000).toISOString().slice(0, 10)}
-                      </td>
-                      <td>{bytes(day.u)}</td>
-                      <td>{bytes(day.d)}</td>
-                      <td>{bytes(day.u + day.d)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <Empty title="暂无数据" />
-          )}
+                ))}
+                {!daily.data?.length && (
+                  <tr>
+                    <td colSpan={5}>
+                      <Empty title="暂无数据" />
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </QueryState>
       </Panel>
       <details className="user-traffic-history section-gap">
@@ -212,5 +250,15 @@ export function Traffic({
         </Panel>
       </details>
     </div>
+  );
+}
+
+function trafficBytes(value: number): string {
+  if (value === 0) return "0 B";
+  const unit = Math.min(Math.floor(Math.log(value) / Math.log(1024)), 5);
+  return (
+    (value / 1024 ** unit).toFixed(2) +
+    " " +
+    ["B", "KB", "MB", "GB", "TB", "PB"][unit]
   );
 }

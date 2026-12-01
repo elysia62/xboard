@@ -535,7 +535,7 @@ try {
       page.getByText("Browser blocked domain", { exact: true }),
     ).toBeVisible();
     await page.goto(server.origin + "/admin/servers");
-    await page.getByRole("button", { name: "创建节点", exact: true }).click();
+    await page.getByRole("button", { name: "添加节点", exact: true }).click();
     await page.locator('[name="name"]').fill("Browser operations node");
     await page.locator('[name="host"]').fill("browser.example.test");
     const browserRoute = (await api(A + "/server/route/fetch", 1)).find(
@@ -545,11 +545,11 @@ try {
       .getByRole("combobox", { name: "添加服务端路由", exact: true })
       .selectOption(String(browserRoute.id));
     await page
-      .getByRole("checkbox", { name: "启用 UTC 时段倍率", exact: true })
+      .getByRole("switch", { name: "启用动态倍率", exact: true })
       .check();
-    await page.getByRole("button", { name: "添加时段", exact: true }).click();
+    await page.getByRole("button", { name: "添加规则", exact: true }).click();
     await page.getByLabel("时段 1 倍率", { exact: true }).fill("1.5");
-    await page.getByRole("button", { name: "保存节点", exact: true }).click();
+    await page.getByRole("button", { name: "提交", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     let browserNode = (await list()).find(
       (n) => n.name === "Browser operations node",

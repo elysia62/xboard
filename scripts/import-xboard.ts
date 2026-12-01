@@ -381,7 +381,16 @@ function serverSettings(
       network.path,
       "Conflicting transport Host values must be resolved before import",
     );
-  const host = hostSources[0] ?? "";
+  const rawHost = hostSources[0] ?? "";
+  const host = kind === "h2" ? "" : rawHost;
+  const hosts =
+    kind === "h2"
+      ? Array.isArray(rawHost)
+        ? rawHost
+        : rawHost
+          ? [rawHost]
+          : []
+      : [];
   let transportPath = text(
     network.take("path") ?? "/",
     network.path + ".path",
@@ -526,13 +535,17 @@ function serverSettings(
       ech.path + ".query_server_name",
       253,
     );
-  for (const name of ["key_path", "config_path"])
-    if (ech.take(name))
-      fail(
-        ech.path + "." + name,
-        "External ECH files must be exported inline; paths cannot be copied or discarded",
-      );
-  if (!echEnabled && (echConfig || echKey || echQuery))
+  const echKeyPath = text(
+    ech.take("key_path") ?? "",
+    ech.path + ".key_path",
+    4096,
+  );
+  if (ech.take("config_path"))
+    fail(
+      ech.path + ".config_path",
+      "Export the public ECH config inline; a node filesystem path cannot be used by subscription clients",
+    );
+  if (!echEnabled && (echConfig || echKey || echQuery || echKeyPath))
     warn(
       "inactive_setting",
       ech.path,
@@ -566,7 +579,12 @@ function serverSettings(
       path + ".hop_interval",
       "Port hopping is only supported for Hysteria 2",
     );
-  const tuic = { congestion_control: "bbr", udp_relay_mode: "native" };
+  const tuic = {
+    congestion_control: "bbr",
+    udp_relay_mode: "native",
+    heartbeat: "10s",
+    zero_rtt_handshake: false,
+  };
   if (type === "hysteria2") {
     hy.hop_interval = number(
       hopInterval ?? 30,
@@ -623,6 +641,16 @@ function serverSettings(
       path + ".udp_relay_mode",
       30,
     );
+    tuic.heartbeat = text(p.take("heartbeat") ?? "10s", path + ".heartbeat", 6);
+    tuic.zero_rtt_handshake = bool(
+      p.take("zero_rtt_handshake"),
+      path + ".zero_rtt_handshake",
+    );
+    if (p.take("auth_timeout") != null)
+      fail(
+        path + ".auth_timeout",
+        "The managed node does not consume a configurable TUIC auth_timeout",
+      );
   }
   const sip003 = parseSip003(p.take("plugin"), p.take("plugin_opts"));
   const real = tlsMode === 2;
@@ -671,6 +699,7 @@ function serverSettings(
       kind,
       path: transportPath,
       host,
+      hosts,
       service_name:
         network.take("serviceName") ?? network.take("service_name") ?? "",
       max_early_data: maxEarlyData,
@@ -686,6 +715,7 @@ function serverSettings(
       ? number(realityPort ?? 443, reality.path + ".server_port", 1, 65535)
       : 443,
     ech_private_key: echEnabled ? echKey : "",
+    ech_key_path: echEnabled ? echKeyPath : "",
     encryption: {
       enabled: encryptionEnabled,
       encryption: encryptionEnabled ? encryptValue : "",
@@ -697,6 +727,14 @@ function serverSettings(
     hysteria2: hy,
     tuic,
     anytls: {
+      ...(type === "anytls"
+        ? {
+            idle_session_check_interval:
+              p.take("idle_session_check_interval") ?? "30s",
+            idle_session_timeout: p.take("idle_session_timeout") ?? "30s",
+            min_idle_session: p.take("min_idle_session") ?? 0,
+          }
+        : {}),
       padding_scheme:
         typeof padding === "string"
           ? padding
@@ -754,6 +792,12 @@ function serverSettings(
   network.finish();
   p.finish();
   // Reuse production validation so imported nodes cannot bypass protocol restrictions.
+  if (
+    !nodeResult.data.kernel_type &&
+    (kind === "h2" ||
+      (type === "shadowsocks" && mapped.cipher === "aes-192-gcm"))
+  )
+    nodeResult.data.kernel_type = "singbox";
   const parsed = serverInput.shape.protocol_settings.parse({
     ...mapped,
     node: nodeResult.data,

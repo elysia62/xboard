@@ -8,7 +8,15 @@ import {
 } from "react";
 import { api, ADMIN, type AdminUser } from "@xboard/api-client";
 import type { BatchCreateUsersResult, UserFilter } from "@xboard/contracts";
-import { Button, Modal, Field, Input, Alert, messageOf } from "@xboard/ui";
+import {
+  Button,
+  Modal,
+  Field,
+  Input,
+  Alert,
+  Icon,
+  messageOf,
+} from "@xboard/ui";
 export type OperationalUser = AdminUser & { archived_at: number | null };
 type Action = "ban" | "unban" | "archive" | "reset";
 export function UserOperations({
@@ -147,6 +155,7 @@ export function UserOperations({
               setRequestId(crypto.randomUUID());
             }}
           >
+            <Icon name="plus" size={16} />
             创建用户
           </Button>
           {searchControl}
@@ -156,6 +165,17 @@ export function UserOperations({
           <div className="admin-user-operations-control">
             <Button variant="secondary" popoverTarget={menuId}>
               操作
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                aria-hidden="true"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
             </Button>
             <div
               id={menuId}

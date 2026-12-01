@@ -20,13 +20,13 @@ try {
   const preflight = await mf.dispatchFetch("https://api.test" + U + "/info", {
     method: "OPTIONS",
     headers: {
-      origin: "https://panel.test",
+      origin: "https://api.test",
       "access-control-request-method": "GET",
     },
   });
   assert.equal(
     preflight.headers.get("access-control-allow-origin"),
-    "https://panel.test",
+    "https://api.test",
   );
   const untrusted = await request(U + "/info", 2, undefined, {
     origin: "https://evil.test",

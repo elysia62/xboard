@@ -473,7 +473,7 @@ export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
         >
           <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
           <circle cx="12" cy="12" r="3" />
-          {visible && <path d="m3 3 18 18" />}
+          {!visible && <path d="m3 3 18 18" />}
         </svg>
       </button>
     </div>
@@ -709,11 +709,17 @@ export function Modal({
   children,
   onClose,
   wide = false,
+  className = "",
+  headerAside,
+  description,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
+  className?: string;
+  headerAside?: ReactNode;
+  description?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const backdropPress = useRef(false);
@@ -736,7 +742,7 @@ export function Modal({
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      className={`modal ${wide ? "modal-wide" : ""}`}
+      className={`modal ${wide ? "modal-wide" : ""} ${className}`}
       onPointerDown={(event) => {
         backdropPress.current =
           event.target === event.currentTarget && outside(event);
@@ -757,10 +763,12 @@ export function Modal({
     >
       <div className="modal-title">
         <h2 id={titleId}>{title}</h2>
+        {headerAside}
         <button className="icon-button" onClick={onClose} aria-label="关闭">
           <Icon name="close" />
         </button>
       </div>
+      {description && <p className="modal-description">{description}</p>}
       {children}
     </dialog>
   );
@@ -835,6 +843,10 @@ export function Shell({
   const sidebar = useRef<HTMLElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const accountId = useId();
+  const accountTrigger = useRef<HTMLButtonElement>(null);
+  const accountMenu = useRef<HTMLDivElement>(null);
+  const accountCloseTimer = useRef<number | undefined>(undefined);
+  const [accountOpen, setAccountOpen] = useState(false);
   const navId = useId();
   const site = useQuery<SiteConfig>("/api/v1/guest/comm/config");
   const current = nav.find((n) => n.path === path) ?? nav[0];
@@ -843,6 +855,31 @@ export function Shell({
       ? "高级订阅"
       : (current?.label ?? "仪表盘");
   const rail = admin && collapsed && !mobile;
+  const positionAccount = () => {
+    const trigger = accountTrigger.current;
+    const menu = accountMenu.current;
+    if (!trigger || !menu) return;
+    const rect = trigger.getBoundingClientRect();
+    menu.style.top = `${rect.bottom + 4}px`;
+    menu.style.right = `${Math.max(8, innerWidth - rect.right)}px`;
+  };
+  const keepAccountOpen = () => window.clearTimeout(accountCloseTimer.current);
+  const scheduleAccountClose = () => {
+    if (admin || !matchMedia("(hover: hover)").matches) return;
+    keepAccountOpen();
+    accountCloseTimer.current = window.setTimeout(() => {
+      if (!accountMenu.current?.matches(":focus-within"))
+        accountMenu.current?.hidePopover();
+    }, 160);
+  };
+  useEffect(() => {
+    const close = () => accountMenu.current?.hidePopover();
+    window.addEventListener("resize", close);
+    return () => {
+      keepAccountOpen();
+      window.removeEventListener("resize", close);
+    };
+  }, []);
   const groups = [...new Set(nav.map((item) => item.group ?? ""))];
   const changeCollapsed = (value: boolean) => {
     setCollapsed(value);
@@ -1228,10 +1265,47 @@ export function Shell({
               </button>
             )}
             <button
+              ref={accountTrigger}
               type="button"
               className="account-trigger"
               popoverTarget={accountId}
               aria-label="账户菜单"
+              aria-expanded={accountOpen}
+              aria-controls={accountId}
+              onClick={(event) => {
+                event.preventDefault();
+                keepAccountOpen();
+                positionAccount();
+                const menu = accountMenu.current;
+                if (
+                  menu?.matches(":popover-open") &&
+                  (admin || !matchMedia("(hover: hover)").matches)
+                )
+                  menu.hidePopover();
+                else menu?.showPopover();
+              }}
+              onMouseEnter={() => {
+                if (!admin && matchMedia("(hover: hover)").matches) {
+                  keepAccountOpen();
+                  positionAccount();
+                  accountMenu.current?.showPopover();
+                }
+              }}
+              onMouseLeave={scheduleAccountClose}
+              onKeyDown={(event) => {
+                if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+                event.preventDefault();
+                positionAccount();
+                accountMenu.current?.showPopover();
+                const items =
+                  accountMenu.current?.querySelectorAll<HTMLElement>(
+                    "a, button:not(:disabled)",
+                  );
+                (event.key === "ArrowUp"
+                  ? items?.[items.length - 1]
+                  : items?.[0]
+                )?.focus();
+              }}
             >
               {admin ? (
                 <span className="avatar">
@@ -1263,7 +1337,52 @@ export function Shell({
                 )}
               </span>
             </button>
-            <div id={accountId} className="account-menu" popover="auto">
+            <div
+              ref={accountMenu}
+              id={accountId}
+              className="account-menu"
+              popover="auto"
+              role="group"
+              aria-label="账户操作"
+              onToggle={(event) => {
+                const visible = event.currentTarget.matches(":popover-open");
+                setAccountOpen(visible);
+                if (visible) positionAccount();
+              }}
+              onMouseEnter={keepAccountOpen}
+              onMouseLeave={scheduleAccountClose}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.currentTarget.hidePopover();
+                  accountTrigger.current?.focus();
+                  return;
+                }
+                if (
+                  !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)
+                )
+                  return;
+                event.preventDefault();
+                const items = [
+                  ...event.currentTarget.querySelectorAll<HTMLElement>(
+                    "a, button:not(:disabled)",
+                  ),
+                ];
+                const index = items.indexOf(
+                  document.activeElement as HTMLElement,
+                );
+                const next =
+                  event.key === "Home"
+                    ? 0
+                    : event.key === "End"
+                      ? items.length - 1
+                      : (index +
+                          (event.key === "ArrowDown" ? 1 : -1) +
+                          items.length) %
+                        items.length;
+                items[next]?.focus();
+              }}
+            >
               {admin && (
                 <div className="account-menu-heading">
                   <strong>
@@ -1280,7 +1399,19 @@ export function Shell({
                     document.getElementById(accountId)?.hidePopover();
                 }}
               >
-                <Icon name={admin ? "settings" : "users"} size={16} />
+                {admin ? (
+                  <Icon name="settings" size={16} />
+                ) : (
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path d={userNavigationPaths.users} />
+                  </svg>
+                )}
                 {admin ? "系统设置" : "个人中心"}
               </a>
               <button
@@ -1294,7 +1425,19 @@ export function Shell({
                   }
                 }}
               >
-                <Icon name="logout" size={16} />
+                {admin ? (
+                  <Icon name="logout" size={16} />
+                ) : (
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path d="M19 3H5c-1.11 0-2 .89-2 2v4h2V5h14v14H5v-4H3v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2m-8.92 12.58L11.5 17l5-5l-5-5l-1.42 1.41L12.67 11H3v2h9.67z" />
+                  </svg>
+                )}
                 {loggingOut ? "正在退出…" : admin ? "退出登录" : "登出"}
               </button>
               {error && <Alert>{error}</Alert>}
@@ -1368,79 +1511,89 @@ export function AuthScreen({
       setBusy(false);
     }
   };
+  const brand = config.data?.logo ? (
+    <img
+      className="auth-logo site-logo"
+      src={config.data.logo}
+      alt={config.data.site_name || "Xboard"}
+      referrerPolicy="no-referrer"
+    />
+  ) : (
+    <h1 className="auth-site-name">{config.data?.site_name || "Xboard"}</h1>
+  );
   return (
     <div className={`auth-layout ${admin ? "admin-auth" : "user-auth"}`}>
-      <div className="auth-tools">
-        <ThemeSwitch />
-      </div>
-      <section className="auth-panel" aria-labelledby="auth-title">
-        <div className="auth-form">
-          <div className="auth-heading">
-            {config.data?.logo ? (
-              <img
-                className="auth-logo site-logo"
-                src={config.data.logo}
-                alt=""
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              admin && (
-                <svg
-                  className="auth-logo"
-                  width="36"
-                  height="36"
-                  viewBox="0 0 256 256"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="16"
-                  strokeLinecap="round"
-                  aria-hidden="true"
-                >
-                  <path d="m208 128-80 80M192 40 40 192" />
-                </svg>
-              )
-            )}
-            <span className="auth-site-name">
-              {config.data?.site_name || "Xboard"}
-            </span>
-            <h1 id="auth-title">{admin ? "管理员登录" : "登录"}</h1>
-            {admin && <p>输入邮箱和密码，登录管理面板。</p>}
+      <div className="auth-container">
+        {admin && <header className="auth-brand">{brand}</header>}
+        <section
+          className="auth-panel"
+          aria-label={admin ? "管理面板登录" : "用户登录"}
+        >
+          <div className="auth-form">
+            <div className="auth-heading">
+              {admin ? (
+                <>
+                  <h2>登录</h2>
+                  <p>请输入您的邮箱和密码登录系统</p>
+                </>
+              ) : (
+                <>
+                  {brand}
+                  <p className="auth-description" aria-hidden="true">
+                    &nbsp;
+                  </p>
+                </>
+              )}
+            </div>
+            <form
+              onSubmit={(event) => {
+                void submit(event);
+              }}
+              className="stack"
+            >
+              {error && <Alert>{error}</Alert>}
+              {initialNotice && <Alert kind="success">{initialNotice}</Alert>}
+              <Field label="邮箱地址">
+                <Input
+                  name="email"
+                  type="email"
+                  placeholder={admin ? "name@example.com" : "邮箱"}
+                  autoComplete="email"
+                  autoFocus={!admin}
+                  required
+                  maxLength={254}
+                />
+              </Field>
+              <Field label="密码">
+                <Input
+                  name="password"
+                  type="password"
+                  placeholder={admin ? "请输入密码" : "密码"}
+                  autoComplete="current-password"
+                  minLength={1}
+                  maxLength={128}
+                  required
+                />
+              </Field>
+              <Button loading={busy} type="submit" className="full-width">
+                {!admin && !busy && (
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 32 32"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path d="M26 30H14a2 2 0 0 1-2-2v-3h2v3h12V4H14v3h-2V4a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v24a2 2 0 0 1-2 2" />
+                    <path d="M14.59 20.59L18.17 17H4v-2h14.17l-3.58-3.59L16 10l6 6l-6 6z" />
+                  </svg>
+                )}
+                {admin ? "登录" : "登入"}
+              </Button>
+            </form>
           </div>
-          <form
-            onSubmit={(event) => {
-              void submit(event);
-            }}
-            className="stack"
-          >
-            {error && <Alert>{error}</Alert>}
-            {initialNotice && <Alert kind="success">{initialNotice}</Alert>}
-            <Field label="邮箱地址">
-              <Input
-                name="email"
-                type="email"
-                placeholder="邮箱"
-                autoComplete="email"
-                required
-                maxLength={254}
-              />
-            </Field>
-            <Field label="密码">
-              <Input
-                name="password"
-                type="password"
-                placeholder="密码"
-                autoComplete="current-password"
-                minLength={1}
-                maxLength={128}
-                required
-              />
-            </Field>
-            <Button loading={busy} type="submit" className="full-width">
-              登录
-            </Button>
-          </form>
-        </div>
-      </section>
+        </section>
+      </div>
     </div>
   );
 }

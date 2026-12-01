@@ -4,7 +4,13 @@
 
 ## Shadowsocks SIP008
 
-提供 `flag=shadowsocks` / `sip008` 的 JSON 订阅、持久线路 UUID、实时用户流量和前后台预览。支持三种经典 AEAD 与 SIP003；SS2022 仍使用下述其他客户端格式。字段与兼容边界见 [SIP008](sip008.md)。
+提供 `flag=shadowsocks` / `sip008` 的 JSON 订阅、持久线路 UUID、实时用户流量和前后台预览。支持 AES-128/192/256-GCM、ChaCha20-IETF-Poly1305 与 SIP003；SS2022 仍使用下述其他客户端格式。字段与兼容边界见 [SIP008](sip008.md)。
+
+## Shadowsocks AES-192-GCM
+
+新增经典 AEAD `aes-192-gcm`，凭据仍为用户 UUID，不使用 SS2022 的服务器密钥。保存时要求节点 `kernel_type:singbox`：Sing-box 和 Mihomo 支持该方法，而核验的 Xray 26.11.9 `cipherFromString` 没有此算法。仅输出 Mihomo、Sing-box、SIP008 与通用 SIP002 URI；其它专用格式在没有可靠能力证据时过滤。Sing-box 节点的 Shadowsocks inbound 不实现 SIP003 插件，所以此算法不能同时启用 SIP003。
+
+参考 [Sing-box 方法列表](https://sing-box.sagernet.org/configuration/outbound/shadowsocks/)、[Mihomo 方法列表](https://wiki.metacubex.one/config/proxies/ss/#cipher)、[Xray 26.11.9 Shadowsocks 算法解析](https://github.com/XTLS/Xray-core/blob/v26.11.9/infra/conf/shadowsocks.go)。
 
 ## Shadowsocks 2022
 
@@ -49,12 +55,16 @@ URI 中混淆参数为 `obfs=salamander&obfs-password=...`，密码做 URL 编�
 {
   "tuic": {
     "congestion_control": "cubic",
-    "udp_relay_mode": "quic"
+    "udp_relay_mode": "quic",
+    "heartbeat": "10s",
+    "zero_rtt_handshake": false
   }
 }
 ```
 
 拥塞算法支持 `bbr/cubic/new_reno`，UDP 转发支持 `native/quic`，新节点默认 BBR + Native。用户 UUID 和密码沿用 Xboard 用户 UUID。Clash、Sing-box、URI 和 UniProxy 中均保留对应参数。旧库导入读取源参数；源未显式设置算法时采用参考 Xboard 的 Cubic 默认，避免错误改成新项目默认。
+
+`heartbeat` 与 `zero_rtt_handshake` 是新增客户端设置：心跳默认 `10s`，只接受 `1s`–`86400s` 的规范整数秒字符串；0-RTT 默认关闭。Sing-box 原样输出这两个字段，Mihomo 将心跳秒数乘 1000 写入 `heartbeat-interval`，0-RTT 写入 `reduce-rtt`。设置非默认值时只输出这两种原生格式，其余格式过滤，不能省略用户设定。节点侧并不因此接收同名客户端字段；未提供 `auth_timeout` 编辑参数，提交该未知字段会报错。
 
 Native 使用 QUIC 数据报，Quic 使用流式转发，具体取舍及客户端支持见 [Sing-box TUIC](https://sing-box.sagernet.org/configuration/outbound/tuic/) 和 [Mihomo TUIC](https://wiki.metacubex.one/config/proxies/tuic/)。面板参数不会替代节点端证书、端口和监听配置。
 
@@ -76,6 +86,8 @@ Native 使用 QUIC 数据报，Quic 使用流式转发，具体取舍及客户�
 ```
 
 填充方案是服务端设置，留空使用节点内核默认值；客户端会通过协议握手同步，因此不把服务端方案塞进订阅的未知字段。支持 `stop=1..32`，后续包序号必须唯一且小于 stop，大小范围 `0..65535` 且下界不大于上界；第 0 包只有一个范围，其余包可使用 `c` 条件分隔。限制数组长度和单行长度，避免错误或无限填充配置。定义参考 [AnyTLS 协议](https://github.com/anytls/anytls-go/blob/main/docs/protocol.md) 与 [Sing-box 入站配置](https://sing-box.sagernet.org/configuration/inbound/anytls/)。
+
+客户端会话设置与服务端 `padding_scheme` 分开：`idle_session_check_interval` / `idle_session_timeout` 默认均为 `30s`，接受 `1s`–`86400s` 的规范整数秒；`min_idle_session` 默认 0，范围 0–1024。Sing-box 原样输出 duration 字符串，Mihomo 输出整数秒 `idle-session-check-interval` / `idle-session-timeout` 和 `min-idle-session`。非默认会话设置仅这两种格式可以表达，其余格式过滤。Rust 公共 Node 的 `anytls` 只包含三个客户端字段，不包含服务端 padding。TLS、TUIC、AnyTLS 公共对象均拒绝未知字段、数组、null 和重复 JSON 键。
 
 | 输出           | 支持范围                                                                                                            |
 | -------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -104,6 +116,12 @@ Surge 需 iOS 5.17.0+ / Mac 6.4.3+；ALPN 需 iOS 5.20.0+ / Mac 6.7.0+。Quantum
 官方 Linux purego 发行包需要 `libcronet.so` 与 `sing-box` 同目录或处于动态库路径；只复制 sing-box 可执行文件无法运行 Naive。glibc/musl 发行包需匹配目标平台。Naive 目前只提供 TCP，不默认启用 Sing-box 特有的 UDP over TCP 扩展或 QUIC；证书必须受客户端信任。回环测试单独给测试客户端配置临时 CA，生产订阅不包含跳过验证或测试证书。参考 [Sing-box Naive](https://sing-box.sagernet.org/configuration/outbound/naive/)、[NaiveProxy](https://github.com/klzgrad/naiveproxy) 和 [Naive URI 提案与约定](https://github.com/klzgrad/naiveproxy/issues/86)。
 
 固定 Xboard 参考版本已包含这两种节点类型及服务端配置，但其 Sing-box 生成函数没有实际处理 Naive 的分支。本实现基于官方客户端原生能力补齐该链路，不复刻这一缺失。
+
+## iOS TLS 指纹
+
+`tls.fingerprint` 新增 `ios`，对应 Mihomo 与 Sing-box 的 `HelloIOS_Auto`，不会改写成 Safari。仅适用于启用 TLS 的 VMess、VLESS、Trojan、AnyTLS；前两种原生格式保留原值，VMess/VLESS/Trojan 的通用 URI 保留 `fp`。AnyTLS URI 和没有核实等价指纹的专用格式会过滤。XHTTP 独立下载的 TLS fingerprint 同样接受 `ios`。
+
+参考 [Mihomo 1.19.34 指纹表](https://github.com/MetaCubeX/mihomo/blob/v1.19.34/component/tls/utls.go)、[Sing-box 1.14.6 指纹解析](https://github.com/SagerNet/sing-box/blob/v1.14.6/common/tls/utls_client.go)。
 
 ## Reality 密钥
 
@@ -135,3 +153,5 @@ bun run test:loopback
 ## 通用 multiplex / Brutal
 
 VMess、VLESS、Trojan 已支持 Sing-box multiplex 的 `smux` / `yamux` / `h2mux`、填充和 TCP Brutal；后台、导入、节点下发与 Mihomo/Sing-box 订阅使用同一参数合同。其他订阅格式跳过启用线路；当前不开放 XHTTP、Vision、VLESS 新加密组合。Brutal 速率按用户方向填写，节点端方向自动反转。内核依赖、阈值约束及验证边界见 [多路复用](multiplex.md)。
+
+本轮新增 Rust 回归覆盖 H2、iOS、AES-192-GCM、TUIC/AnyTLS 单位与持续时间边界、格式过滤及严格反序列化。`tests/protocol-fields-clients.ts` 已使用实际共享 WASM 与官方 Sing-box 1.14.6 / Mihomo 1.19.34 完成 10 组配置检查和本机 TCP/UDP：H2+iOS 4 组、AES-192-GCM 2 组、TUIC 自定义 17 秒心跳与 0-RTT 2 组、AnyTLS 17/43 秒与 7 个空闲会话+iOS 2 组。TUIC/AnyTLS 重复建立连接以检验持续可用，未测量实际 0-RTT 握手时延或会话池精确回收时间。全部使用临时凭据和证书、限定回环地址，不能等同于远端节点部署联调。

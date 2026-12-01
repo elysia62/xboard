@@ -24,7 +24,7 @@ ECH 加密 TLS ClientHello 中的内部服务器名称。它仍需要正常的 T
 }
 ```
 
-当前支持 VMess、VLESS、Trojan、AnyTLS。ECH 需要开启 TLS、明确的 SNI 域名、保持证书验证，并且不能与 Reality 同时开启。关闭 ECH 时清空公开配置、查询域名和私钥。SNI、查询域名及生成时的 public name 使用 ASCII 域名（国际化域名先转 Punycode），长度不超过 253 字节，包含至少一个点；IP、空标签和无效连字符会被拒绝。
+当前支持 VMess、VLESS、Trojan、AnyTLS。ECH 需要开启 TLS、明确的 SNI 域名、保持证书验证，并且不能与 Reality 同时开启。关闭 ECH 时清空公开配置、查询域名、私钥及私钥路径。SNI、查询域名及生成时的 public name 使用 ASCII 域名（国际化域名先转 Punycode），长度不超过 253 字节，包含至少一个点；IP、空标签和无效连字符会被拒绝。
 
 公开 `config` 接受 PEM 或标准 Base64 ECHConfigList，保存为规范 PEM；长度最多 16 KiB。Rust 校验整个二进制结构、所有长度、唯一 config ID、`fe0d` 版本、X25519 KEM、公钥、HKDF-SHA256 与 AES-128-GCM / AES-256-GCM / ChaCha20Poly1305 套件。最多 8 项，拒绝未知版本、未知套件、非空扩展和尾随数据；不会以“客户端可能忽略”为由放行不支持的配置。
 
@@ -32,9 +32,11 @@ ECH 加密 TLS ClientHello 中的内部服务器名称。它仍需要正常的 T
 
 私钥只进入管理员编辑、保存及已认证的节点配置；订阅、用户节点投影和浏览器 WASM 的 Node 模型只包含公开 ECH 字段。浏览器构建不导出生成或验证私钥的函数。公开格式规范化可在浏览器执行，完整密钥配对校验由服务端 WASM 执行。
 
+也可以用 `protocol_settings.ech_key_path` 指定节点已有的 ECH 私钥文件，代替 `ech_private_key`。两者互斥；路径必须是绝对文件路径，最长 4096 字符，不含控制字符或 `.`/`..` 路径段。V1/V2/机器节点接口映射到 `tls_settings.ech.key_path`，用户列表、订阅与浏览器预览不包含路径。面板不能读取远端文件，因此只能校验路径形式，文件内容与配对由节点检查。公开 `config` 仍需内联或由 DNS 提供；不接受不能跨设备使用的 `config_path`。
+
 ### 静态配置和 DNS 查询
 
-静态模式同时提供 `config` 与对应私钥，订阅可独立于 DNS 模板使用。Mihomo 使用 Base64 的 `ech-opts.config`；Sing-box 使用 `tls.ech.config` 的 PEM 数组。标准 TLS 指纹设置仍保留；本机验证包含 Chrome uTLS 与 ECH 同时开启。
+静态模式同时提供 `config` 与对应私钥内容或节点私钥文件路径，订阅可独立于 DNS 模板使用。Mihomo 使用 Base64 的 `ech-opts.config`；Sing-box 使用 `tls.ech.config` 的 PEM 数组。标准 TLS 指纹设置仍保留；本机验证包含 Chrome uTLS 与 ECH 同时开启。
 
 DNS 模式把 `config` 留空，客户端通过 HTTPS DNS 记录获取 ECHConfigList。`query_server_name` 非空时覆盖查询名称，否则使用 SNI。私钥可留空，供外部 TLS 终止端管理；如果填入私钥，仍会验证其内含公开结构和配对。面板不会查询或修改远端 DNS，记录内容及实际终止端配置由管理员保持一致。
 

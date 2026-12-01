@@ -313,8 +313,10 @@ try {
       .click();
     await row.getByRole("button", { name: "编辑", exact: true }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.locator('input[name="transfer_enable"]').fill("1024");
-    await dialog.getByRole("button", { name: /保存/ }).click();
+    await dialog
+      .locator('input[name="transfer_enable"]')
+      .fill(String(1024 / 1024 ** 3));
+    await dialog.getByRole("button", { name: "提交", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(row.getByText("上限 1 KB", { exact: true })).toBeVisible();
     await report(primary.id, 1024, 0);
@@ -340,7 +342,7 @@ try {
       dialog.locator('input[name="transfer_enable"]'),
     ).toBeDisabled();
     await expect(dialog.locator('input[name="transfer_enable"]')).toHaveValue(
-      "1024",
+      String(1024 / 1024 ** 3),
     );
     assert.deepEqual(errors, []);
   }

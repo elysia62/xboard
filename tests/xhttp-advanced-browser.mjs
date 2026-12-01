@@ -76,7 +76,7 @@ try {
   const button = (label) =>
     page.getByRole("button", { name: label, exact: true });
   const save = async () => {
-    await button("保存节点").click();
+    await button("提交").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   };
   const edit = async () => {
@@ -96,17 +96,17 @@ try {
   };
 
   await page.goto(server.origin + "/admin/servers");
-  await button("创建节点").click();
+  await button("添加节点").click();
   await page.locator('[name="name"]').fill(name);
   await page.locator('[name="host"]').fill("upload.example.test");
-  await field("传输方式").selectOption("xhttp");
+  await field("传输协议").selectOption("xhttp");
   await field("HTTP 传输路径").fill("/upload");
   await field("XHTTP 模式").selectOption("packet-up");
   await editExtra();
-  await expect(button("保存节点")).toBeDisabled();
+  await expect(button("提交")).toBeDisabled();
   await expect(page.locator('[name="type"]')).toBeDisabled();
-  await expect(field("父节点 / 线路别名")).toBeDisabled();
-  await expect(field("传输方式")).toBeDisabled();
+  await expect(field("父级节点")).toBeDisabled();
+  await expect(field("传输协议")).toBeDisabled();
   await expect(button("高级 JSON")).toBeDisabled();
   for (const value of [
     "{",
@@ -135,11 +135,11 @@ try {
     await field("XHTTP extra（JSON）").fill(value);
     await button("应用 XHTTP 高级选项").click();
     await expect(page.getByRole("alert")).toBeVisible();
-    await expect(button("保存节点")).toBeDisabled();
+    await expect(button("提交")).toBeDisabled();
     assert.equal((await all()).length, 0);
   }
   await button("取消 XHTTP 编辑").click();
-  await expect(button("保存节点")).toBeEnabled();
+  await expect(button("提交")).toBeEnabled();
   await editExtra();
   await expect(field("XHTTP extra（JSON）")).toHaveValue("{}");
   await button("填入基础示例").click();
@@ -274,13 +274,13 @@ try {
   await authenticate(h.tokens[0]);
   await page.goto(server.origin + "/admin/servers");
   await edit();
-  await field("传输方式").selectOption("ws");
+  await field("传输协议").selectOption("ws");
   await expect(button("编辑 XHTTP 高级选项")).toHaveCount(0);
   await save();
   node = await current();
   assert.deepEqual(node.protocol_settings.transport.extra, {});
   await edit();
-  await field("传输方式").selectOption("xhttp");
+  await field("传输协议").selectOption("xhttp");
   await editExtra();
   await applyExtra(basic);
   await page.locator('[name="type"]').selectOption("trojan");

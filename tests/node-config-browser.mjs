@@ -43,21 +43,20 @@ try {
   const name = "Node custom browser";
   const all = () => h.api(A + "/server/manage/getNodes?all=1", 1);
   await page.goto(server.origin + "/admin/servers");
-  await button("创建节点").click();
+  await button("添加节点").click();
   await page.locator('[name="name"]').fill(name);
   await page.locator('[name="host"]').fill("node.example.test");
+  await page.getByText("高级设置", { exact: true }).click();
   await button("编辑节点高级配置").click();
-  await expect(button("保存节点")).toBeDisabled();
+  await expect(button("提交")).toBeDisabled();
   await expect(page.locator('[name="type"]')).toBeDisabled();
-  await expect(
-    page.getByLabel("父节点 / 线路别名", { exact: true }),
-  ).toBeDisabled();
+  await expect(page.getByLabel("父级节点", { exact: true })).toBeDisabled();
   const invalidSecret = "never-reflect-this-private-fragment";
   await editor().fill('{"key_content":"' + invalidSecret + '",');
   await button("应用节点配置").click();
   await expect(page.getByRole("alert")).toContainText("JSON 格式错误");
   await expect(page.getByRole("alert")).not.toContainText(invalidSecret);
-  await expect(button("保存节点")).toBeDisabled();
+  await expect(button("提交")).toBeDisabled();
   await button("填入 Sing-box 出站示例").click();
   const config = JSON.parse(await editor().inputValue());
   config.cert_config = {
@@ -68,8 +67,8 @@ try {
   await editor().fill(JSON.stringify(config));
   await button("应用节点配置").click();
   await expect(editor()).toHaveCount(0);
-  await expect(button("保存节点")).toBeEnabled();
-  await button("保存节点").click();
+  await expect(button("提交")).toBeEnabled();
+  await button("提交").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   let node = (await all()).find((n) => n.name === name);
   assert.deepEqual(node.protocol_settings.node, config);
@@ -81,11 +80,12 @@ try {
     await row.getByRole("button", { name: "编辑", exact: true }).click();
   };
   await edit();
+  await page.getByText("高级设置", { exact: true }).click();
   await button("编辑节点高级配置").click();
   assert.deepEqual(JSON.parse(await editor().inputValue()), config);
   await button("填入空配置").click();
   await button("取消配置修改").click();
-  await button("保存节点").click();
+  await button("提交").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   assert.deepEqual(
     (await all()).find((n) => n.id === node.id).protocol_settings.node,
@@ -93,10 +93,11 @@ try {
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await edit();
+  await page.getByText("高级设置", { exact: true }).click();
   await button("编辑节点高级配置").click();
   await button("填入空配置").click();
   await button("应用节点配置").click();
-  await button("保存节点").click();
+  await button("提交").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   node = (await all()).find((n) => n.id === node.id);
   assert.deepEqual(node.protocol_settings.node, {

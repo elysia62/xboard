@@ -2,15 +2,7 @@ import "./UserPages.css";
 import { useState } from "react";
 import { DocumentDrawer } from "./DocumentDrawer";
 import { USER, type KnowledgeArticle } from "@xboard/api-client";
-import {
-  useQuery,
-  Panel,
-  Input,
-  Button,
-  QueryState,
-  Empty,
-  date,
-} from "@xboard/ui";
+import { useQuery, Panel, Input, Button, QueryState, Empty } from "@xboard/ui";
 
 export function Knowledge() {
   const [search, setSearch] = useState("");
@@ -70,7 +62,15 @@ export function Knowledge() {
                         >
                           <span>
                             <strong>{article.title}</strong>
-                            <time>最后更新 {date(article.updated_at)}</time>
+                            <time
+                              dateTime={new Date(
+                                article.updated_at * 1000,
+                              ).toISOString()}
+                            >
+                              {new Date(
+                                article.updated_at * 1000,
+                              ).toLocaleDateString("sv-SE")}
+                            </time>
                           </span>
                         </button>
                       ))}

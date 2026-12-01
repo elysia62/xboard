@@ -129,7 +129,7 @@ async function login(page, origin, email) {
   await page.goto(origin);
   await page.getByLabel("邮箱地址", { exact: true }).fill(email);
   await page.getByLabel("密码", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await page.getByRole("button", { name: /^(登录|登入)$/ }).click();
   await expect(
     page.getByRole("button", { name: "账户菜单", exact: true }),
   ).toBeVisible();
@@ -343,13 +343,13 @@ try {
   const plan = await first("SELECT * FROM v2_plan WHERE name='Assigned plan'");
   assert.equal(plan.renew, 1);
   await nav(admin, "节点管理");
-  await admin.getByRole("button", { name: "创建节点", exact: true }).click();
+  await admin.getByRole("button", { name: "添加节点", exact: true }).click();
   await admin.getByLabel("节点名称", { exact: true }).fill("Service TLS node");
   await admin
     .getByLabel("连接地址", { exact: true })
     .fill("service-node.example.test");
   await admin.getByLabel("Service group", { exact: true }).check();
-  await admin.getByRole("button", { name: "保存节点", exact: true }).click();
+  await admin.getByRole("button", { name: "提交", exact: true }).click();
   await expect(admin.getByRole("dialog")).toBeHidden();
   await user.goto(userOrigin);
   await expect(
@@ -1032,7 +1032,7 @@ try {
   });
   await user.getByLabel("邮箱地址", { exact: true }).fill(userEmail);
   await user.getByLabel("密码", { exact: true }).fill(recoveredPassword);
-  await user.getByRole("button", { name: "登录", exact: true }).click();
+  await user.getByRole("button", { name: "登入", exact: true }).click();
   await nav(user, "个人中心");
   await user.getByLabel("旧密码", { exact: true }).fill(recoveredPassword);
   await user.getByLabel("新密码", { exact: true }).fill(password);

@@ -349,20 +349,31 @@
 }
 .user-profile .user-profile-form {
   gap: 10px;
+  padding-top: 10px;
+}
+.user-profile .user-profile-form .field {
+  gap: 0;
+  line-height: 1.6;
 }
 .user-profile .user-profile-form > .button {
   margin-top: 10px;
   align-self: start;
 }
-.user-reset-button {
+.user-page.user-profile .user-profile-form > .button {
+  padding-inline: 13px;
+}
+.user-page.user-profile .button.user-reset-button {
   margin-top: 10px;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 9px;
 }
 .user-profile .user-account-details {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .user-traffic-notice {
   margin-bottom: 20px;
-  padding: 12px 20px;
+  padding: 13px 20px;
   color: var(--primary);
   background: var(--primary-soft);
   border-radius: 3px;
@@ -514,6 +525,92 @@
 .user-page .panel.user-telegram-card .panel-heading {
   margin-bottom: 0;
 }
-.user-telegram-join {
+.user-profile .user-telegram-join {
   border-radius: 999px;
+  padding: 0 18px;
+}
+.user-page .user-knowledge-search .button {
+  margin-left: -1px;
+  padding-inline: 13px;
+}
+.user-page .panel.user-traffic-panel {
+  padding-top: 20px;
+}
+.user-traffic-table {
+  border: 1px solid var(--list-border);
+  border-radius: 3px;
+}
+.user-traffic-table table {
+  width: 100%;
+  min-width: 600px;
+  border-spacing: 0;
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.user-traffic-table th,
+.user-traffic-table td {
+  padding: 12px;
+  white-space: nowrap;
+}
+.user-traffic-table th {
+  background: var(--surface);
+  font-weight: 500;
+  border-bottom: 1px solid var(--list-border);
+}
+.user-traffic-table td {
+  background: var(--card);
+}
+.user-traffic-table tr + tr td {
+  border-top: 1px solid var(--list-border);
+}
+.user-traffic-table th:last-child,
+.user-traffic-table td:last-child:not([colspan]) {
+  position: sticky;
+  right: 0;
+}
+.user-traffic-rate {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--list-border);
+  border-radius: 11px;
+  font-size: 12px;
+  line-height: 1;
+  background: var(--surface);
+}
+.user-traffic-help {
+  display: inline-flex;
+  vertical-align: middle;
+  cursor: help;
+}
+
+.user-reset-notice,
+.user-traffic-notice {
+  position: relative;
+  padding: 13px 20px 13px 46px;
+  border: 0;
+  border-radius: 3px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink);
+}
+.user-traffic-notice {
+  background: rgb(32 128 240 / 10%);
+}
+.user-reset-notice {
+  background: rgb(240 160 32 / 10%);
+}
+.user-reset-notice svg,
+.user-traffic-notice svg {
+  position: absolute;
+  left: 16px;
+  top: 13px;
+  width: 20px;
+  height: 22px;
+  color: #2080f0;
+}
+.user-reset-notice svg {
+  color: #f0a020;
 }

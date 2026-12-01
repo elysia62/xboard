@@ -1241,6 +1241,7 @@ try {
     kind: "xhttp",
     path: "/upload",
     host: "front.example.test",
+    hosts: [],
     service_name: "",
     max_early_data: 0,
     early_data_header_name: "",
@@ -1294,12 +1295,13 @@ try {
     await generate(invalid, ["--allow-unmapped"], false);
   }
   console.log(
-    "✓ ECH public/private data and VLESS single-X25519 encryption import atomically; malformed, mismatched or file-based settings reject even with allow-unmapped",
+    "✓ ECH public/private data and VLESS single-X25519 encryption import atomically; malformed, mismatched or public config file paths reject even with allow-unmapped",
   );
   assert.deepEqual(await importedTransport(65), {
     kind: "ws",
     path: "/ws?keep=one%20two&next=2",
     host: "front.example.test",
+    hosts: [],
     service_name: "",
     max_early_data: 2048,
     early_data_header_name: "Sec-WebSocket-Protocol",
@@ -1562,6 +1564,8 @@ try {
   assert.deepEqual(tuicSettings.tuic, {
     congestion_control: "new_reno",
     udp_relay_mode: "quic",
+    heartbeat: "10s",
+    zero_rtt_handshake: false,
   });
   const noTimestamp = structuredClone(protocolFixture);
   const keyless = noTimestamp.servers.find((n) => n.id === 24);

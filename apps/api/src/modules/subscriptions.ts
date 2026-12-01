@@ -51,6 +51,15 @@ export function publicNode(s: ServerRow): SubscriptionNode {
       : {}),
     ...(s.type === "hysteria2" ? { hysteria2: p.hysteria2 } : {}),
     ...(s.type === "tuic" ? { tuic: p.tuic } : {}),
+    ...(s.type === "anytls"
+      ? {
+          anytls: {
+            idle_session_check_interval: p.anytls.idle_session_check_interval,
+            idle_session_timeout: p.anytls.idle_session_timeout,
+            min_idle_session: p.anytls.min_idle_session,
+          },
+        }
+      : {}),
   };
 }
 // Both subscription output and live status obey the same group and quota rules.
@@ -377,8 +386,15 @@ userSubscriptionRoutes.get("/server/status", async (c) => {
 userSubscriptionRoutes.get("/stat/getTrafficLog", async (c) =>
   c.json({
     data: await db(c.env).all(
-      "SELECT day,SUM(u) AS u,SUM(d) AS d FROM user_traffic_daily WHERE user_id=? GROUP BY day ORDER BY day DESC LIMIT 30",
-      [c.get("user").id],
+      `SELECT day AS record_at,rate_bps/10000.0 AS server_rate,
+        SUM(raw_u) AS raw_u,SUM(raw_d) AS raw_d,SUM(u) AS u,SUM(d) AS d
+       FROM user_traffic_daily WHERE user_id=? AND day>=? AND day<?
+       GROUP BY day,rate_bps ORDER BY day DESC,rate_bps`,
+      [
+        c.get("user").id,
+        Math.floor(now() / 86400) * 86400 - 29 * 86400,
+        (Math.floor(now() / 86400) + 1) * 86400,
+      ],
     ),
   }),
 );

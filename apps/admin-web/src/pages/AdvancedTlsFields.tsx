@@ -22,14 +22,10 @@ export function EchFields({
   return (
     <div className="stack">
       <p className="tiny muted">
-        ECH 加密 TLS 握手中的服务器名称。节点与客户端都需支持
-        ECH，证书验证保持开启。 不支持的订阅格式会跳过此线路。
+        加密 TLS 握手中的服务器名称，需要节点与客户端支持 ECH。
       </p>
       <div className="form-grid">
-        <Field
-          label="ECH 公共域名"
-          hint="用于生成新密钥；留空使用上面的 TLS 服务器名称。生成结果先填入草稿，保存节点后生效。"
-        >
+        <Field label="ECH 公共域名" hint="用于生成密钥，留空使用 SNI。">
           <Input
             value={publicName}
             onChange={(event) => setPublicName(event.target.value)}
@@ -41,7 +37,7 @@ export function EchFields({
         </Field>
         <Field
           label="ECH 查询域名"
-          hint="通过 DNS HTTPS 记录获取配置时使用；留空使用 TLS 服务器名称。静态配置可留空。"
+          hint="通过 DNS 获取配置时使用，留空使用 SNI。"
         >
           <Input
             value={ech.query_server_name}
@@ -67,7 +63,7 @@ export function EchFields({
       </div>
       <Field
         label="ECH 客户端配置"
-        hint="粘贴 ECH CONFIGS PEM 或 Base64；静态配置需要对应的服务端密钥。留空使用 DNS 查询，并需在对应订阅模板中配置 DNS 解析器，否则该格式会跳过线路。"
+        hint="支持 PEM 或 Base64。留空使用 DNS，订阅模板需配置解析器。"
       >
         <textarea
           className="json-editor"
@@ -82,7 +78,7 @@ export function EchFields({
       </Field>
       <div className="row-wrap">
         <span className="tiny muted">
-          {value.ech_private_key
+          {value.ech_private_key || value.ech_key_path
             ? "已配置 ECH 服务端密钥"
             : "未配置 ECH 服务端密钥"}
         </span>
@@ -91,23 +87,48 @@ export function EchFields({
         </Button>
       </div>
       {showKey && (
-        <Field
-          label="ECH 服务端密钥"
-          hint="ECH KEYS PEM，仅用于受认证的节点配置。通过外部代理终止 TLS 且使用 DNS 配置时可留空。"
-        >
-          <textarea
-            className="json-editor"
-            rows={6}
-            value={value.ech_private_key}
-            onChange={(event) =>
-              onChange({ ...value, ech_private_key: event.target.value })
-            }
-            spellCheck={false}
-            autoComplete="off"
-            maxLength={16384}
-            placeholder="-----BEGIN ECH KEYS-----"
-          />
-        </Field>
+        <div className="stack">
+          <Field
+            label="ECH 服务端密钥"
+            hint="ECH KEYS PEM，与下方文件路径二选一。仅用于受认证的节点配置。"
+          >
+            <textarea
+              className="json-editor"
+              rows={6}
+              value={value.ech_private_key}
+              onChange={(event) =>
+                onChange({
+                  ...value,
+                  ech_private_key: event.target.value,
+                  ech_key_path: "",
+                })
+              }
+              spellCheck={false}
+              autoComplete="off"
+              maxLength={16384}
+              placeholder="-----BEGIN ECH KEYS-----"
+            />
+          </Field>
+          <Field
+            label="ECH 服务端密钥文件"
+            hint="填写节点上的绝对路径，与内联密钥二选一。文件需预先放置在节点机器。"
+          >
+            <Input
+              value={value.ech_key_path}
+              onChange={(event) =>
+                onChange({
+                  ...value,
+                  ech_key_path: event.target.value,
+                  ech_private_key: "",
+                })
+              }
+              maxLength={4096}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="/etc/xboard/ech.pem"
+            />
+          </Field>
+        </div>
       )}
     </div>
   );

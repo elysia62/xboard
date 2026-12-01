@@ -3,10 +3,15 @@ import { TableColumns, SortHeading } from "./TableColumns";
 import { StatusSwitch } from "./StatusSwitch";
 import "./ResponsiveTable.css";
 import { RowActions } from "./RowActions";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import "./Servers.css";
-import { NodeOperationFields } from "./NodeOperationFields";
+import { DynamicRateFields, NodeRoutesFields } from "./NodeOperationFields";
 import { NodeConfigFields } from "./NodeConfigFields";
+import {
+  NodeTagsField,
+  NodeGroupsField,
+  parseNodeTags,
+} from "./ServerCollectionFields";
 import {
   NodeBulkOperation,
   nodeActionNames,
@@ -72,6 +77,7 @@ function ServerEditor({
   onSaved: () => void;
 }) {
   const request = useRequestId();
+  const formId = useId();
   const [parentId, setParentId] = useState<number | null>(
       node?.parent_id ?? null,
     ),
@@ -79,7 +85,8 @@ function ServerEditor({
     [rateEnabled, setRateEnabled] = useState(!!node?.rate_time_enable),
     [ranges, setRanges] = useState<RateTimeRange[]>(
       node?.rate_time_ranges ?? [],
-    );
+    ),
+    [tags, setTags] = useState<string[]>(node?.tags ?? []);
   const parent = parents.find((item) => item.id === parentId);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -123,14 +130,12 @@ function ServerEditor({
           !parent && form.get("machine_id")
             ? Number(form.get("machine_id"))
             : null,
-        tags: String(form.get("tags"))
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean),
+        tags: parseNodeTags([...tags, String(form.get("tags") ?? "")]),
         rate_bps:
           parent?.rate_bps ?? Math.round(Number(form.get("rate")) * 10000),
         transfer_enable:
-          parent?.transfer_enable ?? Number(form.get("transfer_enable")),
+          parent?.transfer_enable ??
+          Math.round(Number(form.get("transfer_enable")) * 1024 ** 3),
         show: form.get("show") === "on",
         enabled: form.get("enabled") === "on",
         sort: Number(form.get("sort")),
@@ -150,270 +155,290 @@ function ServerEditor({
   };
   return (
     <Modal
-      title={node ? "编辑节点" : "创建节点"}
-      wide
+      title={node ? "编辑节点" : "新建节点"}
+      className="server-editor-dialog"
+      description="管理所有节点，包括添加、删除、编辑等操作。"
+      headerAside={
+        <select
+          name="type"
+          form={formId}
+          aria-label="协议类型"
+          disabled={busy || protocolLocked || nodeConfigLocked || !!parent}
+          value={parent?.type ?? type}
+          onChange={(event) =>
+            changeType(event.target.value as AdminNode["type"])
+          }
+        >
+          {protocol.options.map((p) => (
+            <option key={p} value={p}>
+              {p === "socks"
+                ? "SOCKS5"
+                : p === "http"
+                  ? "HTTP / HTTPS"
+                  : p === "hysteria2"
+                    ? "Hysteria 2"
+                    : p === "anytls"
+                      ? "AnyTLS"
+                      : p === "naive"
+                        ? "Naive"
+                        : p.toUpperCase()}
+            </option>
+          ))}
+        </select>
+      }
       onClose={() => {
         if (!busy) onClose();
       }}
     >
       <form
-        className="stack"
+        id={formId}
+        className="server-editor-form"
         onSubmit={(e) => {
           void save(e);
         }}
       >
-        {error && <Alert>{error}</Alert>}
-        <Field
-          label="父节点 / 线路别名"
-          hint="独立节点负责鉴权与流量上报。子节点共享父节点协议、权限组、路由、倍率、流量上限和监控，只自定义客户端入口与显示信息。最多 100 个子节点；已有上报记录不能更换父子关系。"
-        >
-          <select
-            aria-label="父节点 / 线路别名"
-            value={parentId ?? ""}
-            disabled={busy || protocolLocked || nodeConfigLocked}
-            onChange={(event) =>
-              setParentId(
-                event.target.value ? Number(event.target.value) : null,
-              )
-            }
-          >
-            <option value="">独立节点</option>
-            {parents
-              .filter((item) => item.parent_id === null && item.id !== node?.id)
-              .map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name} · #{item.id}
-                </option>
-              ))}
-          </select>
-        </Field>
-        {parentId !== null && (
-          <Alert kind="info">
-            此线路的服务端配置继承父节点 #{parentId}
-            ；父节点停用时，子节点也不会出现在订阅中。节点端请接入父节点编号。
-          </Alert>
-        )}
-        <div className="form-grid">
-          <Field label="节点名称">
-            <Input
-              name="name"
-              required
-              maxLength={100}
-              defaultValue={node?.name ?? ""}
-              placeholder="例如：香港 · 标准 01"
-            />
-          </Field>
-          <Field
-            label="协议"
-            hint="切换协议会调整 TLS 和传输方式，并清除不适用的密钥、混淆与协议专属参数。"
-          >
-            <select
-              name="type"
-              disabled={busy || protocolLocked || nodeConfigLocked || !!parent}
-              value={parent?.type ?? type}
-              onChange={(event) =>
-                changeType(event.target.value as AdminNode["type"])
-              }
-            >
-              {protocol.options.map((p) => (
-                <option key={p} value={p}>
-                  {p === "socks"
-                    ? "SOCKS5"
-                    : p === "http"
-                      ? "HTTP / HTTPS"
-                      : p.toUpperCase()}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="连接地址">
-            <Input
-              name="host"
-              required
-              defaultValue={node?.host ?? ""}
-              placeholder="node.example.com"
-              maxLength={253}
-            />
-          </Field>
-          <Field label="客户端端口">
-            <Input
-              name="port"
-              type="number"
-              min="1"
-              max="65535"
-              required
-              defaultValue={node?.port ?? 443}
-            />
-          </Field>
-          <Field label="节点监听端口">
-            <Input
-              name="server_port"
-              disabled={!!parent}
-              type="number"
-              min="1"
-              max="65535"
-              required
-              key={parent?.id ?? "independent"}
-              defaultValue={parent?.server_port ?? node?.server_port ?? 443}
-            />
-          </Field>
-          <Field
-            label="节点流量上限（字节）"
-            hint="0 表示不限。按累计原始上传与下载计算，达到上限后从用户订阅移除；提高上限或重置节点流量后恢复。已下载配置仍需节点端控制。"
-          >
-            <Input
-              name="transfer_enable"
-              disabled={!!parent}
-              type="number"
-              min="0"
-              max={Number.MAX_SAFE_INTEGER}
-              step="1"
-              required
-              key={parent?.id ?? "independent"}
-              defaultValue={
-                parent?.transfer_enable ?? node?.transfer_enable ?? 0
-              }
-            />
-          </Field>
-          <Field label="流量倍率">
-            <Input
-              name="rate"
-              disabled={!!parent}
-              type="number"
-              min="0"
-              max="100"
-              step="0.0001"
-              required
-              key={parent?.id ?? "independent"}
-              defaultValue={
-                parent
-                  ? parent.rate_bps / 10000
-                  : node
-                    ? node.rate_bps / 10000
-                    : 1
-              }
-            />
-          </Field>
-          <Field label="标签" hint="多个标签用英文逗号分隔。">
-            <Input
-              name="tags"
-              defaultValue={node?.tags.join(",") ?? ""}
-              placeholder="香港,高速"
-              maxLength={600}
-            />
-          </Field>
-          <Field
-            label="所属机器"
-            hint="机器 token 可管理关联节点。独立节点密钥仍然可用；停用机器仅撤销机器模式访问。"
-          >
-            <select
-              name="machine_id"
-              disabled={!!parent}
-              defaultValue={node?.machine_id ?? ""}
-            >
-              <option value="">不绑定机器</option>
-              {machines.map((machine) => (
-                <option key={machine.id} value={machine.id}>
-                  {machine.name}
-                  {machine.is_active ? "" : "（已停用）"}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="排序权重">
-            <Input
-              name="sort"
-              type="number"
-              min="0"
-              step="1"
-              required
-              defaultValue={node?.sort ?? 0}
-            />
-          </Field>
-          <div className="span-2">
-            <div className="field">
-              <span>允许访问的权限分组</span>
-              <div className="row-wrap">
-                {groups.map((g) => (
-                  <label className="checkbox" key={g.id}>
-                    <input
-                      type="checkbox"
-                      disabled={!!parent}
-                      checked={(parent?.group_ids ?? selected).includes(g.id)}
-                      onChange={(e) =>
-                        setSelected((v) =>
-                          e.target.checked
-                            ? [...v, g.id]
-                            : v.filter((n) => n !== g.id),
-                        )
-                      }
-                    />
-                    {g.name}
-                  </label>
-                ))}
-              </div>
+        <div className="server-editor-body">
+          {error && <Alert>{error}</Alert>}
+          <section className="stack server-basic-fields">
+            <div className="server-name-rate">
+              <Field label="节点名称">
+                <Input
+                  name="name"
+                  required
+                  maxLength={100}
+                  defaultValue={node?.name ?? ""}
+                  placeholder="请输入节点名称"
+                />
+              </Field>
+              <Field label="基础倍率">
+                <Input
+                  name="rate"
+                  disabled={!!parent}
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.0001"
+                  required
+                  key={parent?.id ?? "independent"}
+                  defaultValue={
+                    (parent?.rate_bps ?? node?.rate_bps ?? 10000) / 10000
+                  }
+                />
+              </Field>
             </div>
-          </div>
-          <div className="row-wrap span-2">
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                name="enabled"
-                defaultChecked={node ? !!node.enabled : true}
-              />
-              启用节点
-            </label>
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                name="show"
-                defaultChecked={node ? !!node.show : true}
-              />
-              在订阅中显示
-            </label>
-          </div>
-          <div className="span-2">
-            {parent ? (
-              <p className="muted">
-                协议配置继承自「{parent.name}」（{parent.type.toUpperCase()}
-                ）。请编辑父节点修改。
-              </p>
-            ) : (
-              <ProtocolEditor
-                key={type}
-                type={type}
-                value={settings}
-                onChange={setSettings}
-                disabled={busy || nodeConfigLocked}
-                onLock={setProtocolLocked}
-              />
-            )}
-          </div>
-          {!parent && (
-            <div className="span-2">
-              <NodeConfigFields
-                value={settings.node}
-                onChange={(node) => setSettings({ ...settings, node })}
-                disabled={busy || protocolLocked}
-                onEditing={setNodeConfigLocked}
-              />
-            </div>
-          )}
-          <div className="span-2">
-            <NodeOperationFields
-              routes={routes}
-              selected={parent?.route_ids ?? routeIds}
-              onRoutes={setRouteIds}
+            <DynamicRateFields
               enabled={parent ? !!parent.rate_time_enable : rateEnabled}
               onEnabled={setRateEnabled}
               ranges={parent?.rate_time_ranges ?? ranges}
               onRanges={setRanges}
               disabled={busy || !!parent}
             />
-          </div>
+            <Field
+              label="流量限制（GB）"
+              hint="0 表示不限制。达到上限后停止提供订阅线路。"
+            >
+              <Input
+                name="transfer_enable"
+                disabled={!!parent}
+                type="number"
+                min="0"
+                max={Number.MAX_SAFE_INTEGER / 1024 ** 3}
+                step="any"
+                required
+                key={parent?.id ?? "independent"}
+                defaultValue={
+                  (parent?.transfer_enable ?? node?.transfer_enable ?? 0) /
+                  1024 ** 3
+                }
+                placeholder="0 表示不限制"
+              />
+            </Field>
+            <NodeTagsField value={tags} onChange={setTags} disabled={busy} />
+            <NodeGroupsField
+              groups={groups}
+              value={parent?.group_ids ?? selected}
+              onChange={setSelected}
+              disabled={busy || !!parent}
+            />
+            <Field label="节点地址">
+              <Input
+                name="host"
+                required
+                defaultValue={node?.host ?? ""}
+                placeholder="请输入节点域名或者IP"
+                maxLength={253}
+              />
+            </Field>
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor={`${formId}-port`}>连接端口</label>
+                <div className="server-port-control">
+                  <Input
+                    id={`${formId}-port`}
+                    aria-describedby={`${formId}-port-hint`}
+                    name="port"
+                    type="number"
+                    min="1"
+                    max="65535"
+                    required
+                    defaultValue={node?.port ?? 443}
+                  />
+                  <Button
+                    variant="ghost"
+                    disabled={!!parent}
+                    aria-label="同步到服务端口"
+                    title="同步到服务端口"
+                    onClick={() => {
+                      const input = document
+                        .getElementById(formId)
+                        ?.querySelector<HTMLInputElement>('[name="port"]');
+                      const target = document
+                        .getElementById(formId)
+                        ?.querySelector<HTMLInputElement>(
+                          '[name="server_port"]',
+                        );
+                      if (input && target) target.value = input.value;
+                    }}
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      aria-hidden="true"
+                    >
+                      <path d="M4 12h16m-6-6 6 6-6 6" />
+                    </svg>
+                  </Button>
+                </div>
+                <small id={`${formId}-port-hint`}>用户实际连接的端口。</small>
+              </div>
+              <Field label="服务端口" hint="服务器上的实际监听端口。">
+                <Input
+                  name="server_port"
+                  disabled={!!parent}
+                  type="number"
+                  min="1"
+                  max="65535"
+                  required
+                  key={parent?.id ?? "independent"}
+                  defaultValue={parent?.server_port ?? node?.server_port ?? 443}
+                />
+              </Field>
+            </div>
+          </section>
+          {parent ? (
+            <p className="muted">
+              协议配置继承自「{parent.name}」，请编辑父节点修改。
+            </p>
+          ) : (
+            <ProtocolEditor
+              key={type}
+              type={type}
+              value={settings}
+              onChange={setSettings}
+              disabled={busy || nodeConfigLocked}
+              onLock={setProtocolLocked}
+            />
+          )}
+          <section className="stack">
+            <Field
+              label="父级节点"
+              hint="子节点共享父节点的协议、权限组和流量规则。"
+            >
+              <select
+                value={parentId ?? ""}
+                disabled={busy || protocolLocked || nodeConfigLocked}
+                onChange={(event) =>
+                  setParentId(
+                    event.target.value ? Number(event.target.value) : null,
+                  )
+                }
+              >
+                <option value="">无</option>
+                {parents
+                  .filter(
+                    (item) => item.parent_id === null && item.id !== node?.id,
+                  )
+                  .map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name} · #{item.id}
+                    </option>
+                  ))}
+              </select>
+            </Field>
+            <NodeRoutesFields
+              routes={routes}
+              selected={parent?.route_ids ?? routeIds}
+              onRoutes={setRouteIds}
+              disabled={busy || !!parent}
+            />
+            <Field label="绑定服务器">
+              <select
+                name="machine_id"
+                disabled={!!parent}
+                defaultValue={node?.machine_id ?? ""}
+              >
+                <option value="">独立部署</option>
+                {machines.map((machine) => (
+                  <option key={machine.id} value={machine.id}>
+                    {machine.name}
+                    {machine.is_active ? "" : "（已停用）"}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <div className="server-setting-row">
+              <label className="server-setting-toggle">
+                <span>启用节点</span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="admin-status-switch"
+                  name="enabled"
+                  defaultChecked={node ? !!node.enabled : true}
+                />
+              </label>
+              <label className="server-setting-toggle">
+                <span>在订阅中显示</span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="admin-status-switch"
+                  name="show"
+                  defaultChecked={node ? !!node.show : true}
+                />
+              </label>
+            </div>
+          </section>
+          <details className="server-advanced-settings">
+            <summary>高级设置</summary>
+            <div className="stack">
+              <Field label="排序">
+                <Input
+                  name="sort"
+                  type="number"
+                  min="0"
+                  step="1"
+                  required
+                  defaultValue={node?.sort ?? 0}
+                />
+              </Field>
+              {!parent && (
+                <NodeConfigFields
+                  value={settings.node}
+                  onChange={(node) => setSettings({ ...settings, node })}
+                  disabled={busy || protocolLocked}
+                  onEditing={setNodeConfigLocked}
+                />
+              )}
+            </div>
+          </details>
         </div>
         <div className="modal-actions">
-          <Button variant="secondary" disabled={busy} onClick={onClose}>
+          <Button variant="ghost" disabled={busy} onClick={onClose}>
             取消
           </Button>
           <Button
@@ -421,7 +446,7 @@ function ServerEditor({
             loading={busy}
             disabled={protocolLocked || nodeConfigLocked}
           >
-            保存节点
+            提交
           </Button>
         </div>
       </form>
@@ -504,6 +529,16 @@ function Preview({
               : {}),
             ...(n.type === "hysteria2" ? { hysteria2: p.hysteria2 } : {}),
             ...(n.type === "tuic" ? { tuic: p.tuic } : {}),
+            ...(n.type === "anytls"
+              ? {
+                  anytls: {
+                    idle_session_check_interval:
+                      p.anytls.idle_session_check_interval,
+                    idle_session_timeout: p.anytls.idle_session_timeout,
+                    min_idle_session: p.anytls.min_idle_session,
+                  },
+                }
+              : {}),
           };
         });
       instance.postMessage({
@@ -718,7 +753,7 @@ export function ServersPage() {
               onClick={() => setEdit(null)}
             >
               <Icon name="plus" size={16} />
-              创建节点
+              添加节点
             </Button>
           </div>
         </div>
@@ -775,7 +810,7 @@ export function ServersPage() {
         <div className="admin-list-toolbar">
           <Input
             aria-label="搜索节点"
-            placeholder="搜索节点名称或地址..."
+            placeholder="搜索节点..."
             value={search}
             onChange={(event) => {
               setSearch(event.target.value);

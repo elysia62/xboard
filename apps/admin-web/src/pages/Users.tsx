@@ -314,6 +314,11 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
                           <div className="admin-card-value">
                             <span
                               className="admin-user-device-count"
+                              title={
+                                u.device_limit > 0
+                                  ? `最多可同时在线 ${u.device_limit} 台设备`
+                                  : "无设备数限制"
+                              }
                               data-limit={
                                 u.device_limit > 0 &&
                                 u.online_count >= u.device_limit
@@ -337,7 +342,7 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
                               {u.archived_at !== null
                                 ? "已归档"
                                 : u.banned
-                                  ? "已封禁"
+                                  ? "封禁"
                                   : "正常"}
                             </span>
                           </div>

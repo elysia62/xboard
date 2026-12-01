@@ -11,6 +11,7 @@ export { normalizeHysteriaPorts } from "./hysteria2";
 import {
   echSettings,
   echPrivateKey,
+  echKeyPath,
   encryptionSettings,
   tlsDnsName,
 } from "./advanced-tls";
@@ -99,7 +100,7 @@ export const x25519Key = z.string().refine((value) => {
     return false;
   }
 }, "X25519 密钥必须是 32 字节的无填充 Base64URL");
-export const tlsSettings = z.object({
+export const tlsSettings = z.strictObject({
   enabled: z.boolean().default(false),
   server_name: clean(253).default(""),
   insecure: z.boolean().default(false),
@@ -109,7 +110,7 @@ export const tlsSettings = z.object({
     .max(3)
     .default([]),
   fingerprint: z
-    .enum(["", "chrome", "firefox", "safari", "edge", "random"])
+    .enum(["", "chrome", "firefox", "safari", "ios", "edge", "random"])
     .default(""),
   reality_public_key: x25519Key.default(""),
   reality_short_id: z
@@ -125,7 +126,9 @@ const transportText = (max: number) =>
   );
 export const transportSettings = z
   .strictObject({
-    kind: z.enum(["tcp", "ws", "grpc", "httpupgrade", "xhttp"]).default("tcp"),
+    kind: z
+      .enum(["tcp", "ws", "grpc", "httpupgrade", "xhttp", "h2"])
+      .default("tcp"),
     path: transportText(1024)
       .refine(
         (value) => new TextEncoder().encode(value).length <= 2048,
@@ -133,6 +136,7 @@ export const transportSettings = z
       )
       .default("/"),
     host: transportText(253).default(""),
+    hosts: z.array(transportText(253).min(1)).max(16).default([]),
     service_name: transportText(128).default(""),
     max_early_data: safeInt.max(4096).default(0),
     early_data_header_name: z.enum(["", "Sec-WebSocket-Protocol"]).default(""),
@@ -144,7 +148,7 @@ export const transportSettings = z
   .superRefine((value, ctx) => {
     const issue = (field: string, message: string) =>
       ctx.addIssue({ code: "custom", path: [field], message });
-    if (["ws", "httpupgrade", "xhttp"].includes(value.kind)) {
+    if (["ws", "httpupgrade", "xhttp", "h2"].includes(value.kind)) {
       if (!value.path.startsWith("/") || /[\s#]/u.test(value.path))
         issue("path", "HTTP 传输路径必须以 / 开头，不能包含空白或片段");
       if (
@@ -154,11 +158,30 @@ export const transportSettings = z
         issue("host", "Host 仅接受主机名或 IP 与可选端口");
     }
     // Clients and node cores disagree whether a query belongs to URL.Path here.
-    if (value.kind === "httpupgrade" && /[?%]/u.test(value.path))
+    if (["httpupgrade", "h2"].includes(value.kind) && /[?%]/u.test(value.path))
       issue(
         "path",
-        "HTTPUpgrade 路径不支持查询参数或百分号编码，请使用普通路径",
+        "HTTPUpgrade/H2 路径不支持查询参数或百分号编码，请使用普通路径",
       );
+    if (value.kind === "h2") {
+      if (value.host) issue("host", "H2 请使用 Host 列表");
+      if (
+        new Set(
+          value.hosts.map((host) =>
+            host.replace(/[A-Z]/g, (letter) => letter.toLowerCase()),
+          ),
+        ).size !== value.hosts.length
+      )
+        issue("hosts", "H2 Host 不能重复");
+      if (
+        value.hosts.some(
+          (host) =>
+            /[\s,\\/=?#@;]/u.test(host) ||
+            new TextEncoder().encode(host).length > 253,
+        )
+      )
+        issue("hosts", "H2 Host 仅接受主机名或 IP 与可选端口");
+    } else if (value.hosts.length) issue("hosts", "Host 列表只能用于 H2 传输");
     // Xray/Mihomo interpret ed in the path as early data. Keep one explicit source.
     if (
       value.kind === "ws" &&
@@ -193,13 +216,13 @@ export const ss2022Cipher = z.enum([
   "2022-blake3-aes-128-gcm",
   "2022-blake3-aes-256-gcm",
 ]);
-export const ss2022Settings = z.object({
+export const ss2022Settings = z.strictObject({
   server_key: z.string().max(44).default(""),
 });
 export const hysteria2Settings = z
   .strictObject({
     obfs: z
-      .object({
+      .strictObject({
         enabled: z.boolean().default(false),
         password: clean(256)
           .refine(
@@ -222,11 +245,26 @@ export const hysteria2Settings = z
         message: "未启用端口跳跃时，间隔须保持默认 30 秒",
       });
   });
-export const tuicSettings = z.object({
+const durationSeconds = z
+  .string()
+  .regex(/^[1-9][0-9]{0,4}s$/, "请输入 1–86400 秒，如 30s")
+  .refine(
+    (value) => Number(value.slice(0, -1)) <= 86400,
+    "时长不能超过 86400 秒",
+  );
+export const tuicSettings = z.strictObject({
   congestion_control: z.enum(["bbr", "cubic", "new_reno"]).default("bbr"),
   udp_relay_mode: z.enum(["native", "quic"]).default("native"),
+  heartbeat: durationSeconds.default("10s"),
+  zero_rtt_handshake: z.boolean().default(false),
 });
-export const anytlsSettings = z.object({
+export const anytlsClientSettings = z.strictObject({
+  idle_session_check_interval: durationSeconds.default("30s"),
+  idle_session_timeout: durationSeconds.default("30s"),
+  min_idle_session: safeInt.max(1024).default(0),
+});
+export const anytlsSettings = z.strictObject({
+  ...anytlsClientSettings.shape,
   padding_scheme: z
     .array(clean(256))
     .max(33)
@@ -273,6 +311,7 @@ export const protocolSettings = z.strictObject({
   cipher: z
     .enum([
       "aes-128-gcm",
+      "aes-192-gcm",
       "aes-256-gcm",
       "chacha20-ietf-poly1305",
       ...ss2022Cipher.options,
@@ -282,6 +321,7 @@ export const protocolSettings = z.strictObject({
   reality_private_key: x25519Key.default(""),
   reality_server_port: z.number().int().min(1).max(65535).default(443),
   ech_private_key: echPrivateKey,
+  ech_key_path: echKeyPath,
   encryption: encryptionSettings.prefault({}),
   ss2022: ss2022Settings.prefault({}),
   sip003: sip003Settings.prefault({}),
@@ -322,6 +362,16 @@ export const serverInput = z
   })
   .superRefine((v, ctx) => {
     const p = v.protocol_settings;
+    if (
+      p.tls.fingerprint === "ios" &&
+      (!p.tls.enabled ||
+        !["vmess", "vless", "trojan", "anytls"].includes(v.type))
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["protocol_settings", "tls", "fingerprint"],
+        message: "iOS 指纹仅支持启用 TLS 的 VMess/VLESS/Trojan/AnyTLS",
+      });
     const nodeError = nodeConfigCombinationError(p.node, {
       type: v.type,
       tlsEnabled: p.tls.enabled || p.sip003.tls,
@@ -357,6 +407,7 @@ export const serverInput = z
         t.kind !== "tcp" ||
         t.path !== "/" ||
         t.host ||
+        t.hosts.length ||
         t.service_name ||
         t.max_early_data ||
         t.early_data_header_name ||
@@ -394,6 +445,12 @@ export const serverInput = z
         path: ["protocol_settings", "sip003"],
         message: "SIP003 只能用于 Shadowsocks 节点",
       });
+    if (p.sip003.enabled && p.cipher === "aes-192-gcm")
+      ctx.addIssue({
+        code: "custom",
+        path: ["protocol_settings", "sip003"],
+        message: "AES-192-GCM 使用 Sing-box 节点入站，不能叠加 SIP003 插件",
+      });
     if (p.tls.ech.enabled) {
       if (
         !["vmess", "vless", "trojan", "anytls"].includes(v.type) ||
@@ -408,13 +465,19 @@ export const serverInput = z
           message:
             "ECH 仅支持 VMess/VLESS/Trojan/AnyTLS 的 TLS，须验证证书、填写 SNI 域名且不能叠加 Reality",
         });
-      if (p.tls.ech.config && !p.ech_private_key)
+      if (p.ech_private_key && p.ech_key_path)
+        ctx.addIssue({
+          code: "custom",
+          path: ["protocol_settings", "ech_key_path"],
+          message: "ECH 密钥内容与文件路径只能填写一种",
+        });
+      if (p.tls.ech.config && !p.ech_private_key && !p.ech_key_path)
         ctx.addIssue({
           code: "custom",
           path: ["protocol_settings", "ech_private_key"],
-          message: "静态 ECH 配置需要配对的服务端密钥",
+          message: "静态 ECH 配置需要配对的服务端密钥或节点密钥文件路径",
         });
-    } else if (p.ech_private_key)
+    } else if (p.ech_private_key || p.ech_key_path)
       ctx.addIssue({
         code: "custom",
         path: ["protocol_settings", "ech_private_key"],
@@ -435,10 +498,16 @@ export const serverInput = z
         path: ["protocol_settings", "transport", "kind"],
         message: "XHTTP 仅支持 VMess、VLESS 和 Trojan",
       });
-    if (v.type !== "anytls" && p.anytls.padding_scheme.length)
+    if (
+      v.type !== "anytls" &&
+      (p.anytls.padding_scheme.length ||
+        p.anytls.idle_session_check_interval !== "30s" ||
+        p.anytls.idle_session_timeout !== "30s" ||
+        p.anytls.min_idle_session !== 0)
+    )
       ctx.addIssue({
         code: "custom",
-        message: "AnyTLS 填充只能用于 AnyTLS 节点",
+        message: "AnyTLS 参数只能用于 AnyTLS 节点",
         path: ["protocol_settings", "anytls"],
       });
     if (
@@ -507,7 +576,9 @@ export const serverInput = z
     if (
       v.type !== "tuic" &&
       (p.tuic.congestion_control !== "bbr" ||
-        p.tuic.udp_relay_mode !== "native")
+        p.tuic.udp_relay_mode !== "native" ||
+        p.tuic.heartbeat !== "10s" ||
+        p.tuic.zero_rtt_handshake)
     )
       ctx.addIssue({
         code: "custom",
@@ -595,6 +666,33 @@ export const serverInput = z
           message: "VMess/Trojan XHTTP 的通用 URI 无法表达 ECH",
         });
     }
+    if (
+      p.transport.kind === "h2" &&
+      (!["vmess", "vless", "trojan"].includes(v.type) ||
+        p.node.kernel_type !== "singbox" ||
+        !p.tls.enabled ||
+        p.tls.alpn.length > 1 ||
+        p.tls.alpn.some((alpn) => alpn !== "h2") ||
+        reality ||
+        p.flow ||
+        p.encryption.enabled)
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["protocol_settings", "transport"],
+        message:
+          "H2 需要 Sing-box 内核、VMess/VLESS/Trojan、TLS，ALPN 仅 h2 或留空，不能叠加 Reality、Vision 或 VLESS 新加密",
+      });
+    if (
+      v.type === "shadowsocks" &&
+      p.cipher === "aes-192-gcm" &&
+      p.node.kernel_type !== "singbox"
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["protocol_settings", "cipher"],
+        message: "AES-192-GCM 需要 Sing-box 节点内核",
+      });
     if (
       ["hysteria2", "tuic", "shadowsocks", "anytls", "naive"].includes(
         v.type,
@@ -696,6 +794,7 @@ export interface SubscriptionNode {
   multiplex?: z.infer<typeof multiplexSettings>;
   hysteria2?: z.infer<typeof hysteria2Settings>;
   tuic?: z.infer<typeof tuicSettings>;
+  anytls?: z.infer<typeof anytlsClientSettings>;
 }
 export interface SubscriptionInput {
   format: z.infer<typeof format>;

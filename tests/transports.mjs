@@ -317,17 +317,17 @@ try {
     const page = await context.newPage();
     page.on("pageerror", (e) => failures.push(e.message));
     await page.goto(server.origin + "/admin/servers");
-    await page.getByRole("button", { name: "创建节点", exact: true }).click();
+    await page.getByRole("button", { name: "添加节点", exact: true }).click();
     await page.locator('[name="name"]').fill("Browser transport");
     await page.locator('[name="host"]').fill("browser.example.test");
-    await page.getByLabel("传输方式", { exact: true }).selectOption("xhttp");
+    await page.getByLabel("传输协议", { exact: true }).selectOption("xhttp");
     await page
       .getByLabel("HTTP 传输路径", { exact: true })
       .fill("/browser-xhttp");
     await page
       .getByLabel("XHTTP 模式", { exact: true })
       .selectOption("packet-up");
-    await page.getByRole("button", { name: "保存节点", exact: true }).click();
+    await page.getByRole("button", { name: "提交", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     let saved = (await list()).find((n) => n.name === "Browser transport");
     assert.equal(saved.protocol_settings.transport.mode, "packet-up");
@@ -345,19 +345,19 @@ try {
       "packet-up",
     );
     await page
-      .getByLabel("传输方式", { exact: true })
+      .getByLabel("传输协议", { exact: true })
       .selectOption("httpupgrade");
     await page
       .getByLabel("HTTP 传输路径", { exact: true })
       .fill("/browser-upgrade");
-    await page.getByRole("button", { name: "保存节点", exact: true }).click();
+    await page.getByRole("button", { name: "提交", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     saved = (await list()).find((n) => n.id === saved.id);
     assert.equal(saved.protocol_settings.transport.kind, "httpupgrade");
     assert.equal(saved.protocol_settings.transport.mode, "auto");
     await page.setViewportSize({ width: 390, height: 844 });
     await edit();
-    await page.getByLabel("传输方式", { exact: true }).selectOption("ws");
+    await page.getByLabel("传输协议", { exact: true }).selectOption("ws");
     await page.getByLabel("Early Data 字节数", { exact: true }).fill("2048");
     await page
       .getByLabel("WebSocket 路径", { exact: true })
@@ -377,7 +377,7 @@ try {
       ),
       true,
     );
-    await page.getByRole("button", { name: "保存节点", exact: true }).click();
+    await page.getByRole("button", { name: "提交", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await context.addCookies(cookie(h.tokens[1]));
     await page.goto(server.origin + "/subscription");

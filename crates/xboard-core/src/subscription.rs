@@ -34,6 +34,23 @@ fn authority(n: &Node) -> String {
         format!("{}:{}", n.host, n.port)
     }
 }
+
+fn duration_seconds(value: &str) -> CoreResult<u32> {
+    let digits = value
+        .strip_suffix('s')
+        .ok_or("Duration requires whole seconds with an s suffix")?;
+    if digits.is_empty() || digits.starts_with('0') || !digits.bytes().all(|v| v.is_ascii_digit()) {
+        return Err("Duration must be a canonical integer between 1s and 86400s".into());
+    }
+    let seconds = digits
+        .parse::<u32>()
+        .map_err(|_| "Duration exceeds its limit")?;
+    if seconds > 86400 {
+        return Err("Duration must be between 1s and 86400s".into());
+    }
+    Ok(seconds)
+}
+
 fn validate(n: &Node) -> CoreResult<()> {
     crate::basic_proxies::validate(n)?;
     crate::hysteria2::ranges(&n.hysteria2)?;
@@ -41,6 +58,11 @@ fn validate(n: &Node) -> CoreResult<()> {
     crate::sip003::validate(&n.sip003)?;
     if n.sip003.enabled && n.protocol != Protocol::Shadowsocks {
         return Err("SIP003 requires Shadowsocks".into());
+    }
+    if n.sip003.enabled && n.cipher == "aes-192-gcm" {
+        return Err(
+            "AES-192-GCM requires a Sing-box node, whose inbound does not support SIP003".into(),
+        );
     }
     crate::advanced_tls::validate_vless_encryption(&n.encryption)?;
     if n.encryption != "none" && n.protocol != Protocol::Vless {
@@ -77,6 +99,20 @@ fn validate(n: &Node) -> CoreResult<()> {
     {
         return Err("Unsupported ALPN value".into());
     }
+    if !["", "chrome", "firefox", "safari", "edge", "random", "ios"]
+        .contains(&n.tls.fingerprint.as_str())
+    {
+        return Err("Unsupported TLS fingerprint".into());
+    }
+    if n.tls.fingerprint == "ios"
+        && (!n.tls.enabled
+            || !matches!(
+                n.protocol,
+                Protocol::Vmess | Protocol::Vless | Protocol::Trojan | Protocol::Anytls
+            ))
+    {
+        return Err("iOS fingerprint requires TLS on VMess, VLESS, Trojan or AnyTLS".into());
+    }
     if n.host.is_empty()
         || n.host.len() > 253
         || n.port == 0
@@ -103,6 +139,7 @@ fn validate(n: &Node) -> CoreResult<()> {
     if n.protocol == Protocol::Shadowsocks
         && ![
             "aes-128-gcm",
+            "aes-192-gcm",
             "aes-256-gcm",
             "chacha20-ietf-poly1305",
             "2022-blake3-aes-128-gcm",
@@ -143,6 +180,15 @@ fn validate(n: &Node) -> CoreResult<()> {
     }
     if n.protocol != Protocol::Tuic && n.tuic != TuicSettings::default() {
         return Err("TUIC settings require a TUIC node".into());
+    }
+    duration_seconds(&n.tuic.heartbeat)?;
+    duration_seconds(&n.anytls.idle_session_check_interval)?;
+    duration_seconds(&n.anytls.idle_session_timeout)?;
+    if n.anytls.min_idle_session > 1024 {
+        return Err("AnyTLS min_idle_session must not exceed 1024".into());
+    }
+    if n.protocol != Protocol::Anytls && n.anytls != AnytlsSettings::default() {
+        return Err("AnyTLS settings require an AnyTLS node".into());
     }
     if matches!(
         n.protocol,
@@ -198,7 +244,7 @@ fn validate(n: &Node) -> CoreResult<()> {
 
 fn validate_transport(n: &Node) -> CoreResult<()> {
     let t = &n.transport;
-    if !["", "tcp", "ws", "grpc", "httpupgrade", "xhttp"].contains(&t.kind.as_str()) {
+    if !["", "tcp", "ws", "grpc", "httpupgrade", "xhttp", "h2"].contains(&t.kind.as_str()) {
         return Err("Unsupported transport".into());
     }
     if t.path.encode_utf16().count() > 1024
@@ -208,7 +254,7 @@ fn validate_transport(n: &Node) -> CoreResult<()> {
     {
         return Err("Transport field exceeds its size limit".into());
     }
-    if ["ws", "httpupgrade", "xhttp"].contains(&t.kind.as_str()) {
+    if ["ws", "httpupgrade", "xhttp", "h2"].contains(&t.kind.as_str()) {
         if !t.path.starts_with('/')
             || t.path
                 .chars()
@@ -225,6 +271,49 @@ fn validate_transport(n: &Node) -> CoreResult<()> {
         {
             return Err("Invalid HTTP transport Host".into());
         }
+    }
+    if t.kind == "h2" {
+        if !matches!(
+            n.protocol,
+            Protocol::Vmess | Protocol::Vless | Protocol::Trojan
+        ) || !n.tls.enabled
+            || !n.flow.is_empty()
+            || n.encryption != "none"
+            || !n.tls.reality_public_key.is_empty()
+            || !n.tls.reality_short_id.is_empty()
+            || (!n.tls.alpn.is_empty() && n.tls.alpn != ["h2"])
+        {
+            return Err(
+                "H2 requires VMess/VLESS/Trojan with TLS, default or h2 ALPN, no Reality, Vision or VLESS Encryption"
+                    .into(),
+            );
+        }
+        if !t.host.is_empty() || t.path.contains(['?', '%']) {
+            return Err(
+                "H2 uses hosts instead of host; its path cannot contain a query or percent escapes"
+                    .into(),
+            );
+        }
+        if t.hosts.len() > 16 {
+            return Err("H2 accepts at most 16 Hosts".into());
+        }
+        let mut hosts = std::collections::HashSet::new();
+        for host in &t.hosts {
+            if host.is_empty()
+                || host.len() > 253
+                || host.chars().any(|c| {
+                    c.is_control()
+                        || c.is_whitespace()
+                        || c == '\u{feff}'
+                        || ",\\/=?#@;".contains(c)
+                })
+                || !hosts.insert(host.to_ascii_lowercase())
+            {
+                return Err("H2 Hosts must be valid, unique HTTP host names".into());
+            }
+        }
+    } else if !t.hosts.is_empty() {
+        return Err("Transport hosts is valid only for H2".into());
     }
     if t.kind == "ws"
         && t.path.split_once('?').is_some_and(|(_, query)| {
@@ -366,6 +455,34 @@ fn extended_supported(format: Format, n: &Node) -> bool {
 }
 
 fn supported(format: Format, n: &Node) -> bool {
+    // Mihomo 1.19.34 VLESS H2 fails UDP against Sing-box 1.14.6 with both
+    // XUDP and packetaddr. Trojan has no H2 implementation in that client.
+    if n.transport.kind == "h2"
+        && !(format == Format::SingBox
+            || (format == Format::Clash && n.protocol == Protocol::Vmess))
+    {
+        return false;
+    }
+    if n.cipher == "aes-192-gcm"
+        && n.protocol == Protocol::Shadowsocks
+        && !matches!(
+            format,
+            Format::Clash | Format::SingBox | Format::Base64 | Format::Shadowsocks
+        )
+    {
+        return false;
+    }
+    if n.tls.fingerprint == "ios"
+        && !matches!(format, Format::Clash | Format::SingBox | Format::Base64)
+    {
+        return false;
+    }
+    if ((n.protocol == Protocol::Tuic && (n.tuic.heartbeat != "10s" || n.tuic.zero_rtt_handshake))
+        || (n.protocol == Protocol::Anytls && n.anytls != AnytlsSettings::default()))
+        && !matches!(format, Format::Clash | Format::SingBox)
+    {
+        return false;
+    }
     if !crate::multiplex::supported(n, format) {
         return false;
     }
@@ -577,10 +694,11 @@ pub fn render(mut input: SubscriptionInput) -> CoreResult<SubscriptionOutput> {
         if supported(input.format, n) && ech_dns_supported {
             selected.push(n);
         } else {
-            warnings.push(format!(
-                "Node {} is unsupported by this client profile",
-                n.id
-            ));
+            warnings.push(if n.transport.kind == "h2" && input.format == Format::Clash && n.protocol == Protocol::Vless {
+                format!("Node {}: Mihomo VLESS H2 is excluded because UDP interoperability with the supported Sing-box server failed; use Sing-box", n.id)
+            } else {
+                format!("Node {} is unsupported by this client profile", n.id)
+            });
         }
     }
     let c = &input.credential;
@@ -613,6 +731,17 @@ pub fn render(mut input: SubscriptionInput) -> CoreResult<SubscriptionOutput> {
                         let mut proxy = clash(n, c);
                         if n.protocol == Protocol::Tuic {
                             proxy["version"] = json!(5);
+                            proxy.as_object_mut().unwrap().remove("heartbeat-interval");
+                            proxy.as_object_mut().unwrap().remove("reduce-rtt");
+                        }
+                        if n.protocol == Protocol::Anytls {
+                            for field in [
+                                "idle-session-check-interval",
+                                "idle-session-timeout",
+                                "min-idle-session",
+                            ] {
+                                proxy.as_object_mut().unwrap().remove(field);
+                            }
                         }
                         if n.protocol == Protocol::Vless {
                             proxy.as_object_mut().unwrap().remove("servername");
@@ -787,7 +916,18 @@ fn clash(n: &Node, c: &str) -> Value {
     if n.protocol == Protocol::Tuic {
         v["congestion-controller"] = json!(n.tuic.congestion_control);
         v["udp-relay-mode"] = json!(n.tuic.udp_relay_mode);
+        v["heartbeat-interval"] =
+            json!(duration_seconds(&n.tuic.heartbeat).expect("validated duration") * 1000);
+        v["reduce-rtt"] = json!(n.tuic.zero_rtt_handshake);
         v["alpn"] = json!(["h3"]);
+    }
+    if n.protocol == Protocol::Anytls {
+        v["idle-session-check-interval"] = json!(
+            duration_seconds(&n.anytls.idle_session_check_interval).expect("validated duration")
+        );
+        v["idle-session-timeout"] =
+            json!(duration_seconds(&n.anytls.idle_session_timeout).expect("validated duration"));
+        v["min-idle-session"] = json!(n.anytls.min_idle_session);
     }
     if n.protocol == Protocol::Hysteria2 {
         if !n.hysteria2.ports.is_empty() {
@@ -882,6 +1022,16 @@ fn clash(n: &Node, c: &str) -> Value {
         v["network"] = json!("grpc");
         v["grpc-opts"] = json!({"grpc-service-name":n.transport.service_name});
     }
+    if n.transport.kind == "h2" {
+        v["network"] = json!("h2");
+        let hosts = if n.transport.hosts.is_empty() {
+            vec![n.host.clone()]
+        } else {
+            n.transport.hosts.clone()
+        };
+        v["h2-opts"] = json!({"host":hosts,"path":n.transport.path});
+        v["alpn"] = json!(["h2"]);
+    }
     v
 }
 
@@ -939,6 +1089,13 @@ fn singbox(n: &Node, c: &str) -> Value {
     if n.protocol == Protocol::Tuic {
         v["congestion_control"] = json!(n.tuic.congestion_control);
         v["udp_relay_mode"] = json!(n.tuic.udp_relay_mode);
+        v["heartbeat"] = json!(n.tuic.heartbeat);
+        v["zero_rtt_handshake"] = json!(n.tuic.zero_rtt_handshake);
+    }
+    if n.protocol == Protocol::Anytls {
+        v["idle_session_check_interval"] = json!(n.anytls.idle_session_check_interval);
+        v["idle_session_timeout"] = json!(n.anytls.idle_session_timeout);
+        v["min_idle_session"] = json!(n.anytls.min_idle_session);
     }
     if n.protocol == Protocol::Hysteria2 {
         if n.hysteria2.obfs.enabled {
@@ -1003,6 +1160,15 @@ fn singbox(n: &Node, c: &str) -> Value {
     }
     if n.transport.kind == "grpc" {
         v["transport"] = json!({"type":"grpc","service_name":n.transport.service_name});
+    }
+    if n.transport.kind == "h2" {
+        let hosts = if n.transport.hosts.is_empty() {
+            vec![n.host.clone()]
+        } else {
+            n.transport.hosts.clone()
+        };
+        v["transport"] = json!({"type":"http","path":n.transport.path,"host":hosts});
+        v["tls"]["alpn"] = json!(["h2"]);
     }
     v
 }
@@ -1503,6 +1669,7 @@ mod tests {
                 sip003: Sip003::default(),
                 hysteria2: Hysteria2Settings::default(),
                 tuic: TuicSettings::default(),
+                anytls: AnytlsSettings::default(),
             }],
             include: vec![],
             exclude: vec![],
@@ -1783,6 +1950,7 @@ mod tests {
             f.nodes[0].tuic = TuicSettings {
                 congestion_control: "new_reno".into(),
                 udp_relay_mode: "quic".into(),
+                ..Default::default()
             };
             let result = render(f).unwrap();
             if matches!(format, Format::Base64) {

@@ -49,7 +49,7 @@ try {
   const list = () => h.api(A + "/server/manage/getNodes?all=1", 1);
   const get = async (name) => (await list()).find((n) => n.name === name);
   const save = async () => {
-    await button("保存节点").click();
+    await button("提交").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   };
   const edit = async (name) => {
@@ -60,25 +60,25 @@ try {
     await row.getByRole("button", { name: "编辑", exact: true }).click();
   };
   await page.goto(server.origin + "/admin/servers");
-  await button("创建节点").click();
+  await button("添加节点").click();
   await page.locator('[name="name"]').fill("XHTTP browser");
   await page.locator('[name="host"]').fill("node.example.test");
   await page.locator('[name="type"]').selectOption("vmess");
-  await field("传输方式").selectOption("xhttp");
-  await field("TLS 服务器名称（SNI）").fill("reality.example.test");
+  await field("传输协议").selectOption("xhttp");
+  await field("服务器名称指示(SNI)").fill("reality.example.test");
   await field("XHTTP 模式").selectOption("packet-up");
   await save();
   let n = await get("XHTTP browser");
   assert.equal(n.protocol_settings.transport.kind, "xhttp");
   await edit(n.name);
   await page.locator('[name="type"]').selectOption("trojan");
-  await expect(field("传输方式")).toHaveValue("xhttp");
+  await expect(field("传输协议")).toHaveValue("xhttp");
   await expect(check("启用 VLESS 新加密")).toHaveCount(0);
-  await check("启用 Reality").check();
-  await expect(field("传输方式")).toHaveValue("xhttp");
+  await field("安全性").selectOption("reality");
+  await expect(field("传输协议")).toHaveValue("xhttp");
   await button("生成 Reality 密钥对").click();
   await expect(field("Reality 公钥")).not.toHaveValue("");
-  await expect(field("传输方式")).toHaveValue("xhttp");
+  await expect(field("传输协议")).toHaveValue("xhttp");
   await field("Reality 握手目标端口").fill("9443");
   await save();
   n = await get(n.name);
@@ -88,7 +88,7 @@ try {
   assert.ok(n.protocol_settings.reality_private_key);
   await edit(n.name);
   await expect(field("Reality 握手目标端口")).toHaveValue("9443");
-  await expect(check("启用 Reality")).toBeChecked();
+  await expect(field("安全性")).toHaveValue("reality");
   await page.setViewportSize({ width: 390, height: 844 });
   await field("Reality 握手目标端口").scrollIntoViewIfNeeded();
   await mkdir("build/xhttp-protocols-browser", { recursive: true });
@@ -140,8 +140,8 @@ try {
   await page.goto(server.origin + "/admin/servers");
   await edit(n.name);
   await page.locator('[name="type"]').selectOption("vless");
-  await expect(field("传输方式")).toHaveValue("xhttp");
-  await expect(check("启用 Reality")).toBeChecked();
+  await expect(field("传输协议")).toHaveValue("xhttp");
+  await expect(field("安全性")).toHaveValue("reality");
   await save();
   await button("配置预览").click();
   await field("预览格式").selectOption("clash");
@@ -155,7 +155,7 @@ try {
   await button("关闭").click();
   await edit(n.name);
   await page.locator('[name="type"]').selectOption("vmess");
-  await expect(field("传输方式")).toHaveValue("xhttp");
+  await expect(field("传输协议")).toHaveValue("xhttp");
   await expect(field("Reality 公钥")).toHaveCount(0);
   await save();
   n = await get(n.name);

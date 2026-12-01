@@ -1,12 +1,302 @@
+/* Node editor: upstream max-w-xl, mono text-xs, 36px controls and 24px gutters. */
+:root[data-ui="admin"] .server-editor-dialog {
+  width: min(576px, calc(100vw - 32px));
+  max-height: 95dvh;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 16px;
+  font-family:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+    "Courier New", monospace;
+  font-size: 12px;
+  line-height: 18px;
+}
+.server-editor-dialog .modal-title {
+  position: relative;
+  margin: 0;
+  padding: 24px 56px 0 24px;
+  gap: 12px;
+  background: color-mix(in srgb, var(--surface) 20%, var(--card));
+}
+.server-editor-dialog .modal-title h2 {
+  font: inherit;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 28px;
+  letter-spacing: -0.45px;
+  flex: 1;
+}
+.server-editor-dialog .modal-title > select {
+  width: 150px;
+  height: 32px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-width: 2px;
+  font: inherit;
+  line-height: 16px;
+}
+.server-editor-dialog .modal-title > .icon-button {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  padding: 2px;
+}
+.server-editor-dialog .modal-description {
+  margin: 0;
+  padding: 8px 24px 16px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 20%, var(--card));
+}
+.server-editor-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: min(calc(75vh + 65px), calc(95dvh - 107px));
+}
+.server-editor-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+.server-editor-dialog .stack,
+.server-editor-dialog .form-grid {
+  gap: 16px;
+}
+.server-editor-dialog .field {
+  gap: 8px;
+}
+.server-editor-dialog .field > label,
+.server-editor-dialog .field > span,
+.server-editor-dialog legend {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+.server-editor-dialog .input,
+.server-editor-dialog select,
+.server-editor-dialog textarea {
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: transparent;
+}
+.server-editor-dialog .input,
+.server-editor-dialog select {
+  height: 36px;
+  min-height: 36px;
+}
+.server-editor-dialog small,
+.server-editor-dialog .tiny {
+  font-size: 11px;
+  line-height: 16.5px;
+}
+.server-editor-dialog h3,
+.server-editor-dialog h4 {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+}
+.server-editor-dialog .button {
+  font: inherit;
+  line-height: 16px;
+  min-height: 32px;
+  padding: 6px 12px;
+}
+.server-editor-dialog .server-name-rate {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 16px;
+}
+.server-collection-control {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
+  font-size: 12px;
+  line-height: 16px;
+}
+.server-collection-control:focus-within {
+  outline: 1px solid var(--primary);
+}
+.server-editor-dialog .server-collection-control > input {
+  flex: 1;
+  min-width: 0;
+  width: 120px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+}
+.server-collection-control > input::placeholder {
+  color: var(--muted);
+}
+.server-editor-dialog .server-collection-control > input:focus {
+  box-shadow: none;
+}
+.server-collection-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface);
+}
+.server-collection-chip > span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.server-collection-chip > button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.server-collection-chip > button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.server-group-picker {
+  position: relative;
+}
+.server-group-options {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  box-shadow: 0 4px 8px rgb(0 0 0 / 10%);
+  font-size: 12px;
+  line-height: 16px;
+}
+.server-group-options > [role="option"] {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 3px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.server-group-options > .active {
+  background: var(--surface);
+}
+.server-group-options > p {
+  padding: 8px;
+  text-align: center;
+}
+.server-setting-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.server-setting-toggle .admin-status-switch {
+  order: 1;
+  flex-shrink: 0;
+}
+.server-dynamic-rate .server-setting-toggle > span > small {
+  display: block;
+}
+.server-dynamic-rate .admin-status-switch {
+  transform: scale(0.9);
+  transform-origin: right center;
+}
+.server-setting-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+}
+.server-port-control {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.server-port-control > .input {
+  min-width: 0;
+}
+.server-editor-dialog .server-port-control > .button {
+  flex-shrink: 0;
+  width: 24px;
+  min-height: 24px;
+  height: 24px;
+  padding: 4px;
+}
+.server-editor-dialog .protocol-editor {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+}
+.server-editor-dialog .protocol-editor > .row-between {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.server-advanced-settings > summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.server-advanced-settings[open] > summary {
+  margin-bottom: 16px;
+}
+.server-editor-form > .modal-actions {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 16px 24px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 20%, var(--card));
+}
+.server-editor-form > .modal-actions > .button {
+  font-weight: 700;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+.server-editor-form > .modal-actions > [type="submit"] {
+  min-width: 88px;
+}
 @media (max-width: 640px) {
-  .servers-header .page-header {
-    flex-direction: column;
-    align-items: stretch;
+  :root[data-ui="admin"] .server-editor-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    border-radius: 0;
   }
-  .servers-header .page-action {
-    min-width: 0;
+  .server-editor-dialog .modal-title {
+    padding-right: 44px;
   }
-  .servers-header .page-action .row-wrap {
-    justify-content: flex-start;
+  .server-editor-dialog .modal-title > select {
+    width: 126px;
+  }
+  .server-editor-dialog .form-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

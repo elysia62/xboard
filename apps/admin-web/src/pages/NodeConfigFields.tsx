@@ -43,9 +43,7 @@ export function NodeConfigFields({
         {value.custom_routes.length} 条原生路由 · 证书：
         {value.cert_config?.cert_mode ?? "节点本地管理"}
       </p>
-      <p className="tiny muted">
-        这些配置仅供节点使用。目标内核必须与节点本地配置一致，此处不会远程切换内核。
-      </p>
+      <p className="tiny muted">内核类型须与节点一致；修改后由节点应用。</p>
       {!editing ? (
         <Button
           variant="secondary"

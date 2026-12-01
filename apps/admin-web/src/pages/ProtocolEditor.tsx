@@ -17,6 +17,7 @@ import { EchFields, VlessEncryptionFields } from "./AdvancedTlsFields";
 import { XhttpAdvancedFields } from "./XhttpAdvancedFields";
 import { Sip003Fields } from "./Sip003Fields";
 import { MultiplexFields } from "./MultiplexFields";
+import { AnyTlsClientFields, TuicClientFields } from "./ClientProtocolFields";
 
 type Protocol = AdminNode["type"];
 export const defaultProtocolSettings: ProtocolSettings = {
@@ -34,6 +35,7 @@ export const defaultProtocolSettings: ProtocolSettings = {
     kind: "tcp",
     path: "/",
     host: "",
+    hosts: [],
     service_name: "",
     max_early_data: 0,
     early_data_header_name: "",
@@ -45,6 +47,7 @@ export const defaultProtocolSettings: ProtocolSettings = {
   reality_private_key: "",
   reality_server_port: 443,
   ech_private_key: "",
+  ech_key_path: "",
   encryption: { enabled: false, encryption: "", decryption: "" },
   ss2022: { server_key: "" },
   multiplex: multiplexSettings.parse({}),
@@ -57,8 +60,18 @@ export const defaultProtocolSettings: ProtocolSettings = {
     ports: "",
     hop_interval: 30,
   },
-  tuic: { congestion_control: "bbr", udp_relay_mode: "native" },
-  anytls: { padding_scheme: [] },
+  tuic: {
+    congestion_control: "bbr",
+    udp_relay_mode: "native",
+    heartbeat: "10s",
+    zero_rtt_handshake: false,
+  },
+  anytls: {
+    padding_scheme: [],
+    idle_session_check_interval: "30s",
+    idle_session_timeout: "30s",
+    min_idle_session: 0,
+  },
 };
 export function settingsForProtocol(
   settings: ProtocolSettings,
@@ -120,6 +133,7 @@ export function settingsForProtocol(
   ) {
     value.tls.ech = structuredClone(defaultProtocolSettings.tls.ech);
     value.ech_private_key = "";
+    value.ech_key_path = "";
   }
   return value;
 }
@@ -184,6 +198,7 @@ export function ProtocolEditor({
         onChange({
           ...value,
           ech_private_key: result.key,
+          ech_key_path: "",
           reality_private_key: "",
           reality_server_port: 443,
           tls: {
@@ -205,6 +220,7 @@ export function ProtocolEditor({
           ...value,
           reality_private_key: result.private_key,
           ech_private_key: "",
+          ech_key_path: "",
           transport: ["tcp", "xhttp"].includes(value.transport.kind)
             ? value.transport
             : structuredClone(defaultProtocolSettings.transport),
@@ -256,9 +272,6 @@ export function ProtocolEditor({
       <div className="row-between">
         <div>
           <h3>协议参数</h3>
-          <p className="tiny muted">
-            表单与高级 JSON 使用同一份配置，保存节点后生效。
-          </p>
         </div>
         <Button
           variant="ghost"
@@ -293,10 +306,7 @@ export function ProtocolEditor({
           </Alert>
         )}
         {type === "anytls" && (
-          <Field
-            label="AnyTLS 填充方案"
-            hint="每行一项，留空使用节点默认。首行 stop=1..32，后续如 0=30-30、1=100-400。服务端会在连接时下发方案。"
-          >
+          <Field label="填充方案" hint="每行一条规则，留空使用默认方案。">
             <textarea
               rows={5}
               value={value.anytls.padding_scheme.join("\n")}
@@ -304,6 +314,7 @@ export function ProtocolEditor({
                 onChange({
                   ...value,
                   anytls: {
+                    ...value.anytls,
                     padding_scheme: event.target.value
                       ? event.target.value.split("\n")
                       : [],
@@ -315,23 +326,27 @@ export function ProtocolEditor({
           </Field>
         )}
         {type === "anytls" && (
-          <Alert kind="info">
-            AnyTLS 支持 Mihomo、Sing-box、Surge 和 Quantumult X。自定义 TLS
-            指纹或 ALPN 仅在可完整表达的格式中提供，其余订阅将提示跳过。
-          </Alert>
+          <AnyTlsClientFields
+            value={value.anytls}
+            onChange={(anytls) => onChange({ ...value, anytls })}
+          />
+        )}
+        {type === "anytls" && (
+          <p className="tiny muted">
+            支持 Mihomo、Sing-box、Surge 和 Quantumult
+            X；自定义参数以客户端支持情况为准。
+          </p>
         )}
         {type === "naive" && (
-          <Alert kind="info">
-            Naive 使用真正的 Sing-box Naive 出站，需要 1.13+ 及受支持的 Cronet
-            构建。Clash、Surge 和 Quantumult X 会跳过该协议。分享链接不支持独立
-            SNI，服务器地址请优先填写证书域名。
-          </Alert>
+          <p className="tiny muted">
+            需要支持 Cronet 的 Sing-box 1.13+，节点地址建议使用证书域名。
+          </p>
         )}
         {type === "shadowsocks" && (
           <>
             <Field
               label="Shadowsocks 加密算法"
-              hint="切换算法会清空服务端密钥。2022 算法需要节点与客户端共同支持。"
+              hint="切换算法会清空服务端密钥。"
             >
               <select
                 value={value.cipher}
@@ -340,12 +355,25 @@ export function ProtocolEditor({
                     ...value,
                     cipher: event.target.value as ProtocolSettings["cipher"],
                     ss2022: { server_key: "" },
+                    ...(event.target.value === "aes-192-gcm"
+                      ? {
+                          node: { ...value.node, kernel_type: "singbox" },
+                          sip003: structuredClone(
+                            defaultProtocolSettings.sip003,
+                          ),
+                        }
+                      : {}),
                   });
-                  setNotice("");
+                  setNotice(
+                    event.target.value === "aes-192-gcm"
+                      ? "AES-192-GCM 使用 Sing-box 节点内核，已关闭不兼容的 SIP003 传输。"
+                      : "",
+                  );
                 }}
               >
                 {[
                   "aes-128-gcm",
+                  "aes-192-gcm",
                   "aes-256-gcm",
                   "chacha20-ietf-poly1305",
                   "2022-blake3-aes-128-gcm",
@@ -402,45 +430,92 @@ export function ProtocolEditor({
             )}
             <Sip003Fields
               value={value.sip003}
-              disabled={locked}
+              disabled={locked || value.cipher === "aes-192-gcm"}
               onChange={(sip003) => onChange({ ...value, sip003 })}
             />
           </>
         )}
         {type !== "shadowsocks" && (
           <>
-            <div className="row-wrap">
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={value.tls.enabled}
+            <div className="form-grid">
+              <Field label="安全性">
+                <select
+                  value={
+                    realityEnabled
+                      ? "reality"
+                      : value.tls.enabled
+                        ? "tls"
+                        : "none"
+                  }
                   disabled={
-                    ["trojan", "hysteria2", "tuic", "anytls", "naive"].includes(
-                      type,
-                    ) || realityEnabled
+                    !["vless", "trojan"].includes(type) &&
+                    ["hysteria2", "tuic", "anytls", "naive"].includes(type)
                   }
                   onChange={(event) => {
+                    const reality = event.target.value === "reality";
+                    const enabled = event.target.value !== "none";
+                    setRealityEnabled(reality);
+                    setNotice("");
                     onChange({
                       ...value,
+                      reality_private_key: "",
+                      reality_server_port: 443,
+                      ech_private_key:
+                        reality || !enabled ? "" : value.ech_private_key,
+                      ech_key_path:
+                        reality || !enabled ? "" : value.ech_key_path,
+                      transport:
+                        reality &&
+                        !["tcp", "xhttp"].includes(value.transport.kind)
+                          ? structuredClone(defaultProtocolSettings.transport)
+                          : value.transport,
+                      flow:
+                        !enabled || value.transport.kind !== "tcp"
+                          ? ""
+                          : value.flow,
                       tls: {
                         ...value.tls,
-                        enabled: event.target.checked,
-                        ...(basicProxy && !event.target.checked
-                          ? { server_name: "", insecure: false }
-                          : {}),
-                        ech: event.target.checked
-                          ? value.tls.ech
-                          : structuredClone(defaultProtocolSettings.tls.ech),
+                        enabled,
+                        ...(basicProxy && !enabled ? { server_name: "" } : {}),
+                        insecure:
+                          reality || !enabled ? false : value.tls.insecure,
+                        reality_public_key: "",
+                        reality_short_id: "",
+                        alpn:
+                          reality && value.transport.kind === "xhttp"
+                            ? []
+                            : value.tls.alpn,
+                        ech:
+                          reality || !enabled
+                            ? structuredClone(defaultProtocolSettings.tls.ech)
+                            : value.tls.ech,
+                        fingerprint: reality
+                          ? value.tls.fingerprint || "chrome"
+                          : value.tls.fingerprint,
                       },
-                      ech_private_key: event.target.checked
-                        ? value.ech_private_key
-                        : "",
-                      flow: event.target.checked ? value.flow : "",
                     });
                   }}
-                />
-                启用 TLS
-              </label>
+                >
+                  <option
+                    value="none"
+                    disabled={
+                      [
+                        "trojan",
+                        "hysteria2",
+                        "tuic",
+                        "anytls",
+                        "naive",
+                      ].includes(type) || value.transport.kind === "h2"
+                    }
+                  >
+                    无
+                  </option>
+                  <option value="tls">TLS</option>
+                  {["vless", "trojan"].includes(type) && (
+                    <option value="reality">Reality</option>
+                  )}
+                </select>
+              </Field>
               <label className="check-row">
                 <input
                   type="checkbox"
@@ -453,14 +528,14 @@ export function ProtocolEditor({
                   }
                   onChange={(event) => tls({ insecure: event.target.checked })}
                 />
-                跳过证书验证
+                允许不安全连接
               </label>
             </div>
             {value.tls.enabled && (
               <div className="form-grid">
                 <Field
-                  label="TLS 服务器名称（SNI）"
-                  hint="填写证书对应域名；Reality 填写握手目标的服务器名称。"
+                  label="服务器名称指示(SNI)"
+                  hint="不使用请留空；Reality 填写伪装站点。"
                 >
                   <Input
                     value={value.tls.server_name}
@@ -490,6 +565,7 @@ export function ProtocolEditor({
                         "chrome",
                         "firefox",
                         "safari",
+                        "ios",
                         "edge",
                         "random",
                       ].map((fingerprint) => (
@@ -515,7 +591,10 @@ export function ProtocolEditor({
                             <input
                               type="checkbox"
                               checked={value.tls.alpn.includes(alpn)}
-                              disabled={type === "naive"}
+                              disabled={
+                                type === "naive" ||
+                                (value.transport.kind === "h2" && alpn !== "h2")
+                              }
                               onChange={(event) =>
                                 tls({
                                   alpn: event.target.checked
@@ -550,6 +629,7 @@ export function ProtocolEditor({
                   onChange({
                     ...value,
                     ech_private_key: "",
+                    ech_key_path: "",
                     reality_private_key: enabled
                       ? ""
                       : value.reality_private_key,
@@ -587,7 +667,7 @@ export function ProtocolEditor({
         )}
         {transportSupported && (
           <div className="form-grid">
-            <Field label="传输方式">
+            <Field label="传输协议">
               <select
                 value={value.transport.kind}
                 onChange={(event) => {
@@ -597,6 +677,15 @@ export function ProtocolEditor({
                     ...value,
                     transport: { ...defaultProtocolSettings.transport, kind },
                     flow: kind === "tcp" ? value.flow : "",
+                    ...(kind === "h2"
+                      ? {
+                          node: { ...value.node, kernel_type: "singbox" },
+                          tls: { ...value.tls, enabled: true, alpn: ["h2"] },
+                          encryption: structuredClone(
+                            defaultProtocolSettings.encryption,
+                          ),
+                        }
+                      : {}),
                   });
                 }}
               >
@@ -607,13 +696,18 @@ export function ProtocolEditor({
                 <option value="grpc" disabled={realityEnabled}>
                   gRPC
                 </option>
+                <option value="h2" disabled={realityEnabled}>
+                  HTTP/2
+                </option>
                 <option value="httpupgrade" disabled={realityEnabled}>
                   HTTPUpgrade
                 </option>
                 <option value="xhttp">XHTTP</option>
               </select>
             </Field>
-            {["ws", "httpupgrade", "xhttp"].includes(value.transport.kind) && (
+            {["ws", "httpupgrade", "xhttp", "h2"].includes(
+              value.transport.kind,
+            ) && (
               <>
                 <Field
                   label={
@@ -626,7 +720,9 @@ export function ProtocolEditor({
                       ? "使用普通路径，不支持查询参数或百分号编码。"
                       : value.transport.kind === "ws"
                         ? "含查询参数的线路不会出现在 Sing-box 订阅中；Early Data 请使用下方字段。"
-                        : "含查询参数的线路仅提供通用 URI，不会出现在 Clash/Mihomo 订阅中。"
+                        : value.transport.kind === "h2"
+                          ? "使用普通路径，不支持查询参数或百分号编码。"
+                          : "含查询参数的线路仅提供通用 URI，不会出现在 Clash/Mihomo 订阅中。"
                   }
                 >
                   <Input
@@ -644,34 +740,56 @@ export function ProtocolEditor({
                     placeholder="/"
                   />
                 </Field>
-                <Field
-                  label={
-                    value.transport.kind === "ws"
-                      ? "WebSocket Host"
-                      : "HTTP Host"
-                  }
-                >
-                  <Input
-                    value={value.transport.host}
-                    onChange={(event) =>
-                      onChange({
-                        ...value,
-                        transport: {
-                          ...value.transport,
-                          host: event.target.value,
-                        },
-                      })
+                {value.transport.kind === "h2" ? (
+                  <Field
+                    label="HTTP/2 Host 列表"
+                    hint="每行一个主机名，最多 16 个；留空使用连接地址。"
+                  >
+                    <textarea
+                      rows={3}
+                      value={value.transport.hosts.join("\n")}
+                      onChange={(event) =>
+                        onChange({
+                          ...value,
+                          transport: {
+                            ...value.transport,
+                            hosts: event.target.value
+                              ? event.target.value.split("\n")
+                              : [],
+                          },
+                        })
+                      }
+                      placeholder={"front.example.com\ncdn.example.com"}
+                      spellCheck={false}
+                    />
+                  </Field>
+                ) : (
+                  <Field
+                    label={
+                      value.transport.kind === "ws"
+                        ? "WebSocket Host"
+                        : "HTTP Host"
                     }
-                    maxLength={253}
-                  />
-                </Field>
+                  >
+                    <Input
+                      value={value.transport.host}
+                      onChange={(event) =>
+                        onChange({
+                          ...value,
+                          transport: {
+                            ...value.transport,
+                            host: event.target.value,
+                          },
+                        })
+                      }
+                      maxLength={253}
+                    />
+                  </Field>
+                )}
               </>
             )}
             {value.transport.kind === "ws" && (
-              <Field
-                label="Early Data 字节数"
-                hint="0 表示关闭，最大 4096。启用时使用 Sec-WebSocket-Protocol；路径中不再填写 ed。"
-              >
+              <Field label="Early Data 字节数" hint="0 表示关闭，最大 4096。">
                 <Input
                   type="number"
                   min={0}
@@ -696,6 +814,13 @@ export function ProtocolEditor({
             {value.transport.kind === "httpupgrade" && (
               <p className="tiny muted">
                 需要节点端支持 HTTPUpgrade；客户端不支持时订阅会跳过此线路。
+              </p>
+            )}
+            {value.transport.kind === "h2" && (
+              <p className="tiny muted span-2">
+                HTTP/2 使用 Sing-box 节点内核，已启用 TLS 和 h2
+                ALPN。节点本地也需使用 Sing-box。支持 Sing-box 订阅；Mihomo
+                仅支持 VMess/VLESS。不兼容的格式会跳过线路。
               </p>
             )}
             {value.transport.kind === "xhttp" && (
@@ -745,7 +870,7 @@ export function ProtocolEditor({
               </Field>
             )}
             {type === "vless" && (
-              <Field label="VLESS Flow">
+              <Field label="流控">
                 <select
                   value={value.flow}
                   disabled={
@@ -799,47 +924,6 @@ export function ProtocolEditor({
         )}
         {["vless", "trojan"].includes(type) && (
           <div className="stack">
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={realityEnabled}
-                onChange={(event) => {
-                  const enabled = event.target.checked;
-                  setRealityEnabled(enabled);
-                  setNotice("");
-                  onChange({
-                    ...value,
-                    reality_private_key: "",
-                    reality_server_port: 443,
-                    ech_private_key: enabled ? "" : value.ech_private_key,
-                    transport: enabled
-                      ? ["tcp", "xhttp"].includes(value.transport.kind)
-                        ? value.transport
-                        : { ...defaultProtocolSettings.transport }
-                      : value.transport,
-                    flow: value.transport.kind === "xhttp" ? "" : value.flow,
-                    tls: {
-                      ...value.tls,
-                      enabled: enabled || value.tls.enabled,
-                      insecure: enabled ? false : value.tls.insecure,
-                      alpn:
-                        enabled && value.transport.kind === "xhttp"
-                          ? []
-                          : value.tls.alpn,
-                      reality_public_key: "",
-                      reality_short_id: "",
-                      ech: enabled
-                        ? structuredClone(defaultProtocolSettings.tls.ech)
-                        : value.tls.ech,
-                      fingerprint: enabled
-                        ? value.tls.fingerprint || "chrome"
-                        : value.tls.fingerprint,
-                    },
-                  });
-                }}
-              />
-              启用 Reality
-            </label>
             {realityEnabled && (
               <>
                 <Alert kind="info">
@@ -930,7 +1014,7 @@ export function ProtocolEditor({
             <div className="form-grid">
               <Field
                 label="Hysteria2 公网跳跃端口"
-                hint="留空关闭；例如 443,20000-21000。须将这些 UDP 端口转发到同一个节点监听端口，面板不会配置防火墙。"
+                hint="留空关闭。所填 UDP 端口需转发到节点监听端口。"
               >
                 <Input
                   value={value.hysteria2.ports}
@@ -952,7 +1036,7 @@ export function ProtocolEditor({
               </Field>
               <Field
                 label="Hysteria2 跳跃间隔（秒）"
-                hint="5–86400 秒。Mihomo / Sing-box 原生配置支持；通用 URI 仅支持默认 30 秒，其他格式过滤此节点。"
+                hint="5–86400 秒，默认 30 秒。"
               >
                 <Input
                   type="number"
@@ -1071,7 +1155,7 @@ export function ProtocolEditor({
         )}
         {type === "tuic" && (
           <div className="form-grid">
-            <Field label="TUIC 拥塞控制">
+            <Field label="拥塞控制">
               <select
                 value={value.tuic.congestion_control}
                 onChange={(event) =>
@@ -1090,10 +1174,7 @@ export function ProtocolEditor({
                 <option value="new_reno">New Reno</option>
               </select>
             </Field>
-            <Field
-              label="TUIC UDP 转发模式"
-              hint="Native 使用原生 QUIC 数据报；QUIC 使用流转发。请按客户端与节点支持情况选择。"
-            >
+            <Field label="UDP中继模式" hint="Native 使用数据报，QUIC 使用流。">
               <select
                 value={value.tuic.udp_relay_mode}
                 onChange={(event) =>
@@ -1112,6 +1193,12 @@ export function ProtocolEditor({
               </select>
             </Field>
           </div>
+        )}
+        {type === "tuic" && (
+          <TuicClientFields
+            value={value.tuic}
+            onChange={(tuic) => onChange({ ...value, tuic })}
+          />
         )}
       </fieldset>
       {value.transport.kind === "xhttp" && (

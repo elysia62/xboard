@@ -10,6 +10,7 @@ pub fn validate(n: &Node) -> CoreResult<()> {
     if t.kind != "tcp"
         || t.path != "/"
         || !t.host.is_empty()
+        || !t.hosts.is_empty()
         || !t.service_name.is_empty()
         || t.max_early_data != 0
         || !t.early_data_header_name.is_empty()

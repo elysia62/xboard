@@ -8,7 +8,13 @@ use std::collections::HashSet;
 
 pub fn supported(node: &Node) -> bool {
     node.protocol == Protocol::Shadowsocks
-        && ["aes-128-gcm", "aes-256-gcm", "chacha20-ietf-poly1305"].contains(&node.cipher.as_str())
+        && [
+            "aes-128-gcm",
+            "aes-192-gcm",
+            "aes-256-gcm",
+            "chacha20-ietf-poly1305",
+        ]
+        .contains(&node.cipher.as_str())
 }
 
 fn valid_server_id(id: &str) -> bool {

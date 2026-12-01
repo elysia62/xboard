@@ -83,7 +83,7 @@ try {
   const button = (label) =>
     page.getByRole("button", { name: label, exact: true });
   const save = async () => {
-    await button("保存节点").click();
+    await button("提交").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   };
   const edit = async () => {
@@ -104,6 +104,7 @@ try {
     assert.ok(messages.length, "A real browser Worker must receive a preview");
     const serialized = JSON.stringify(messages);
     assert.ok(!serialized.includes("ech_private_key"));
+    assert.ok(!serialized.includes("ech_key_path"));
     assert.ok(!serialized.includes("BEGIN ECH KEYS"));
     assert.ok(!serialized.includes("decryption"));
     if (decryption) assert.ok(!serialized.includes(decryption));
@@ -111,19 +112,19 @@ try {
   };
 
   await page.goto(server.origin + "/admin/servers");
-  await button("创建节点").click();
+  await button("添加节点").click();
   await page.locator('[name="name"]').fill(name);
   await page.locator('[name="host"]').fill("browser.example.test");
-  await field("TLS 服务器名称（SNI）").fill("tls.example.test");
+  await field("服务器名称指示(SNI)").fill("tls.example.test");
   await field("启用 ECH").check();
-  await expect(field("跳过证书验证")).toBeDisabled();
-  await expect(field("跳过证书验证")).not.toBeChecked();
+  await expect(field("允许不安全连接")).toBeDisabled();
+  await expect(field("允许不安全连接")).not.toBeChecked();
   await field("ECH 公共域名").fill("public.example.test");
   await button("生成 ECH 密钥对").click();
-  await expect(button("保存节点")).toBeDisabled();
+  await expect(button("提交")).toBeDisabled();
   await expect(page.locator('[name="type"]')).toBeDisabled();
-  await expect(field("父节点 / 线路别名")).toBeDisabled();
-  await expect(field("TLS 服务器名称（SNI）")).toBeDisabled();
+  await expect(field("父级节点")).toBeDisabled();
+  await expect(field("服务器名称指示(SNI)")).toBeDisabled();
   releaseGeneration();
   await expect(page.getByRole("alert")).toContainText("临时生成失败");
   await expect(button("生成 ECH 密钥对")).toBeEnabled();
@@ -224,7 +225,7 @@ try {
     true,
   );
 
-  await field("启用 TLS").uncheck();
+  await field("安全性").selectOption("none");
   await expect(field("启用 ECH")).not.toBeChecked();
   let changed = await inspectDraft();
   assert.deepEqual(changed.tls.ech, {
@@ -239,7 +240,7 @@ try {
     "VLESS encryption is independent of TLS",
   );
   await field("启用 ECH").check();
-  await expect(field("启用 TLS")).toBeChecked();
+  await expect(field("安全性")).toHaveValue("tls");
   await field("ECH 查询域名").fill("dns.example.test");
   await field("启用 VLESS 新加密").uncheck();
   changed = await inspectDraft();
@@ -268,15 +269,15 @@ try {
 
   await edit();
   await page.locator('[name="type"]').selectOption("vless");
-  await field("启用 Reality").check();
+  await field("安全性").selectOption("reality");
   await button("生成 Reality 密钥对").click();
   await expect(field("Reality 公钥")).not.toHaveValue("");
   await field("启用 ECH").check();
-  await expect(field("启用 Reality")).not.toBeChecked();
+  await expect(field("安全性")).toHaveValue("tls");
   changed = await inspectDraft();
   assert.equal(changed.reality_private_key, "");
   assert.equal(changed.tls.reality_public_key, "");
-  await field("启用 Reality").check();
+  await field("安全性").selectOption("reality");
   await expect(field("启用 ECH")).not.toBeChecked();
   changed = await inspectDraft();
   assert.equal(changed.ech_private_key, "");

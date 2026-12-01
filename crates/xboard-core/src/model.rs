@@ -1,5 +1,37 @@
 use serde::{Deserialize, Serialize};
 
+// Public nested settings are JSON objects, never positional arrays. Delegating
+// the map directly also keeps serde's duplicate-field rejection intact.
+macro_rules! object_deserializer {
+    ($name:ident { $($field:ident: $kind:ty),+ $(,)? }) => {
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                #[derive(Deserialize)]
+                #[serde(default, deny_unknown_fields)]
+                struct Fields { $($field: $kind),+ }
+                impl Default for Fields {
+                    fn default() -> Self {
+                        let defaults = $name::default();
+                        Self { $($field: defaults.$field),+ }
+                    }
+                }
+                struct ObjectVisitor;
+                impl<'de> serde::de::Visitor<'de> for ObjectVisitor {
+                    type Value = $name;
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        formatter.write_str("a settings object")
+                    }
+                    fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+                        let fields = Fields::deserialize(serde::de::value::MapAccessDeserializer::new(map))?;
+                        Ok($name { $($field: fields.$field),+ })
+                    }
+                }
+                deserializer.deserialize_map(ObjectVisitor)
+            }
+        }
+    };
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Protocol {
@@ -36,6 +68,7 @@ pub struct Transport {
     pub kind: String,
     pub path: String,
     pub host: String,
+    pub hosts: Vec<String>,
     pub service_name: String,
     pub max_early_data: u32,
     pub early_data_header_name: String,
@@ -48,6 +81,7 @@ impl Default for Transport {
             kind: "tcp".into(),
             path: "/".into(),
             host: String::new(),
+            hosts: Vec::new(),
             service_name: String::new(),
             max_early_data: 0,
             early_data_header_name: String::new(),
@@ -57,8 +91,7 @@ impl Default for Transport {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Tls {
     pub enabled: bool,
     pub server_name: String,
@@ -69,6 +102,16 @@ pub struct Tls {
     pub reality_short_id: String,
     pub ech: Ech,
 }
+object_deserializer!(Tls {
+    enabled: bool,
+    server_name: String,
+    insecure: bool,
+    alpn: Vec<String>,
+    fingerprint: String,
+    reality_public_key: String,
+    reality_short_id: String,
+    ech: Ech,
+});
 
 /// Private ECH keys never enter the subscription model.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,18 +243,50 @@ impl Default for Hysteria2Settings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TuicSettings {
     pub congestion_control: String,
     pub udp_relay_mode: String,
+    pub heartbeat: String,
+    pub zero_rtt_handshake: bool,
 }
+object_deserializer!(TuicSettings {
+    congestion_control: String,
+    udp_relay_mode: String,
+    heartbeat: String,
+    zero_rtt_handshake: bool,
+});
 
 impl Default for TuicSettings {
     fn default() -> Self {
         Self {
             congestion_control: "bbr".into(),
             udp_relay_mode: "native".into(),
+            heartbeat: "10s".into(),
+            zero_rtt_handshake: false,
+        }
+    }
+}
+
+/// Client session settings only; server padding rules never enter a subscription.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AnytlsSettings {
+    pub idle_session_check_interval: String,
+    pub idle_session_timeout: String,
+    pub min_idle_session: u32,
+}
+object_deserializer!(AnytlsSettings {
+    idle_session_check_interval: String,
+    idle_session_timeout: String,
+    min_idle_session: u32,
+});
+
+impl Default for AnytlsSettings {
+    fn default() -> Self {
+        Self {
+            idle_session_check_interval: "30s".into(),
+            idle_session_timeout: "30s".into(),
+            min_idle_session: 0,
         }
     }
 }
@@ -248,6 +323,8 @@ pub struct Node {
     pub hysteria2: Hysteria2Settings,
     #[serde(default)]
     pub tuic: TuicSettings,
+    #[serde(default)]
+    pub anytls: AnytlsSettings,
     #[serde(default = "default_encryption")]
     pub encryption: String,
 }

@@ -222,6 +222,14 @@ export interface TrafficDay {
   u: number;
   d: number;
 }
+export interface UserTrafficLog {
+  record_at: number;
+  server_rate: number;
+  raw_u: number;
+  raw_d: number;
+  u: number;
+  d: number;
+}
 export interface Session {
   current: boolean;
   id: string;

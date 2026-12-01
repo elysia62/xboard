@@ -639,9 +639,9 @@ try {
       .click();
     await nodeRow.getByRole("button", { name: "编辑", exact: true }).click();
     await page
-      .getByRole("combobox", { name: "所属机器", exact: true })
+      .getByRole("combobox", { name: "绑定服务器", exact: true })
       .selectOption(String(uiMachine.id));
-    await page.getByRole("button", { name: "保存节点", exact: true }).click();
+    await page.getByRole("button", { name: "提交", exact: true }).click();
     await expect(nodeRow).toContainText("Browser machine");
     assert.equal(
       (await one("SELECT machine_id FROM v2_server WHERE id=4")).machine_id,

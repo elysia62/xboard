@@ -67,7 +67,7 @@ export function Profile({
     try {
       const password = String(form.get("new_password"));
       if (password !== form.get("confirm"))
-        throw new Error("两次输入的新密码不一致。");
+        throw new Error("两次新密码输入不同");
       if (new TextEncoder().encode(password).length > 128)
         throw new Error(
           "新密码的 UTF-8 编码不能超过 128 字节，请缩短密码后重试。",
@@ -135,7 +135,7 @@ export function Profile({
                 disabled={busy}
               />
             </Field>
-            <Field label="新密码" hint="至少 12 个字符，最多 128 字节。">
+            <Field label="新密码">
               <Input
                 placeholder="请输入新密码"
                 name="new_password"
@@ -147,9 +147,10 @@ export function Profile({
                 disabled={busy}
               />
             </Field>
-            <Field label="确认新密码">
+            <Field label="新密码">
               <Input
-                placeholder="请再次输入新密码"
+                placeholder="请输入新密码"
+                aria-label="确认新密码"
                 name="confirm"
                 type="password"
                 autoComplete="new-password"
@@ -180,10 +181,16 @@ export function Profile({
             {null}
           </Panel>
         )}
-        <Panel title="重置订阅信息">
-          <Alert kind="info">
+        <Panel title="重置订阅信息" className="user-reset-panel">
+          <p className="user-reset-notice">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M12 2 1 21h22L12 2zm-1 6h2v7h-2V8zm0 9h2v2h-2v-2z"
+              />
+            </svg>
             当你的订阅地址或账户发生泄漏被他人滥用时，可以在此重置订阅信息。避免带来不必要的损失。
-          </Alert>
+          </p>
           {resetDone && <Alert kind="success">重置成功</Alert>}
           <Button
             variant="danger"
@@ -286,8 +293,8 @@ export function Profile({
           }}
         >
           <p>
-            如果你的订阅地址或信息泄露可以进行此操作。重置后你的 UUID
-            及订阅将会变更，需要重新进行订阅。
+            如果您的订阅地址或信息发生泄露可以执行此操作。重置后您的 UUID
+            及订阅将会变更，需要重新导入订阅。
           </p>
           {resetError && <Alert>{resetError}</Alert>}
           <div className="modal-actions">

@@ -93,6 +93,109 @@ async function nav(page: Page, name: string) {
     await toggle.click();
   await link.click();
 }
+async function measureInnerPage(page: Page, kind: string, upstream = false) {
+  return page.evaluate(
+    ({ kind, upstream }) => {
+      const card = (title?: string) => {
+        const all = Array.from(
+          document.querySelectorAll(upstream ? ".n-card" : ".panel"),
+        );
+        return title
+          ? all.find(
+              (e) =>
+                e.querySelector(upstream ? ".n-card-header__main" : "h2")
+                  ?.textContent === title,
+            )!
+          : all[0]!;
+      };
+      const geometry = (element: Element, parent?: Element) => {
+        const r = element.getBoundingClientRect(),
+          s = getComputedStyle(element),
+          p = parent?.getBoundingClientRect();
+        return {
+          x: r.x - (p?.x ?? 0),
+          y: r.y - (p?.y ?? 0),
+          width: r.width,
+          height: r.height,
+          fontSize: s.fontSize,
+          lineHeight: s.lineHeight,
+          padding: s.padding,
+        };
+      };
+      const result: Record<string, ReturnType<typeof geometry>> = {};
+      if (kind === "profile") {
+        for (const title of ["修改密码", "Telegram 讨论组", "重置订阅信息"]) {
+          const e = card(title);
+          result[title] = geometry(e);
+          const heading = e.querySelector(
+            upstream ? ".n-card-header__main" : "h2",
+          )!;
+          result[title + "标题"] = geometry(heading, e);
+          // Compare visible text bounds: the upstream heading wrapper flexes
+          // across the card while our semantic h2 sizes itself to its text.
+          const titleRange = document.createRange();
+          titleRange.selectNodeContents(heading);
+          result[title + "标题"].width =
+            titleRange.getBoundingClientRect().width;
+        }
+        const password = card("修改密码");
+        Array.from(
+          password.querySelectorAll(upstream ? ".n-input" : "input"),
+        ).forEach((e, i) => {
+          result["密码" + i] = geometry(e, password);
+        });
+        result.保存 = geometry(
+          password.querySelector(
+            upstream ? "button" : 'button[type="submit"]',
+          )!,
+          password,
+        );
+        const reset = card("重置订阅信息");
+        result.重置提示 = geometry(
+          reset.querySelector(upstream ? ".n-alert" : ".user-reset-notice")!,
+          reset,
+        );
+        result.重置 = geometry(reset.querySelector("button")!, reset);
+      } else if (kind === "knowledge") {
+        result.文档分类 = geometry(card());
+        result.文档条目 = geometry(
+          document.querySelector(
+            upstream ? ".n-list-item" : ".user-document-row",
+          )!,
+          card(),
+        );
+        result.搜索框 = geometry(
+          document.querySelector(
+            upstream ? ".n-input" : ".user-knowledge-search input",
+          )!,
+        );
+        result.搜索按钮 = geometry(
+          document.querySelector(
+            upstream
+              ? ".n-input-group button"
+              : ".user-knowledge-search button",
+          )!,
+        );
+      } else {
+        result.流量面板 = geometry(card());
+        result.流量提示 = geometry(
+          document.querySelector(
+            upstream ? ".n-alert" : ".user-traffic-notice",
+          )!,
+          card(),
+        );
+        result.表头 = geometry(document.querySelector("th")!, card());
+        result.数据行 = geometry(document.querySelector("tbody tr")!, card());
+      }
+      return result;
+    },
+    { kind, upstream },
+  );
+}
+const innerMeasurements: Record<
+  string,
+  Record<string, Awaited<ReturnType<typeof measureInnerPage>>>
+> = { local: {}, upstream: {} };
 async function decodedCanvas(page: Page) {
   const canvas = page.getByRole("img", { name: "订阅二维码" });
   await expect(canvas).toBeVisible();
@@ -171,6 +274,10 @@ try {
     "INSERT INTO node_status(node_id,last_seen_at) VALUES(1,?),(2,?)",
     now(),
     now() - 1000,
+  );
+  await h.run(
+    "INSERT INTO user_traffic_daily(user_id,node_id,day,rate_bps,raw_u,raw_d,u,d) VALUES(2,1,?,15000,1048576,4194304,1572864,6291456)",
+    Math.floor(now() / 86400) * 86400,
   );
   server = await serveWorker({
     worker: () => h.mf,
@@ -384,7 +491,7 @@ try {
   ).toBeVisible();
   assert.deepEqual(
     await page.locator(".user-profile-form label").allTextContents(),
-    ["旧密码", "新密码", "确认新密码"],
+    ["旧密码", "新密码", "新密码"],
   );
   assert.equal(await page.getByRole("switch").count(), 0);
   await expect(
@@ -401,10 +508,25 @@ try {
     null,
   );
   await screenshot(page, "local-profile-desktop");
+  innerMeasurements.local!["profile-1440"] = await measureInnerPage(
+    page,
+    "profile",
+  );
   await page.getByRole("button", { name: "重置", exact: true }).click();
   await expect(page.getByRole("dialog")).toContainText("确定要重置订阅信息？");
   await page.getByRole("button", { name: "取消", exact: true }).click();
   await nav(page, "使用文档");
+  await expect(
+    page.getByRole("button", { name: "阅读指南：客户端使用说明" }),
+  ).toBeVisible();
+  await expect(page.locator(".user-document-row time")).not.toContainText(
+    "最后更新",
+  );
+  innerMeasurements.local!["knowledge-1440"] = await measureInnerPage(
+    page,
+    "knowledge",
+  );
+  await screenshot(page, "local-knowledge-list-desktop");
   await page
     .getByRole("button", { name: "阅读指南：客户端使用说明", exact: true })
     .click();
@@ -413,6 +535,20 @@ try {
   await page.keyboard.press("Escape");
   await nav(page, "流量明细");
   await screenshot(page, "local-traffic-desktop");
+  assert.deepEqual(
+    await page.locator(".user-traffic-table th").allTextContents(),
+    ["记录时间", "实际上行", "实际下行", "扣费倍率", "总计 "],
+  );
+  await expect(page.locator(".user-traffic-table tbody")).toContainText(
+    "1.00 MB",
+  );
+  await expect(page.locator(".user-traffic-table tbody")).toContainText(
+    "7.50 MB",
+  );
+  innerMeasurements.local!["traffic-1440"] = await measureInnerPage(
+    page,
+    "traffic",
+  );
 
   await context.close();
   context = await browser.newContext({
@@ -452,6 +588,11 @@ try {
     await nav(page, name!);
     await expect(page.locator(".sidebar")).toHaveAttribute("inert", "");
     await screenshot(page, `local-${file}-mobile`);
+    if (["profile", "knowledge", "traffic"].includes(file!))
+      innerMeasurements.local![file + "-390"] = await measureInnerPage(
+        page,
+        file!,
+      );
   }
   await nav(page, "仪表盘");
   await expect(page.locator(".user-announcement")).toBeVisible();
@@ -600,6 +741,19 @@ try {
         else if (url.pathname.endsWith("/user/getStat")) data = [0, 0, 0];
         else if (url.pathname.endsWith("/user/server/fetch"))
           data = referenceNodes;
+        else if (url.pathname.endsWith("/user/knowledge/fetch"))
+          data = {
+            使用文档: [{ id: 1, title: "客户端使用说明", updated_at: now() }],
+          };
+        else if (url.pathname.endsWith("/user/stat/getTrafficLog"))
+          data = [
+            {
+              record_at: Math.floor(now() / 86400) * 86400,
+              u: 1572864,
+              d: 6291456,
+              server_rate: 1.5,
+            },
+          ];
         else if (url.pathname.endsWith("/comm/config"))
           data = { telegram_discuss_link: tg, is_telegram: 0 };
         return route.fulfill({
@@ -727,6 +881,50 @@ try {
           local.padding,
           original.padding,
           `${name} padding matches rendered upstream`,
+        );
+      }
+    }
+    for (const width of [1440, 390]) {
+      await reference.setViewportSize({
+        width,
+        height: width === 390 ? 844 : 1100,
+      });
+      for (const kind of ["profile", "knowledge", "traffic"]) {
+        await reference.goto("http://upstream.test/#/" + kind);
+        await expect(reference.locator(".n-card").first()).toBeVisible();
+        await reference.waitForTimeout(1100);
+        innerMeasurements.upstream![kind + "-" + width] =
+          await measureInnerPage(reference, kind, true);
+        await screenshot(reference, `upstream-${kind}-${width}`);
+      }
+    }
+    await writeFile(
+      join(artifacts, "inner-page-measurements.json"),
+      JSON.stringify(innerMeasurements, null, 2) + "\n",
+    );
+    for (const [pageName, groups] of Object.entries(innerMeasurements.local!)) {
+      for (const [name, local] of Object.entries(groups)) {
+        const original = innerMeasurements.upstream![pageName]![name]!;
+        for (const key of ["x", "y", "width", "height"] as const) {
+          // Wallet/notification cards are deliberately absent; compare password,
+          // Telegram and reset card internals relative to their own card.
+          if (
+            pageName.startsWith("profile") &&
+            key === "y" &&
+            ["修改密码", "Telegram 讨论组", "重置订阅信息"].includes(name)
+          )
+            continue;
+          // Automatic table column widths depend on browser rounding and sort controls.
+          if (name === "表头" && key === "width") continue;
+          assert.ok(
+            Math.abs(local[key] - original[key]) < 0.2,
+            `${pageName} ${name}.${key}: ${local[key]} / ${original[key]}`,
+          );
+        }
+        assert.equal(
+          local.fontSize,
+          original.fontSize,
+          `${pageName} ${name} font size`,
         );
       }
     }

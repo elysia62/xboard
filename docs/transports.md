@@ -1,6 +1,6 @@
 # 传输层与客户端兼容范围
 
-VMess、VLESS、Trojan 支持 TCP、WebSocket、gRPC 和 HTTPUpgrade；VLESS 另支持 XHTTP。传输层属于节点 `protocol_settings.transport`，TypeScript 在保存/导入时校验，Rust 在浏览器预览和 Worker 生成订阅时再次校验。Reality 支持 VLESS/Trojan 的 TCP 或 XHTTP；Vision 仍限定 VLESS + TCP + TLS。新增组合及官方内核验证见 [XHTTP 协议组合](xhttp-protocols.md)。
+VMess、VLESS、Trojan 支持 TCP、WebSocket、gRPC、HTTPUpgrade、H2 和 XHTTP；各传输的节点内核与客户端范围见下文。传输层属于节点 `protocol_settings.transport`，TypeScript 在保存/导入时校验，Rust 在浏览器预览和 Worker 生成订阅时再次校验。Reality 支持 VLESS/Trojan 的 TCP 或 XHTTP；Vision 仍限定 VLESS + TCP + TLS。新增组合及官方内核验证见 [XHTTP 协议组合](xhttp-protocols.md)。
 
 本实现参考固定 Xboard `d826a3b32f73bde24acce2a3ab033c6538ce121d` 的 `ClashMeta.php`、`SingBox.php`、`General.php`，同时核对客户端原生能力。`clash` 格式的这些扩展以 Mihomo 为目标，不保证旧 Clash 内核可用。
 
@@ -20,9 +20,36 @@ VMess、VLESS、Trojan 支持 TCP、WebSocket、gRPC 和 HTTPUpgrade；VLESS 另
 }
 ```
 
-`kind` 为 `tcp | ws | grpc | httpupgrade | xhttp`，默认 TCP；`path` 默认 `/`，`host` 和 `service_name` 默认空。路径最多 1024 个 UTF-16 单元、2048 个 UTF-8 字节；HTTP 类型必须以 `/` 开头，不含空白、控制字符或 fragment。Host 最多 253 个 UTF-8 字节，拒绝控制字符、空白和 URL 用户信息/路径/查询分隔符。`service_name` 最多 128 个 UTF-16 单元，只有 gRPC 可以非空。
+`kind` 为 `tcp | ws | grpc | httpupgrade | xhttp | h2`，默认 TCP；`path` 默认 `/`，`host` 和 `service_name` 默认空。路径最多 1024 个 UTF-16 单元、2048 个 UTF-8 字节；HTTP 类型必须以 `/` 开头，不含空白、控制字符或 fragment。Host 最多 253 个 UTF-8 字节，拒绝控制字符、空白和 URL 用户信息/路径/查询分隔符。`service_name` 最多 128 个 UTF-16 单元，只有 gRPC 可以非空。
 
 `max_early_data` 为 0..4096 的整数。0 表示关闭，header 必须为空；非零只允许 WebSocket，且 header 必须为 `Sec-WebSocket-Protocol`。不实现自定义 early-data header 或将数据附在 URL 路径的另一种模式。`mode` 默认 `auto`，只有 XHTTP 可以设置其它值；未知字段会被拒绝，不能用额外对象绕过客户端能力检查。
+
+## H2
+
+```json
+{
+  "transport": {
+    "kind": "h2",
+    "path": "/h2/",
+    "host": "",
+    "hosts": ["first.example.com", "second.example.com"]
+  },
+  "tls": { "enabled": true, "alpn": ["h2"] },
+  "node": { "kernel_type": "singbox" }
+}
+```
+
+H2 支持 VMess、VLESS、Trojan。必须声明 Sing-box 节点内核并启用 TLS；ALPN 留空或仅为 `h2`，不与 Reality、Vision 或 VLESS 新加密组合。订阅显式输出 `h2` ALPN。`hosts` 保留最多 16 个互不重复的 HTTP Host，按 ASCII 大小写去重，每项最多 253 UTF-8 字节；旧单值 `host` 必须为空。其它传输的 `hosts` 必须为空。路径沿用公共长度和字符限制，另外禁止 `?` 和 `%`，避免不同内核对 URL path / query / escape 的处理不一致。
+
+节点配置下发 `network:h2`、`networkSettings:{path,host:[...]}`。Xboard-Node 的 Sing-box 构造器把 `h2` 改为原生 `http`，并原样保留 Host 数组。数组为空表示服务端不限制 Host；客户端输出连接地址作为 Host，避免 Mihomo 的空数组默认变为 `www.example.com`。订阅的 Mihomo `network:h2` / `h2-opts` 仅开放 VMess；VLESS/Trojan H2 仅输出 Sing-box。Mihomo 1.19.34 的 VLESS H2 虽通过 TCP，但对 Sing-box 1.14.6 服务端的 UDP 实测失败（默认 XUDP 与 packetaddr 均失败），因此整个组合过滤，不通过 `udp:false` 隐藏功能损失。Sing-box 三协议均使用 `transport:{type:http,path,host:[...]}`。通用 URI 和其余专用格式会过滤 H2，不丢弃多个 Host 或冒充 TCP。
+
+当前 Xray 26.11.9 已明确移除旧 H2/HTTP transport。不能因为 Xboard-Node 的 Xray 构造器仍有 `httpSettings` 分支，就宣称新 Xray 能启动该配置。参考 [Xray 26.11.9 传输解析](https://github.com/XTLS/Xray-core/blob/v26.11.9/infra/conf/transport_internet.go)、[Mihomo 1.19.34 VMess](https://github.com/MetaCubeX/mihomo/blob/v1.19.34/adapter/outbound/vmess.go)、[Mihomo VLESS](https://github.com/MetaCubeX/mihomo/blob/v1.19.34/adapter/outbound/vless.go)、[Sing-box HTTP transport](https://sing-box.sagernet.org/configuration/shared/v2ray-transport/)、[Xboard-Node Sing-box 配置构造](https://github.com/cedar2025/Xboard-Node/blob/dev/internal/kernel/singbox/config.go)。
+
+## mKCP 边界
+
+本轮仍不开放 `kcp` / `mkcp`。核对的 Xboard-Node Xray `applyStreamSettings` 没有 mKCP 参数分支，直接下发 `networkSettings` 会丢失参数；Sing-box 没有 mKCP transport。Mihomo 1.19.34 的 mKCP 仅实现 VMess，不能用通用 `network` 字段推断 VLESS/Trojan 支持。新 Xray 的 mKCP 又已移除旧 `seed` / `header`，改由 FinalMask 承担，和旧客户端配置不能直接互换。在节点端与客户端的可互通版本和参数转换完成验收前，保存/导入明确拒绝，避免显示为已支持。
+
+参考 [Xboard-Node Xray 构造器](https://github.com/cedar2025/Xboard-Node/blob/dev/internal/kernel/xray/config.go)、[Xray mKCP](https://xtls.github.io/en/config/transports/mkcp.html)、[Mihomo mKCP 字段](https://wiki.metacubex.one/config/proxies/transport/#mkcp-opts)、[Sing-box 传输差异](https://sing-box.sagernet.org/configuration/shared/v2ray-transport/)。
 
 ## HTTPUpgrade
 
@@ -73,6 +100,8 @@ Clash/Mihomo 输出 `ws-opts.max-early-data` 和 `early-data-header-name`；Sing
 
 | 传输能力                              | Clash / Mihomo      | Sing-box            | 通用 Base64 URI       | Stash / Surge / Quantumult X / Loon / Surfboard / Shadowrocket 专用格式 |
 | ------------------------------------- | ------------------- | ------------------- | --------------------- | ----------------------------------------------------------------------- |
+| H2：VMess（Sing-box 节点）            | 原生多 Host         | 原生多 Host         | 跳过                  | 跳过并返回 warning                                                      |
+| H2：VLESS / Trojan（Sing-box 节点）   | 跳过                | 原生多 Host         | 跳过                  | 跳过并返回 warning                                                      |
 | HTTPUpgrade：VMess / VLESS / Trojan   | 原生字段            | 原生字段            | 保留类型、路径和 Host | 跳过并返回 warning                                                      |
 | XHTTP：VLESS 四种模式（含 Reality）   | 路径无 query 时原生 | 跳过并返回 warning  | 保留 mode             | 跳过并返回 warning                                                      |
 | XHTTP：VMess / Trojan 四种模式        | 跳过并返回 warning  | 跳过并返回 warning  | 保留协议、mode、extra | 跳过并返回 warning                                                      |
@@ -94,3 +123,7 @@ node tests/loopback.mjs
 配置检查调用官方 Sing-box 1.14.6 和 Mihomo 1.19.34，读取真实 WASM 生成结果；另检查 URI 参数和不支持格式的过滤。`test:clients` 还会捕获本机 HTTP 握手的真实请求路径，验证 query 限制的依据。配置检查只证明客户端能解析，实际传输由另一套回环测试验证。
 
 回环测试为三个协议的 HTTPUpgrade / WS early-data 分别启动 Sing-box 本地服务端和两种客户端，共 12 组；XHTTP 四模式使用 Mihomo 本地服务端/客户端，TLS 与无 TLS 各 4 组，验证 32 KiB TCP 和随机 UDP 数据。和原有 23 组协议合计 43 组：本轮先完成含 TLS 扩展的 39 组完整回归，再独立完成 4 组明文 XHTTP 验证。全部监听与目的地址限定 `127.0.0.1`，凭据和证书仅在临时目录使用，退出后清理；不会访问公网节点或启用系统 TUN。这些结果不替代真实 Xboard-Node / XrayR 版本的部署联调。
+
+H2 与新增协议字段的 Rust 回归运行 `cargo test -p xboard-core`。覆盖原生字段、Host 数组与边界、ALPN/Reality/Vision 错配、客户端过滤和 mKCP 拒绝。
+
+新增 `SING_BOX_BIN=/path/to/sing-box MIHOMO_BIN=/path/to/mihomo bun tests/protocol-fields-clients.ts`，使用真实共享 WASM 输出并调用官方 Sing-box 1.14.6 / Mihomo 1.19.34。当前 10 组原生配置检查及 TCP/UDP 回环全部通过，其中 H2 为 VMess 双客户端、VLESS/Trojan Sing-box，共 4 组；其余覆盖 AES-192-GCM、TUIC 与 AnyTLS。每组传输 32 KiB TCP 和 512 B UDP，TLS 信任临时 CA 并始终验证证书，全部监听与目的地址均为 `127.0.0.1`。日志及内核版本写入 `build/verification-logs/protocol-fields/`。这不替代公网 Xboard-Node 部署验收；上文此前回环数字仍仅指原有 HTTPUpgrade/WS/XHTTP 范围。

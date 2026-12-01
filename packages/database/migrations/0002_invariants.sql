@@ -3,9 +3,9 @@
 
 CREATE TRIGGER traffic_apply AFTER INSERT ON traffic_event BEGIN
   UPDATE v2_user SET u=u+NEW.billed_u,d=d+NEW.billed_d WHERE id=NEW.user_id;
-  INSERT INTO user_traffic_daily(user_id,node_id,day,u,d,raw_u,raw_d)
-    VALUES(NEW.user_id,NEW.node_id,NEW.created_at/86400*86400,NEW.billed_u,NEW.billed_d,NEW.raw_u,NEW.raw_d)
-    ON CONFLICT(user_id,node_id,day) DO UPDATE SET
+  INSERT INTO user_traffic_daily(user_id,node_id,day,u,d,raw_u,raw_d,rate_bps)
+    VALUES(NEW.user_id,NEW.node_id,NEW.created_at/86400*86400,NEW.billed_u,NEW.billed_d,NEW.raw_u,NEW.raw_d,NEW.rate_bps)
+    ON CONFLICT(user_id,node_id,day,rate_bps) DO UPDATE SET
       u=u+excluded.u,d=d+excluded.d,raw_u=raw_u+excluded.raw_u,raw_d=raw_d+excluded.raw_d;
 END;
 
