@@ -154,12 +154,21 @@
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.user-node-row .badge {
+.user-node-row > .badge {
   justify-self: start;
 }
 .user-node-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
   color: var(--muted);
   font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.user-node-tags .badge {
+  max-width: 100%;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 .user-documents {
@@ -168,44 +177,51 @@
 }
 .user-document-row {
   display: flex;
+  width: 100%;
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding: 14px 0;
+  padding: 14px 10px;
+  border: 0;
   border-bottom: 1px solid var(--border);
-}
-.user-document-row:first-child {
-  padding-top: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
 }
 .user-document-row:last-child {
-  padding-bottom: 0;
   border-bottom: 0;
 }
-.user-document-row h3 {
-  font-size: 14px;
+.user-document-row:hover {
+  background: var(--surface);
+}
+.user-document-row > span {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.user-document-row > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.user-document-row strong {
+  font-size: 15px;
   font-weight: 500;
-  margin-bottom: 4px;
   overflow-wrap: anywhere;
 }
 .user-document-row time {
   font-size: 12px;
   color: var(--muted);
 }
-.user-document-row > .button {
-  flex-shrink: 0;
-}
 .user-profile .stack > .button,
 .user-renewal .stack > .button {
   align-self: start;
 }
-.user-profile .user-form-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
-}
-.user-profile .user-form-grid .section-gap {
+.user-profile > .user-page-stack > .panel {
   margin-top: 0;
+}
+.user-profile-form,
+.user-notification-options {
+  max-width: 500px;
 }
 .user-profile .user-account-details {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -220,24 +236,50 @@
   font-size: 14px;
 }
 .user-notification-row input {
-  width: 16px;
-  height: 16px;
+  appearance: none;
+  position: relative;
+  width: 36px;
+  height: 20px;
   flex-shrink: 0;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--muted);
+  cursor: pointer;
+}
+.user-notification-row input::before {
+  content: "";
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  top: 2px;
+  left: 2px;
+  border-radius: 50%;
+  background: var(--card);
+}
+.user-notification-row input:checked {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+.user-notification-row input:checked::before {
+  transform: translateX(16px);
+}
+.user-notification-row input:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 .user-page .user-session-list .session-item {
   padding: 14px 0;
 }
 @media (max-width: 900px) {
-  .user-page-columns,
-  .user-profile .user-form-grid {
+  .user-page-columns {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 600px) {
   .user-page-stack,
   .user-page-columns,
-  .user-documents,
-  .user-profile .user-form-grid {
+  .user-documents {
     gap: 16px;
   }
   .user-page .section-gap {
@@ -263,12 +305,166 @@
     grid-column: 1;
     grid-row: 1;
   }
-  .user-node-row .badge {
+  .user-node-row > .badge {
     grid-column: 2;
     grid-row: 1;
   }
   .user-node-tags {
     grid-column: 1 / -1;
     grid-row: 2;
+  }
+}
+
+.user-node-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+.user-node-filters > .field:first-child {
+  flex: 1 1 220px;
+}
+.user-node-filters > .field {
+  min-width: 0;
+  flex: 0 1 180px;
+}
+.user-node-count {
+  margin: 16px 0;
+}
+.user-announcement-card {
+  display: flex;
+  position: relative;
+  width: 100%;
+  min-height: 190px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--primary-soft);
+  color: var(--ink);
+  padding: 22px;
+  text-align: left;
+}
+.user-announcement-card > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.user-announcement-card[data-image="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(transparent, rgb(0 0 0 / 72%));
+}
+.user-announcement-card[data-image="true"] {
+  color: #fff;
+}
+.user-announcement-label,
+.user-announcement-caption {
+  position: relative;
+  z-index: 1;
+}
+.user-announcement-label {
+  padding: 3px 8px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-radius: 3px;
+  font-size: 12px;
+}
+.user-announcement-caption {
+  display: grid;
+  gap: 8px;
+}
+.user-announcement-caption strong {
+  font-size: 20px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.user-announcement-caption time {
+  font-size: 12px;
+}
+.user-announcement-pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  padding-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.user-arrow-previous {
+  display: inline-flex;
+  transform: rotate(180deg);
+}
+.user-document-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(80vw, 1200px);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink);
+}
+.user-document-drawer[open] {
+  display: flex;
+  flex-direction: column;
+}
+.user-document-drawer::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+.user-document-drawer-heading {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--border);
+}
+.user-document-drawer-heading h2 {
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.user-document-drawer-content {
+  min-height: 0;
+  flex: 1;
+  padding: 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.user-document-drawer-footer {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  padding: 12px 24px;
+  border-top: 1px solid var(--border);
+}
+@media (max-width: 600px) {
+  .user-node-filters > .field {
+    flex-basis: 100%;
+  }
+  .user-announcement-card {
+    min-height: 170px;
+    padding: 16px;
+  }
+  .user-announcement-caption strong {
+    font-size: 17px;
+  }
+  .user-document-drawer {
+    width: 100vw;
+  }
+  .user-document-drawer-heading,
+  .user-document-drawer-content {
+    padding: 16px;
   }
 }

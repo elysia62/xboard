@@ -1,3 +1,4 @@
+import "./ResponsiveTable.css";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ADMIN, type AdminUser } from "@xboard/api-client";
 import type { BatchCreateUsersResult } from "@xboard/contracts";
@@ -250,18 +251,28 @@ export function UserOperations({
                 : "此请求已完成，重放不会重新显示密码；可通过邮箱找回设置新密码。"}
             </Alert>
             <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>邮箱</th>
-                    <th>初始密码（仅此次）</th>
+              <table role="table" className="data-table admin-responsive-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      邮箱
+                    </th>
+                    <th role="columnheader" scope="col">
+                      初始密码（仅此次）
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {created.users.map((user) => (
-                    <tr key={user.id}>
-                      <td>{user.email}</td>
-                      <td>
+                    <tr role="row" key={user.id}>
+                      <td
+                        role="cell"
+                        data-label="邮箱"
+                        className="admin-card-primary"
+                      >
+                        {user.email}
+                      </td>
+                      <td role="cell" data-label="初始密码（仅此次）">
                         <code>{user.password ?? "已隐藏"}</code>
                       </td>
                     </tr>

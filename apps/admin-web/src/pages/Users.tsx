@@ -1,3 +1,4 @@
+import "./ResponsiveTable.css";
 import { RowActions } from "./RowActions";
 import { useEffect, useState } from "react";
 import { UserOperations, type OperationalUser } from "./UserOperations";
@@ -106,13 +107,26 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
           {query.data?.length ? (
             <>
               <div className="table-scroll">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>
+                <table
+                  role="table"
+                  className="data-table admin-responsive-table"
+                >
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th role="columnheader" scope="col">
                         <input
                           type="checkbox"
                           aria-label="选择当前页全部可操作用户"
+                          ref={(input) => {
+                            if (input)
+                              input.indeterminate =
+                                selectableUsers.some((user) =>
+                                  selectedIds.includes(user.id),
+                                ) &&
+                                !selectableUsers.every((user) =>
+                                  selectedIds.includes(user.id),
+                                );
+                          }}
                           disabled={selectableUsers.length === 0}
                           checked={
                             selectableUsers.length > 0 &&
@@ -128,18 +142,37 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
                             )
                           }
                         />
+                        <span className="admin-card-select-all">选择本页</span>
                       </th>
-                      <th>用户</th>
-                      <th>套餐 / 有效期</th>
-                      <th>用量</th>
-                      <th>状态</th>
-                      <th>操作</th>
+                      <th role="columnheader" scope="col">
+                        用户
+                      </th>
+                      <th role="columnheader" scope="col">
+                        套餐 / 有效期
+                      </th>
+                      <th role="columnheader" scope="col">
+                        用量
+                      </th>
+                      <th role="columnheader" scope="col">
+                        状态
+                      </th>
+                      <th role="columnheader" scope="col">
+                        操作
+                      </th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup">
                     {query.data.map((u) => (
-                      <tr key={u.id}>
-                        <td>
+                      <tr
+                        role="row"
+                        key={u.id}
+                        data-selected={selectedIds.includes(u.id)}
+                      >
+                        <td
+                          role="cell"
+                          data-label="选择"
+                          className="admin-card-select"
+                        >
                           <input
                             type="checkbox"
                             aria-label={"选择 " + u.email}
@@ -154,13 +187,17 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
                             }
                           />
                         </td>
-                        <td>
+                        <td
+                          role="cell"
+                          data-label="用户"
+                          className="admin-card-primary"
+                        >
                           <div className="table-main">{u.email}</div>
                           <div className="table-secondary">
                             #{u.id} {u.is_admin ? "· 管理员" : ""}
                           </div>
                         </td>
-                        <td>
+                        <td role="cell" data-label="套餐 / 有效期">
                           <div>
                             {u.plan_id ? `套餐 #${u.plan_id}` : "未订阅"}
                           </div>
@@ -168,13 +205,13 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
                             {u.plan_id ? date(u.expired_at) : "—"}
                           </div>
                         </td>
-                        <td>
+                        <td role="cell" data-label="用量">
                           {bytes(u.u + u.d)}
                           <div className="table-secondary">
                             总量 {bytes(u.transfer_enable)}
                           </div>
                         </td>
-                        <td>
+                        <td role="cell" data-label="状态">
                           <Badge tone={u.banned ? "red" : "green"}>
                             {u.archived_at !== null
                               ? "已归档"
@@ -183,7 +220,11 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
                                 : "正常"}
                           </Badge>
                         </td>
-                        <td>
+                        <td
+                          role="cell"
+                          data-label="操作"
+                          className="admin-card-actions"
+                        >
                           <RowActions label={`操作 ${u.email}`}>
                             <Button
                               variant="secondary"

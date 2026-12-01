@@ -1,16 +1,15 @@
 import "./UserPages.css";
 import { useState } from "react";
+import { DocumentDrawer } from "./DocumentDrawer";
 import { USER, type KnowledgeArticle } from "@xboard/api-client";
 import {
   useQuery,
   PageHeader,
   Panel,
   Input,
-  Badge,
-  Button,
+  Icon,
   QueryState,
   Empty,
-  Modal,
   date,
 } from "@xboard/ui";
 
@@ -22,7 +21,7 @@ export function Knowledge() {
   );
   const [search, setSearch] = useState(""),
     [category, setCategory] = useState("");
-  const [selected, setSelected] = useState<KnowledgeArticle | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
   const categories = [...new Set(query.data?.map((v) => v.category) ?? [])];
   const items =
     query.data?.filter(
@@ -89,18 +88,19 @@ export function Knowledge() {
                     {items
                       .filter((article) => article.category === group)
                       .map((article) => (
-                        <article className="user-document-row" key={article.id}>
-                          <div>
-                            <h3>{article.title}</h3>
+                        <button
+                          type="button"
+                          className="user-document-row"
+                          key={article.id}
+                          onClick={() => setSelected(article.id)}
+                          aria-label={"阅读指南：" + article.title}
+                        >
+                          <span>
+                            <strong>{article.title}</strong>
                             <time>最后更新 {date(article.updated_at)}</time>
-                          </div>
-                          <Button
-                            variant="ghost"
-                            onClick={() => setSelected(article)}
-                          >
-                            阅读指南
-                          </Button>
-                        </article>
+                          </span>
+                          <Icon name="arrow" size={17} />
+                        </button>
                       ))}
                   </Panel>
                 ),
@@ -116,18 +116,12 @@ export function Knowledge() {
           )}
         </QueryState>
       </div>
-      {selected && (
-        <Modal title={selected.title} wide onClose={() => setSelected(null)}>
-          <div className="stack">
-            <div className="row-between">
-              <Badge>{selected.category}</Badge>
-              <span className="tiny muted">
-                {date(selected.updated_at)} 更新
-              </span>
-            </div>
-            <div className="article-content">{selected.content}</div>
-          </div>
-        </Modal>
+      {selected !== null && (
+        <DocumentDrawer
+          key={selected}
+          id={selected}
+          onClose={() => setSelected(null)}
+        />
       )}
     </div>
   );

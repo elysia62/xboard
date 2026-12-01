@@ -1,3 +1,4 @@
+import "./ResponsiveTable.css";
 import { RowActions } from "./RowActions";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import "./Servers.css";
@@ -742,13 +743,23 @@ export function ServersPage() {
         >
           {query.data?.length ? (
             <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>
+              <table role="table" className="data-table admin-responsive-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
                       <input
                         type="checkbox"
                         aria-label="选择当前页全部节点"
+                        ref={(input) => {
+                          if (input)
+                            input.indeterminate =
+                              !!query.data?.some((node) =>
+                                selectedNodes.includes(node.id),
+                              ) &&
+                              !query.data?.every((node) =>
+                                selectedNodes.includes(node.id),
+                              );
+                        }}
                         checked={
                           !!query.data?.length &&
                           query.data.every((node) =>
@@ -763,20 +774,43 @@ export function ServersPage() {
                           )
                         }
                       />
+                      <span className="admin-card-select-all">选择本页</span>
                     </th>
-                    <th>节点</th>
-                    <th>协议 / 地址</th>
-                    <th>权限组</th>
-                    <th>倍率</th>
-                    <th>累计原始流量</th>
-                    <th>状态</th>
-                    <th>操作</th>
+                    <th role="columnheader" scope="col">
+                      节点
+                    </th>
+                    <th role="columnheader" scope="col">
+                      协议 / 地址
+                    </th>
+                    <th role="columnheader" scope="col">
+                      权限组
+                    </th>
+                    <th role="columnheader" scope="col">
+                      倍率
+                    </th>
+                    <th role="columnheader" scope="col">
+                      累计原始流量
+                    </th>
+                    <th role="columnheader" scope="col">
+                      状态
+                    </th>
+                    <th role="columnheader" scope="col">
+                      操作
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {query.data.map((n) => (
-                    <tr key={n.id}>
-                      <td>
+                    <tr
+                      role="row"
+                      key={n.id}
+                      data-selected={selectedNodes.includes(n.id)}
+                    >
+                      <td
+                        role="cell"
+                        data-label="选择"
+                        className="admin-card-select"
+                      >
                         <input
                           type="checkbox"
                           aria-label={`选择节点 ${n.name}`}
@@ -790,7 +824,11 @@ export function ServersPage() {
                           }
                         />
                       </td>
-                      <td>
+                      <td
+                        role="cell"
+                        data-label="节点"
+                        className="admin-card-primary"
+                      >
                         <strong className="table-main">{n.name}</strong>
                         <div className="table-secondary">
                           #{n.id} ·{" "}
@@ -802,7 +840,7 @@ export function ServersPage() {
                             : ""}
                         </div>
                       </td>
-                      <td>
+                      <td role="cell" data-label="协议 / 地址">
                         <Badge>
                           {n.type === "shadowsocks" &&
                           n.protocol_settings.cipher.startsWith("2022-")
@@ -822,7 +860,7 @@ export function ServersPage() {
                           {n.host}:{n.port}
                         </div>
                       </td>
-                      <td>
+                      <td role="cell" data-label="权限组">
                         {n.group_ids
                           .map(
                             (id) =>
@@ -831,13 +869,13 @@ export function ServersPage() {
                           )
                           .join("、")}
                       </td>
-                      <td>
+                      <td role="cell" data-label="倍率">
                         {n.rate_bps / 10000}×
                         {n.rate_time_enable ? (
                           <div className="table-secondary">UTC 时段倍率</div>
                         ) : null}
                       </td>
-                      <td>
+                      <td role="cell" data-label="累计原始流量">
                         <div>上传 {bytes(n.u)}</div>
                         <div>下载 {bytes(n.d)}</div>
                         <div>
@@ -854,7 +892,7 @@ export function ServersPage() {
                               : "自首次上报累计"}
                         </div>
                       </td>
-                      <td>
+                      <td role="cell" data-label="状态">
                         <Badge tone={status(n).tone}>{status(n).label}</Badge>
                         <div className="table-secondary">
                           {n.last_seen_at
@@ -862,7 +900,11 @@ export function ServersPage() {
                             : "尚未连接"}
                         </div>
                       </td>
-                      <td>
+                      <td
+                        role="cell"
+                        data-label="操作"
+                        className="admin-card-actions"
+                      >
                         <RowActions label={`操作 ${n.name}`}>
                           <a
                             className="button button-secondary"

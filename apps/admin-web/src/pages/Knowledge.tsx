@@ -1,3 +1,6 @@
+import "./ResponsiveTable.css";
+import { TableAction } from "./TableAction";
+import "./ContentManagement.css";
 import { useState, type FormEvent } from "react";
 import { api, ADMIN, type KnowledgeArticle } from "@xboard/api-client";
 import {
@@ -10,6 +13,7 @@ import {
   QueryState,
   Pager,
   Modal,
+  MarkdownEditor,
   Alert,
   Field,
   Input,
@@ -92,6 +96,7 @@ export function KnowledgePage() {
         description="管理使用文档与常见问题，按语言和分类整理内容。"
         action={
           <Button
+            disabled={busy}
             onClick={() => {
               setEdit(null);
               setError("");
@@ -101,9 +106,10 @@ export function KnowledgePage() {
           </Button>
         }
       />
-      <Panel className="section-gap">
+      <Panel>
         <form
-          className="form-grid"
+          className="admin-content-filters"
+          aria-label="知识库筛选"
           onSubmit={(event) => {
             event.preventDefault();
             setPage(1);
@@ -113,34 +119,30 @@ export function KnowledgePage() {
             });
           }}
         >
-          <Field label="筛选语言" hint="留空为全部语言；例如 zh-CN、en-US。">
-            <Input
-              aria-label="筛选语言"
-              maxLength={35}
-              value={draft.language}
-              onChange={(event) =>
-                setDraft({ ...draft, language: event.target.value })
-              }
-              placeholder="全部语言"
-            />
-          </Field>
-          <Field label="筛选分类">
-            <Input
-              aria-label="筛选分类"
-              list="knowledge-categories"
-              maxLength={60}
-              value={draft.category}
-              onChange={(event) =>
-                setDraft({ ...draft, category: event.target.value })
-              }
-              placeholder="全部分类"
-            />
-            <datalist id="knowledge-categories">
-              {categories.data?.map((category) => (
-                <option key={category} value={category} />
-              ))}
-            </datalist>
-          </Field>
+          <Input
+            aria-label="筛选语言"
+            maxLength={35}
+            value={draft.language}
+            onChange={(event) =>
+              setDraft({ ...draft, language: event.target.value })
+            }
+            placeholder="全部语言"
+          />
+          <Input
+            aria-label="筛选分类"
+            list="knowledge-categories"
+            maxLength={60}
+            value={draft.category}
+            onChange={(event) =>
+              setDraft({ ...draft, category: event.target.value })
+            }
+            placeholder="全部分类"
+          />
+          <datalist id="knowledge-categories">
+            {categories.data?.map((category) => (
+              <option key={category} value={category} />
+            ))}
+          </datalist>
           <div className="row-wrap">
             <Button type="submit" variant="secondary">
               应用筛选
@@ -157,8 +159,6 @@ export function KnowledgePage() {
             </Button>
           </div>
         </form>
-      </Panel>
-      <Panel>
         <QueryState
           loading={query.loading}
           error={query.error}
@@ -166,51 +166,79 @@ export function KnowledgePage() {
         >
           {query.data?.length ? (
             <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>标题</th>
-                    <th>分类</th>
-                    <th>语言</th>
-                    <th>状态</th>
-                    <th>更新于</th>
-                    <th />
+              <table role="table" className="data-table admin-responsive-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      标题
+                    </th>
+                    <th role="columnheader" scope="col">
+                      分类
+                    </th>
+                    <th role="columnheader" scope="col">
+                      语言
+                    </th>
+                    <th role="columnheader" scope="col">
+                      状态
+                    </th>
+                    <th role="columnheader" scope="col">
+                      更新于
+                    </th>
+                    <th
+                      role="columnheader"
+                      scope="col"
+                      className="admin-actions-column"
+                    >
+                      操作
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {query.data.map((a) => (
-                    <tr key={a.id}>
-                      <td>
+                    <tr role="row" key={a.id}>
+                      <td
+                        role="cell"
+                        data-label="标题"
+                        className="admin-card-primary"
+                      >
                         <strong>{a.title}</strong>
                       </td>
-                      <td>{a.category}</td>
-                      <td>{a.language}</td>
-                      <td>
+                      <td role="cell" data-label="分类">
+                        {a.category}
+                      </td>
+                      <td role="cell" data-label="语言">
+                        {a.language}
+                      </td>
+                      <td role="cell" data-label="状态">
                         <Badge tone={a.show ? "green" : "neutral"}>
                           {a.show ? "已发布" : "草稿"}
                         </Badge>
                       </td>
-                      <td>{date(a.updated_at, true)}</td>
-                      <td>
-                        <div className="table-actions">
-                          <Button
-                            variant="ghost"
+                      <td role="cell" data-label="更新于">
+                        {date(a.updated_at, true)}
+                      </td>
+                      <td
+                        role="cell"
+                        data-label="操作"
+                        className="admin-card-actions"
+                      >
+                        <div className="admin-table-actions">
+                          <TableAction
+                            icon="edit"
+                            label="编辑"
                             onClick={() => {
                               setEdit(a);
                               setError("");
                             }}
-                          >
-                            编辑
-                          </Button>
-                          <Button
-                            variant="ghost"
+                          />
+                          <TableAction
+                            icon="delete"
+                            label="删除"
                             onClick={() => {
                               setDrop(a);
                               setError("");
                             }}
-                          >
-                            删除
-                          </Button>
+                          />
                         </div>
                       </td>
                     </tr>
@@ -238,75 +266,90 @@ export function KnowledgePage() {
       {edit !== undefined && (
         <Modal
           title={edit ? "编辑指南" : "创建指南"}
+          wide
           onClose={() => {
             if (!busy) setEdit(undefined);
           }}
         >
           <form
-            className="stack"
+            className="admin-content-editor"
             onSubmit={(e) => {
               void save(e);
             }}
           >
             {error && <Alert>{error}</Alert>}
-            <Field label="标题">
-              <Input
-                name="title"
-                defaultValue={edit?.title}
-                required
-                maxLength={150}
-              />
-            </Field>
-            <div className="grid-2">
-              <Field label="分类">
-                <Input
-                  name="category"
-                  defaultValue={edit?.category ?? "使用入门"}
+            <fieldset className="protocol-fields stack" disabled={busy}>
+              <div className="admin-content-metadata">
+                <Field label="标题">
+                  <Input
+                    name="title"
+                    defaultValue={edit?.title}
+                    required
+                    maxLength={150}
+                  />
+                </Field>
+                <Field label="分类">
+                  <Input
+                    name="category"
+                    defaultValue={edit?.category ?? "使用入门"}
+                    required
+                    maxLength={60}
+                  />
+                </Field>
+                <Field label="语言标签（如 zh-CN、en、ja）">
+                  <Input
+                    name="language"
+                    defaultValue={edit?.language ?? "zh-CN"}
+                    required
+                    minLength={2}
+                    maxLength={35}
+                    pattern="[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*"
+                  />
+                </Field>
+                <label className="check-row admin-content-publish">
+                  <input
+                    type="checkbox"
+                    name="show"
+                    defaultChecked={edit ? Boolean(edit.show) : true}
+                  />
+                  公开发布
+                </label>
+                <Field label="排序">
+                  <Input
+                    name="sort"
+                    type="number"
+                    min={0}
+                    max={100000}
+                    defaultValue={edit?.sort ?? 0}
+                    required
+                  />
+                </Field>
+              </div>
+              <Field
+                label="指南正文"
+                hint="支持 Markdown，可切换预览查看排版。"
+              >
+                <MarkdownEditor
+                  name="content"
+                  rows={12}
+                  defaultValue={edit?.content ?? ""}
                   required
-                  maxLength={60}
+                  maxLength={50000}
                 />
               </Field>
-              <Field label="排序">
-                <Input
-                  name="sort"
-                  type="number"
-                  min={0}
-                  max={100000}
-                  defaultValue={edit?.sort ?? 0}
-                  required
-                />
-              </Field>
+            </fieldset>
+            <div className="modal-actions">
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => setEdit(undefined)}
+              >
+                取消
+              </Button>
+              <Button type="submit" loading={busy}>
+                保存指南
+              </Button>
             </div>
-            <Field label="语言标签（如 zh-CN、en、ja）">
-              <Input
-                name="language"
-                defaultValue={edit?.language ?? "zh-CN"}
-                required
-                minLength={2}
-                maxLength={35}
-                pattern="[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*"
-              />
-            </Field>
-            <Field label="指南正文">
-              <textarea
-                name="content"
-                rows={12}
-                defaultValue={edit?.content}
-                required
-                maxLength={50000}
-              />
-            </Field>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                name="show"
-                defaultChecked={edit ? Boolean(edit.show) : true}
-              />
-              公开发布
-            </label>
-            <Button type="submit" loading={busy}>
-              保存指南
-            </Button>
           </form>
         </Modal>
       )}
@@ -320,15 +363,24 @@ export function KnowledgePage() {
           <div className="stack">
             {error && <Alert>{error}</Alert>}
             <p>确认删除「{drop.title}」？删除后无法恢复。</p>
-            <Button
-              variant="danger"
-              loading={busy}
-              onClick={() => {
-                void remove();
-              }}
-            >
-              确认删除
-            </Button>
+            <div className="modal-actions">
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => setDrop(null)}
+              >
+                取消
+              </Button>
+              <Button
+                variant="danger"
+                loading={busy}
+                onClick={() => {
+                  void remove();
+                }}
+              >
+                确认删除
+              </Button>
+            </div>
           </div>
         </Modal>
       )}

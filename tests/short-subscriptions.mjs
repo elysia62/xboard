@@ -421,6 +421,7 @@ for (const prefix of ["s", "feed"]) {
     for (const path of [
       "/",
       "/subscription",
+      "/node",
       "/admin/",
       "/not-a-real-page",
       `/${prefix}-unrelated`,

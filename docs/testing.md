@@ -6,6 +6,7 @@
 bun run build
 bun run test:integration
 bun run test:tooling
+bun run test:ui
 bunx playwright install chromium
 node tests/browser.mjs
 node tests/machines.mjs --browser

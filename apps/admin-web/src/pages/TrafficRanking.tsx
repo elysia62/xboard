@@ -1,3 +1,4 @@
+import "./ResponsiveTable.css";
 import { useState } from "react";
 import { ADMIN } from "@xboard/api-client";
 import type { TrafficStatistics } from "@xboard/contracts";
@@ -86,31 +87,55 @@ export function TrafficRanking() {
         >
           {query.data?.rows.length ? (
             <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>排名</th>
-                    <th>{filter.kind === "user" ? "用户" : "节点"}</th>
-                    <th>折算上传</th>
-                    <th>折算下载</th>
-                    <th>折算合计</th>
-                    <th>原始合计</th>
+              <table role="table" className="data-table admin-responsive-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      排名
+                    </th>
+                    <th role="columnheader" scope="col">
+                      {filter.kind === "user" ? "用户" : "节点"}
+                    </th>
+                    <th role="columnheader" scope="col">
+                      折算上传
+                    </th>
+                    <th role="columnheader" scope="col">
+                      折算下载
+                    </th>
+                    <th role="columnheader" scope="col">
+                      折算合计
+                    </th>
+                    <th role="columnheader" scope="col">
+                      原始合计
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {query.data.rows.map((row, index) => (
-                    <tr key={row.id}>
-                      <td>{(page - 1) * 50 + index + 1}</td>
-                      <td>
+                    <tr role="row" key={row.id}>
+                      <td role="cell" data-label="排名">
+                        {(page - 1) * 50 + index + 1}
+                      </td>
+                      <td
+                        role="cell"
+                        data-label={filter.kind === "user" ? "用户" : "节点"}
+                        className="admin-card-primary"
+                      >
                         {row.name}
                         <div className="table-secondary">#{row.id}</div>
                       </td>
-                      <td>{bytes(row.u)}</td>
-                      <td>{bytes(row.d)}</td>
-                      <td>
+                      <td role="cell" data-label="折算上传">
+                        {bytes(row.u)}
+                      </td>
+                      <td role="cell" data-label="折算下载">
+                        {bytes(row.d)}
+                      </td>
+                      <td role="cell" data-label="折算合计">
                         <strong>{bytes(row.total)}</strong>
                       </td>
-                      <td>{bytes(row.raw_total)}</td>
+                      <td role="cell" data-label="原始合计">
+                        {bytes(row.raw_total)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

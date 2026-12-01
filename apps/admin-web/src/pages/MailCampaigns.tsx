@@ -1,3 +1,4 @@
+import "./ResponsiveTable.css";
 import { useState, type FormEvent } from "react";
 import { api, ADMIN } from "@xboard/api-client";
 import type { MailCampaign } from "@xboard/contracts";
@@ -96,26 +97,40 @@ export function MailCampaigns() {
       >
         {query.data?.length ? (
           <div className="table-scroll">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>主题</th>
-                  <th>任务</th>
-                  <th>收件人 / 待发</th>
-                  <th>已提交 / 失败 / 过期</th>
-                  <th />
+            <table role="table" className="data-table admin-responsive-table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">
+                    主题
+                  </th>
+                  <th role="columnheader" scope="col">
+                    任务
+                  </th>
+                  <th role="columnheader" scope="col">
+                    收件人 / 待发
+                  </th>
+                  <th role="columnheader" scope="col">
+                    已提交 / 失败 / 过期
+                  </th>
+                  <th role="columnheader" scope="col">
+                    操作
+                  </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {query.data.map((row) => (
-                  <tr key={row.id}>
-                    <td>
+                  <tr role="row" key={row.id}>
+                    <td
+                      role="cell"
+                      data-label="主题"
+                      className="admin-card-primary"
+                    >
                       {row.subject}
                       <div className="table-secondary">
                         {date(row.created_at, true)}
                       </div>
                     </td>
-                    <td>
+                    <td role="cell" data-label="任务">
                       <Badge
                         tone={
                           row.state === "cancelled"
@@ -132,13 +147,17 @@ export function MailCampaigns() {
                             : "排队展开"}
                       </Badge>
                     </td>
-                    <td>
+                    <td role="cell" data-label="收件人 / 待发">
                       {row.recipient_count} / {row.pending}
                     </td>
-                    <td>
+                    <td role="cell" data-label="已提交 / 失败 / 过期">
                       {row.sent} / {row.failed} / {row.expired}
                     </td>
-                    <td>
+                    <td
+                      role="cell"
+                      data-label="操作"
+                      className="admin-card-actions"
+                    >
                       <Button
                         variant="ghost"
                         disabled={row.state === "cancelled"}

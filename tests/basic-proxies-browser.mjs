@@ -201,7 +201,7 @@ try {
   await expect(page.getByRole("dialog")).toContainText("3 条可用节点");
   await button("关闭").click();
   await authenticate(2);
-  await page.goto(server.origin + "/subscription");
+  await page.goto(server.origin + "/node");
   await expect(
     page.locator("article.user-node-row").filter({ hasText: "SOCKS plain" }),
   ).toContainText("SOCKS5");
@@ -217,6 +217,7 @@ try {
       .filter({ hasText: "HTTP plain" })
       .locator(".badge"),
   ).toHaveText("HTTP");
+  await page.goto(server.origin + "/subscription");
   const user = await h.one("SELECT token,uuid FROM v2_user WHERE id=2");
   const previewMatchesWorker = async (type, format, expectedCount) => {
     await field("协议筛选").selectOption(type);

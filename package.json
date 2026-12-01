@@ -16,6 +16,7 @@
     "db:migrate:local": "bunx wrangler d1 migrations apply DB --local --config apps/api/wrangler.jsonc",
     "check:bundle": "bun run scripts/check-bundle.ts",
     "test:rust": "cargo test --workspace --all-features --locked",
+    "test:ui": "bun test apps/user-web/tests/ui.test.tsx",
     "test:worker": "bun run check:bundle && node tests/worker.mjs",
     "test": "bun run build:wasm && bun run test:rust && bun run typecheck && bun run build:assets && bun run check:bundle && bun run test:integration",
     "test:performance": "node tests/performance.mjs",

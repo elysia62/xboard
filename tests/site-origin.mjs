@@ -139,9 +139,16 @@ try {
         "https://client.example.test",
       ],
     },
-    ...["api", "admin", "assets", "dashboard", "feed/child", "Feed", ""].map(
-      (subscribe_path) => ({ ...chosen, subscribe_path }),
-    ),
+    ...[
+      "api",
+      "admin",
+      "assets",
+      "dashboard",
+      "node",
+      "feed/child",
+      "Feed",
+      "",
+    ].map((subscribe_path) => ({ ...chosen, subscribe_path })),
   ])
     await editable.api(A + "/config/save", 1, setting(invalid), 422);
   assert.deepEqual((await editable.api(A + "/config/fetch", 1)).site, defaults);

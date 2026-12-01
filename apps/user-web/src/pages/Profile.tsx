@@ -29,9 +29,11 @@ type SignedOut = (message: string) => void;
 export function Profile({
   user,
   onSignedOut,
+  navigate,
 }: {
   user: UserProfile;
   onSignedOut: SignedOut;
+  navigate: (to: string) => void;
 }) {
   const query = useQuery<Session[]>(USER + "/getActiveSession");
   const [busy, setBusy] = useState(false),
@@ -120,10 +122,10 @@ export function Profile({
           订阅凭据与登录密码分别管理。如需更换订阅链接，请前往「我的订阅」。
         </p>
       </Panel>
-      <div className="user-form-grid section-gap">
+      <div className="user-page-stack section-gap">
         <Panel title="修改密码" description="修改成功后，所有登录会话将失效。">
           <form
-            className="stack"
+            className="stack user-profile-form"
             onSubmit={(e) => {
               void changePassword(e);
             }}
@@ -167,10 +169,16 @@ export function Profile({
             </Button>
           </form>
         </Panel>
-        <div className="user-page-stack">
-          <EmailVerification onSignedOut={onSignedOut} />
-          <NotificationPreferences />
-        </div>
+        <NotificationPreferences />
+        <EmailVerification onSignedOut={onSignedOut} />
+        <Panel
+          title="重置订阅信息"
+          description="订阅地址或节点连接凭据泄露时，请重置并重新导入客户端。"
+        >
+          <Button variant="danger" onClick={() => navigate("/subscription")}>
+            前往订阅设置
+          </Button>
+        </Panel>
       </div>
       <Panel
         title="已登录会话"
@@ -363,7 +371,7 @@ function EmailVerification({ onSignedOut }: { onSignedOut: SignedOut }) {
           <Alert kind="success">{query.data.email} 已验证。</Alert>
         ) : (
           <form
-            className="stack"
+            className="stack user-profile-form"
             onSubmit={(e) => {
               void verify(e);
             }}

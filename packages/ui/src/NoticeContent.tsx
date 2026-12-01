@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Notice } from "@xboard/contracts";
 import { noticeImageUrl } from "@xboard/contracts";
+import { MarkdownContent } from "./Markdown";
 
 function NoticeImage({ src, title }: { src: string; title: string }) {
   const [failed, setFailed] = useState(false);
@@ -46,7 +47,7 @@ export function NoticeContent({
         </ul>
       )}
       {image && <NoticeImage key={image} src={image} title={notice.title} />}
-      <div className="article-content">{notice.content}</div>
+      <MarkdownContent>{notice.content}</MarkdownContent>
     </div>
   );
 }

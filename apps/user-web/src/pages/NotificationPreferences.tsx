@@ -50,7 +50,7 @@ export function NotificationPreferences() {
         retry={query.reload}
       >
         {value && (
-          <div className="stack">
+          <div className="stack user-notification-options">
             {!value.email_verified && (
               <Alert kind="info">请先验证账户邮箱，验证后才会接收通知。</Alert>
             )}
@@ -68,6 +68,7 @@ export function NotificationPreferences() {
                 <span>{label}</span>
                 <input
                   type="checkbox"
+                  role="switch"
                   checked={value[key]}
                   disabled={busy || query.loading}
                   onChange={(event) => {

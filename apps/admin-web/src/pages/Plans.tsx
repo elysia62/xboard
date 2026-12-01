@@ -1,3 +1,5 @@
+import "./ResponsiveTable.css";
+import { TableAction } from "./TableAction";
 import { useState, type FormEvent } from "react";
 import {
   api,
@@ -263,7 +265,7 @@ export function PlansPage() {
       {!groups.loading && !groups.data?.length && (
         <Alert kind="info">请先在「权限分组」创建一个分组，再创建套餐。</Alert>
       )}
-      <Panel className="section-gap">
+      <Panel>
         <QueryState
           loading={query.loading}
           error={query.error || groups.error}
@@ -274,31 +276,49 @@ export function PlansPage() {
         >
           {query.data?.length ? (
             <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>套餐</th>
-                    <th>权限组</th>
-                    <th>流量 / 设备</th>
-                    <th>名额</th>
-                    <th />
+              <table role="table" className="data-table admin-responsive-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      套餐
+                    </th>
+                    <th role="columnheader" scope="col">
+                      权限组
+                    </th>
+                    <th role="columnheader" scope="col">
+                      流量 / 设备
+                    </th>
+                    <th role="columnheader" scope="col">
+                      名额
+                    </th>
+                    <th
+                      role="columnheader"
+                      scope="col"
+                      className="admin-actions-column"
+                    >
+                      操作
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {query.data.map((p) => (
-                    <tr key={p.id}>
-                      <td>
+                    <tr role="row" key={p.id}>
+                      <td
+                        role="cell"
+                        data-label="套餐"
+                        className="admin-card-primary"
+                      >
                         <strong className="table-main">{p.name}</strong>
                         <div className="table-secondary">
                           #{p.id} ·{" "}
                           {planResetPolicyNames[p.reset_traffic_method]}
                         </div>
                       </td>
-                      <td>
+                      <td role="cell" data-label="权限组">
                         {groups.data?.find((g) => g.id === p.group_id)?.name ??
                           "#" + p.group_id}
                       </td>
-                      <td>
+                      <td role="cell" data-label="流量 / 设备">
                         {bytes(p.transfer_enable)}
                         <div className="table-secondary">
                           {p.device_limit
@@ -306,7 +326,7 @@ export function PlansPage() {
                             : "不限设备"}
                         </div>
                       </td>
-                      <td>
+                      <td role="cell" data-label="名额">
                         <Badge tone={p.is_full ? "amber" : "green"}>
                           {p.capacity_limit === null
                             ? "不限名额"
@@ -324,17 +344,22 @@ export function PlansPage() {
                         )}
                       </td>
 
-                      <td>
-                        <div className="table-actions">
-                          <Button
-                            variant="secondary"
+                      <td
+                        role="cell"
+                        data-label="操作"
+                        className="admin-card-actions"
+                      >
+                        <div className="admin-table-actions">
+                          <TableAction
+                            icon="edit"
+                            label="编辑"
                             onClick={() => setEdit(p)}
-                          >
-                            编辑
-                          </Button>
-                          <Button variant="ghost" onClick={() => setDrop(p)}>
-                            删除
-                          </Button>
+                          />
+                          <TableAction
+                            icon="delete"
+                            label="删除"
+                            onClick={() => setDrop(p)}
+                          />
                         </div>
                       </td>
                     </tr>
@@ -424,33 +449,56 @@ export function GroupsPage() {
         >
           {query.data?.length ? (
             <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>编号</th>
-                    <th>分组名称</th>
-                    <th />
+              <table role="table" className="data-table admin-responsive-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      编号
+                    </th>
+                    <th role="columnheader" scope="col">
+                      分组名称
+                    </th>
+                    <th
+                      role="columnheader"
+                      scope="col"
+                      className="admin-actions-column"
+                    >
+                      操作
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {query.data.map((g) => (
-                    <tr key={g.id}>
-                      <td>#{g.id}</td>
-                      <td className="table-main">{g.name}</td>
-                      <td>
-                        <div className="table-actions">
-                          <Button
-                            variant="secondary"
+                    <tr role="row" key={g.id}>
+                      <td role="cell" data-label="编号">
+                        #{g.id}
+                      </td>
+                      <td
+                        role="cell"
+                        data-label="分组名称"
+                        className="table-main admin-card-primary"
+                      >
+                        {g.name}
+                      </td>
+                      <td
+                        role="cell"
+                        data-label="操作"
+                        className="admin-card-actions"
+                      >
+                        <div className="admin-table-actions">
+                          <TableAction
+                            icon="edit"
+                            label="编辑"
                             onClick={() => {
                               setEdit(g);
                               setError("");
                             }}
-                          >
-                            编辑
-                          </Button>
-                          <Button variant="ghost" onClick={() => setDrop(g)}>
-                            删除
-                          </Button>
+                          />
+                          <TableAction
+                            icon="delete"
+                            label="删除"
+                            onClick={() => setDrop(g)}
+                          />
                         </div>
                       </td>
                     </tr>

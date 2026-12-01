@@ -1,3 +1,4 @@
+import "./ResponsiveTable.css";
 import "./Settings.css";
 import { DEFAULT_NODE_INTERVAL_SECONDS } from "@xboard/contracts";
 import { TrafficRanking } from "./TrafficRanking";
@@ -396,26 +397,53 @@ export function AuditPage() {
           {query.data?.length ? (
             <>
               <div className="table-scroll">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>时间</th>
-                      <th>操作者</th>
-                      <th>操作</th>
-                      <th>目标</th>
-                      <th />
+                <table
+                  role="table"
+                  className="data-table admin-responsive-table"
+                >
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th role="columnheader" scope="col">
+                        时间
+                      </th>
+                      <th role="columnheader" scope="col">
+                        操作者
+                      </th>
+                      <th role="columnheader" scope="col">
+                        操作
+                      </th>
+                      <th role="columnheader" scope="col">
+                        目标
+                      </th>
+                      <th role="columnheader" scope="col">
+                        操作
+                      </th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup">
                     {query.data.map((a) => (
-                      <tr key={a.id}>
-                        <td>{date(a.created_at, true)}</td>
-                        <td>{a.actor_id ? "#" + a.actor_id : "系统"}</td>
-                        <td>
+                      <tr role="row" key={a.id}>
+                        <td
+                          role="cell"
+                          data-label="时间"
+                          className="admin-card-primary"
+                        >
+                          {date(a.created_at, true)}
+                        </td>
+                        <td role="cell" data-label="操作者">
+                          {a.actor_id ? "#" + a.actor_id : "系统"}
+                        </td>
+                        <td role="cell" data-label="操作">
                           <code>{a.action}</code>
                         </td>
-                        <td>{a.target}</td>
-                        <td>
+                        <td role="cell" data-label="目标">
+                          {a.target}
+                        </td>
+                        <td
+                          role="cell"
+                          data-label="操作"
+                          className="admin-card-actions"
+                        >
                           <Button
                             variant="ghost"
                             onClick={() => setSelected(a)}

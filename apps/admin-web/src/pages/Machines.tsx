@@ -1,3 +1,5 @@
+import "./ResponsiveTable.css";
+import { TableAction } from "./TableAction";
 import { useState, type FormEvent } from "react";
 import {
   ADMIN,
@@ -148,24 +150,34 @@ function Details({
         >
           {nodes.data?.length ? (
             <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>节点</th>
-                    <th>协议 / 地址</th>
-                    <th>状态</th>
+              <table role="table" className="data-table admin-responsive-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      节点
+                    </th>
+                    <th role="columnheader" scope="col">
+                      协议 / 地址
+                    </th>
+                    <th role="columnheader" scope="col">
+                      状态
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {nodes.data.map((node) => (
-                    <tr key={node.id}>
-                      <td>
+                    <tr role="row" key={node.id}>
+                      <td
+                        role="cell"
+                        data-label="节点"
+                        className="admin-card-primary"
+                      >
                         #{node.id} · {node.name}
                       </td>
-                      <td>
+                      <td role="cell" data-label="协议 / 地址">
                         {node.type.toUpperCase()} · {node.host}:{node.port}
                       </td>
-                      <td>
+                      <td role="cell" data-label="状态">
                         <Badge tone={node.enabled ? "green" : "neutral"}>
                           {node.enabled ? "启用" : "停用"}
                         </Badge>
@@ -207,24 +219,46 @@ function Details({
         >
           {history.data?.length ? (
             <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>时间</th>
-                    <th>CPU</th>
-                    <th>内存</th>
-                    <th>磁盘</th>
-                    <th>入 / 出网速</th>
+              <table role="table" className="data-table admin-responsive-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      时间
+                    </th>
+                    <th role="columnheader" scope="col">
+                      CPU
+                    </th>
+                    <th role="columnheader" scope="col">
+                      内存
+                    </th>
+                    <th role="columnheader" scope="col">
+                      磁盘
+                    </th>
+                    <th role="columnheader" scope="col">
+                      入 / 出网速
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {history.data.map((sample) => (
-                    <tr key={sample.recorded_at}>
-                      <td>{date(sample.recorded_at, true)}</td>
-                      <td>{sample.cpu.toFixed(1)}%</td>
-                      <td>{percentage(sample.mem_used, sample.mem_total)}</td>
-                      <td>{percentage(sample.disk_used, sample.disk_total)}</td>
-                      <td>
+                    <tr role="row" key={sample.recorded_at}>
+                      <td
+                        role="cell"
+                        data-label="时间"
+                        className="admin-card-primary"
+                      >
+                        {date(sample.recorded_at, true)}
+                      </td>
+                      <td role="cell" data-label="CPU">
+                        {sample.cpu.toFixed(1)}%
+                      </td>
+                      <td role="cell" data-label="内存">
+                        {percentage(sample.mem_used, sample.mem_total)}
+                      </td>
+                      <td role="cell" data-label="磁盘">
+                        {percentage(sample.disk_used, sample.disk_total)}
+                      </td>
+                      <td role="cell" data-label="入 / 出网速">
                         {sample.net_in_speed == null
                           ? "—"
                           : `${sample.net_in_speed} / ${sample.net_out_speed} B/s`}
@@ -284,7 +318,7 @@ export function MachinesPage() {
         description="使用一个机器凭据管理多条节点线路，查看心跳和负载。"
         action={<Button onClick={() => setEdit(null)}>创建机器</Button>}
       />
-      <Panel className="section-gap">
+      <Panel>
         <QueryState
           loading={query.loading}
           error={query.error}
@@ -292,27 +326,47 @@ export function MachinesPage() {
         >
           {query.data?.length ? (
             <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>机器</th>
-                    <th>节点数</th>
-                    <th>连接状态</th>
-                    <th>最近负载</th>
-                    <th>操作</th>
+              <table role="table" className="data-table admin-responsive-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      机器
+                    </th>
+                    <th role="columnheader" scope="col">
+                      节点数
+                    </th>
+                    <th role="columnheader" scope="col">
+                      连接状态
+                    </th>
+                    <th role="columnheader" scope="col">
+                      最近负载
+                    </th>
+                    <th
+                      role="columnheader"
+                      scope="col"
+                      className="admin-actions-column"
+                    >
+                      操作
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {query.data.map((machine) => (
-                    <tr key={machine.id}>
-                      <td>
+                    <tr role="row" key={machine.id}>
+                      <td
+                        role="cell"
+                        data-label="机器"
+                        className="admin-card-primary"
+                      >
                         <strong className="table-main">{machine.name}</strong>
                         <div className="table-secondary">
                           #{machine.id} · {machine.notes || "无备注"}
                         </div>
                       </td>
-                      <td>{machine.servers_count}</td>
-                      <td>
+                      <td role="cell" data-label="节点数">
+                        {machine.servers_count}
+                      </td>
+                      <td role="cell" data-label="连接状态">
                         <Badge
                           tone={
                             !machine.is_active
@@ -336,7 +390,7 @@ export function MachinesPage() {
                             : "尚未连接"}
                         </div>
                       </td>
-                      <td>
+                      <td role="cell" data-label="最近负载">
                         {machine.load_status ? (
                           <>
                             <span>
@@ -354,38 +408,38 @@ export function MachinesPage() {
                           "暂无上报"
                         )}
                       </td>
-                      <td>
-                        <div className="table-actions">
-                          <Button
-                            variant="secondary"
+                      <td
+                        role="cell"
+                        data-label="操作"
+                        className="admin-card-actions"
+                      >
+                        <div className="admin-table-actions">
+                          <TableAction
+                            icon="edit"
+                            label="编辑"
                             onClick={() => setEdit(machine)}
-                          >
-                            编辑
-                          </Button>
-                          <Button
-                            variant="ghost"
+                          />
+                          <TableAction
+                            icon="details"
+                            label="节点 / 负载"
                             onClick={() => setDetails(machine)}
-                          >
-                            节点 / 负载
-                          </Button>
-                          <Button
-                            variant="ghost"
+                          />
+                          <TableAction
+                            icon="key"
+                            label="轮换密钥"
                             onClick={() => {
                               setAction({ machine, kind: "rotate" });
                               setError("");
                             }}
-                          >
-                            轮换密钥
-                          </Button>
-                          <Button
-                            variant="ghost"
+                          />
+                          <TableAction
+                            icon="delete"
+                            label="删除"
                             onClick={() => {
                               setAction({ machine, kind: "drop" });
                               setError("");
                             }}
-                          >
-                            删除
-                          </Button>
+                          />
                         </div>
                       </td>
                     </tr>

@@ -1,0 +1,68 @@
+.admin-content-filters {
+  display: grid;
+  grid-template-columns: minmax(140px, 200px) minmax(140px, 200px) auto;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.admin-content-metadata {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.admin-content-publish {
+  align-self: end;
+  min-height: 36px;
+}
+:root[data-ui="admin"] .modal:has(.admin-content-editor) {
+  width: min(896px, calc(100vw - 32px));
+  padding: 0;
+  overflow: hidden;
+  border-radius: 16px;
+}
+:root[data-ui="admin"] .modal[open]:has(.admin-content-editor) {
+  display: flex;
+  flex-direction: column;
+}
+.modal:has(.admin-content-editor) .modal-title {
+  flex-shrink: 0;
+  padding: 24px 24px 16px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 20%, var(--card));
+}
+.admin-content-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.admin-content-editor > .alert {
+  flex-shrink: 0;
+  margin: 16px 24px 0;
+}
+.admin-content-editor > .protocol-fields {
+  min-height: 0;
+  max-height: 70dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 24px;
+}
+.admin-content-editor > .modal-actions {
+  flex-shrink: 0;
+  padding: 16px 24px;
+  margin-top: 0;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 20%, var(--card));
+}
+@media (max-width: 640px) {
+  .admin-content-filters,
+  .admin-content-metadata {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-content-editor > .protocol-fields,
+  .admin-content-editor > .modal-actions,
+  .modal:has(.admin-content-editor) .modal-title {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}

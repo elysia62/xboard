@@ -1,0 +1,25 @@
+.data-table .button.admin-table-action {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  color: var(--muted);
+}
+.data-table .button.admin-table-action:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--surface);
+}
+.data-table .button.admin-table-action-danger:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+.data-table th.admin-actions-column {
+  text-align: right;
+}
+.admin-table-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}

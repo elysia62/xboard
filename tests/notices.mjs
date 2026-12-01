@@ -464,19 +464,22 @@ try {
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await authenticate(2);
     await page.goto(server.origin + "/");
+    await page
+      .getByRole("button", { name: "阅读公告：Browser notice", exact: true })
+      .click();
     await expect(
       page
-        .getByRole("img", { name: "Browser notice配图", exact: true })
-        .first(),
+        .getByRole("dialog")
+        .getByRole("img", { name: "Browser notice配图", exact: true }),
     ).toBeVisible();
     await expect(
       page.getByText("<b>plain tag</b>", { exact: true }).first(),
     ).toBeVisible();
     await page.goto(server.origin + "/notices");
-    await expect(page.locator("article.notice-item").first()).toContainText(
+    await expect(page.locator("article.user-notice").first()).toContainText(
       "Browser notice",
     );
-    await expect(page.locator("article.notice-item").first()).toContainText(
+    await expect(page.locator("article.user-notice").first()).toContainText(
       "<b>plain tag</b>",
     );
     const noticeImage = page
@@ -487,13 +490,12 @@ try {
     await expect(noticeImage).toBeVisible();
     await expect(noticeImage).toHaveJSProperty("naturalWidth", 1);
     await page
-      .locator("article.notice-item")
+      .locator("article.user-notice")
       .first()
       .getByRole("button", { name: "阅读全文" })
       .click();
-    await expect(page.getByRole("dialog")).toContainText(
-      "<script>window.noticeInjected=true</script>",
-    );
+    await expect(page.getByRole("dialog")).toContainText("Line two");
+    await expect(page.getByRole("dialog").locator("script")).toHaveCount(0);
     assert.equal(await page.evaluate(() => window.noticeInjected), undefined);
     await authenticate(1);
     await page.goto(server.origin + "/admin/notices");
@@ -573,9 +575,8 @@ try {
     await expect(popupDialog()).toBeVisible();
     await expect(popupDialog()).toContainText("图片暂时无法显示");
     await expect(popupDialog()).toContainText("<img src=x onerror=alert(1)>");
-    await expect(popupDialog()).toContainText(
-      "<script>window.noticeInjected=true</script>",
-    );
+    await expect(popupDialog()).toContainText("Popup body");
+    await expect(popupDialog().locator("script")).toHaveCount(0);
     assert.equal(await page.evaluate(() => window.noticeInjected), undefined);
     await page.screenshot({
       path: "build/notices-browser/popup-mobile.png",

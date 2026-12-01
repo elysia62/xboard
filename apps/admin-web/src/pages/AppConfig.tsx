@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api, ADMIN } from "@xboard/api-client";
 import type { AppConfig } from "@xboard/contracts";
+import "./AppConfig.css";
 import {
   useQuery,
   PageHeader,
@@ -57,83 +58,94 @@ export function AppConfigPage() {
         description="设置自有客户端的站点信息、版本与 HTTPS 下载地址。"
       />
       <Panel>
+        {error && <Alert>{error}</Alert>}
+        {saved && <Alert kind="success">客户端配置已保存</Alert>}
         <QueryState
           loading={query.loading}
           error={query.error}
           retry={query.reload}
         >
-          {null}
-        </QueryState>
-        {error && <Alert>{error}</Alert>}
-        {saved && <p role="status">客户端配置已保存</p>}
-        {query.data && (
-          <form
-            key={query.data.revision}
-            onSubmit={(e) => {
-              void save(e);
-            }}
-          >
-            <Field label="应用名称">
-              <Input
-                name="app_name"
-                required
-                maxLength={100}
-                defaultValue={query.data.app_name}
-              />
-            </Field>
-            <Field label="应用说明">
-              <Input
-                name="app_description"
-                maxLength={500}
-                defaultValue={query.data.app_description}
-              />
-            </Field>
-            {(
-              [
-                ["app_url", "官网地址"],
-                ["logo", "Logo 地址"],
-                ["tos_url", "服务条款地址"],
-                ["privacy_policy_url", "隐私政策地址"],
-              ] as const
-            ).map(([name, label]) => (
-              <Field key={name} label={label}>
-                <Input
-                  type="url"
-                  name={name}
-                  defaultValue={query.data![name]}
-                />
-              </Field>
-            ))}
-            {(
-              [
-                ["windows", "Windows"],
-                ["macos", "macOS"],
-                ["android", "Android"],
-              ] as const
-            ).map(([key, label]) => (
-              <fieldset key={key}>
-                <legend>{label}</legend>
-                <Field label={label + " 版本号"}>
+          {query.data && (
+            <form
+              key={query.data.revision}
+              className="app-config-form"
+              onSubmit={(e) => {
+                void save(e);
+              }}
+            >
+              <fieldset className="app-config-section" disabled={busy}>
+                <legend>应用信息</legend>
+                <Field label="应用名称">
                   <Input
-                    name={key + "_version"}
-                    maxLength={50}
-                    defaultValue={query.data![key].version}
+                    name="app_name"
+                    required
+                    maxLength={100}
+                    defaultValue={query.data.app_name}
                   />
                 </Field>
-                <Field label={label + " 下载地址"}>
+                <Field label="应用说明">
                   <Input
-                    name={key + "_url"}
-                    type="url"
-                    defaultValue={query.data![key].download_url}
+                    name="app_description"
+                    maxLength={500}
+                    defaultValue={query.data.app_description}
                   />
                 </Field>
+                {(
+                  [
+                    ["app_url", "官网地址"],
+                    ["logo", "Logo 地址"],
+                    ["tos_url", "服务条款地址"],
+                    ["privacy_policy_url", "隐私政策地址"],
+                  ] as const
+                ).map(([name, label]) => (
+                  <Field key={name} label={label}>
+                    <Input
+                      type="url"
+                      name={name}
+                      defaultValue={query.data![name]}
+                    />
+                  </Field>
+                ))}
               </fieldset>
-            ))}
-            <Button type="submit" disabled={busy}>
-              {busy ? "保存中…" : "保存客户端配置"}
-            </Button>
-          </form>
-        )}
+              {(
+                [
+                  ["windows", "Windows"],
+                  ["macos", "macOS"],
+                  ["android", "Android"],
+                ] as const
+              ).map(([key, label]) => (
+                <fieldset
+                  key={key}
+                  className="app-config-section"
+                  disabled={busy}
+                >
+                  <legend>{label}</legend>
+                  <Field label={label + " 版本号"}>
+                    <Input
+                      name={key + "_version"}
+                      maxLength={50}
+                      defaultValue={query.data![key].version}
+                      placeholder="例如 1.0.0"
+                    />
+                  </Field>
+                  <Field label={label + " 下载地址"}>
+                    <Input
+                      name={key + "_url"}
+                      type="url"
+                      defaultValue={query.data![key].download_url}
+                      placeholder="https://"
+                    />
+                  </Field>
+                </fieldset>
+              ))}
+              <div className="app-config-actions">
+                <Button type="submit" loading={busy}>
+                  保存客户端配置
+                </Button>
+              </div>
+            </form>
+          )}
+        </QueryState>
       </Panel>
     </>
   );

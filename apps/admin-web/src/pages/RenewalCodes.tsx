@@ -1,3 +1,4 @@
+import "./ResponsiveTable.css";
 import { useState, type FormEvent } from "react";
 import "./RenewalCodes.css";
 import {
@@ -354,32 +355,52 @@ function UsageRecords({
       >
         {query.data?.length ? (
           <div className="table-scroll section-gap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>用户</th>
-                  <th>套餐 / 天数</th>
-                  <th>续费后到期（UTC）</th>
-                  <th>流量处理</th>
-                  <th>兑换时间（UTC）</th>
+            <table role="table" className="data-table admin-responsive-table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">
+                    用户
+                  </th>
+                  <th role="columnheader" scope="col">
+                    套餐 / 天数
+                  </th>
+                  <th role="columnheader" scope="col">
+                    续费后到期（UTC）
+                  </th>
+                  <th role="columnheader" scope="col">
+                    流量处理
+                  </th>
+                  <th role="columnheader" scope="col">
+                    兑换时间（UTC）
+                  </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {query.data.map((item) => (
-                  <tr key={item.id}>
-                    <td>
+                  <tr role="row" key={item.id}>
+                    <td
+                      role="cell"
+                      data-label="用户"
+                      className="admin-card-primary"
+                    >
                       {item.email}
                       <div className="table-secondary">
                         #{item.user_id} · {item.code_hint}
                       </div>
                     </td>
-                    <td>
+                    <td role="cell" data-label="套餐 / 天数">
                       {item.plan_name}
                       <div className="table-secondary">延长 {item.days} 天</div>
                     </td>
-                    <td>{dateUtc(item.new_expired_at)}</td>
-                    <td>{item.reset_traffic ? "已清零" : "保留用量"}</td>
-                    <td>{dateUtc(item.created_at)}</td>
+                    <td role="cell" data-label="续费后到期（UTC）">
+                      {dateUtc(item.new_expired_at)}
+                    </td>
+                    <td role="cell" data-label="流量处理">
+                      {item.reset_traffic ? "已清零" : "保留用量"}
+                    </td>
+                    <td role="cell" data-label="兑换时间（UTC）">
+                      {dateUtc(item.created_at)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -420,20 +441,34 @@ function BatchRecords({
       >
         {query.data?.length ? (
           <div className="table-scroll section-gap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>批次名称</th>
-                  <th>数量 / 可用</th>
-                  <th>已兑换</th>
-                  <th>创建时间（UTC）</th>
-                  <th />
+            <table role="table" className="data-table admin-responsive-table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">
+                    批次名称
+                  </th>
+                  <th role="columnheader" scope="col">
+                    数量 / 可用
+                  </th>
+                  <th role="columnheader" scope="col">
+                    已兑换
+                  </th>
+                  <th role="columnheader" scope="col">
+                    创建时间（UTC）
+                  </th>
+                  <th role="columnheader" scope="col">
+                    操作
+                  </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {query.data.map((batch) => (
-                  <tr key={batch.batch_id}>
-                    <td>
+                  <tr role="row" key={batch.batch_id}>
+                    <td
+                      role="cell"
+                      data-label="批次名称"
+                      className="admin-card-primary"
+                    >
                       <strong>{batch.name}</strong>
                       <div className="table-secondary break-word">
                         {batch.batch_id}
@@ -442,12 +477,20 @@ function BatchRecords({
                         管理员 #{batch.actor_id}
                       </div>
                     </td>
-                    <td>
+                    <td role="cell" data-label="数量 / 可用">
                       {batch.quantity} / {batch.enabled_count}
                     </td>
-                    <td>{batch.used_count}</td>
-                    <td>{dateUtc(batch.created_at)}</td>
-                    <td>
+                    <td role="cell" data-label="已兑换">
+                      {batch.used_count}
+                    </td>
+                    <td role="cell" data-label="创建时间（UTC）">
+                      {dateUtc(batch.created_at)}
+                    </td>
+                    <td
+                      role="cell"
+                      data-label="操作"
+                      className="admin-card-actions"
+                    >
                       <Button
                         variant="secondary"
                         onClick={() => onSelect(batch.batch_id)}
@@ -591,21 +634,37 @@ export function RenewalCodesPage() {
         >
           {query.data?.length ? (
             <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>名称 / 标识</th>
-                    <th>套餐 / 期限</th>
-                    <th>使用次数</th>
-                    <th>适用范围</th>
-                    <th>状态</th>
-                    <th>操作</th>
+              <table role="table" className="data-table admin-responsive-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      名称 / 标识
+                    </th>
+                    <th role="columnheader" scope="col">
+                      套餐 / 期限
+                    </th>
+                    <th role="columnheader" scope="col">
+                      使用次数
+                    </th>
+                    <th role="columnheader" scope="col">
+                      适用范围
+                    </th>
+                    <th role="columnheader" scope="col">
+                      状态
+                    </th>
+                    <th role="columnheader" scope="col">
+                      操作
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {query.data.map((item) => (
-                    <tr key={item.id}>
-                      <td>
+                    <tr role="row" key={item.id}>
+                      <td
+                        role="cell"
+                        data-label="名称 / 标识"
+                        className="admin-card-primary"
+                      >
                         <strong className="table-main">{item.name}</strong>
                         <div className="table-secondary mono">
                           {item.code_hint}
@@ -619,20 +678,20 @@ export function RenewalCodesPage() {
                           />
                         </details>
                       </td>
-                      <td>
+                      <td role="cell" data-label="套餐 / 期限">
                         {item.plan_name}
                         <div className="table-secondary">
                           延长 {item.days} 天 ·{" "}
                           {item.reset_traffic ? "重置用量" : "保留用量"}
                         </div>
                       </td>
-                      <td>
+                      <td role="cell" data-label="使用次数">
                         {item.used_count} / {item.max_uses}
                         <div className="table-secondary">
                           每人最多 {item.per_user_limit} 次
                         </div>
                       </td>
-                      <td>
+                      <td role="cell" data-label="适用范围">
                         {item.bound_user_id
                           ? `用户 #${item.bound_user_id}`
                           : "同套餐用户"}
@@ -644,7 +703,7 @@ export function RenewalCodesPage() {
                           止：{item.ends_at ? dateUtc(item.ends_at) : "不限"}
                         </div>
                       </td>
-                      <td>
+                      <td role="cell" data-label="状态">
                         <Badge
                           tone={
                             !item.enabled
@@ -669,7 +728,11 @@ export function RenewalCodesPage() {
                                   : "可使用"}
                         </Badge>
                       </td>
-                      <td>
+                      <td
+                        role="cell"
+                        data-label="操作"
+                        className="admin-card-actions"
+                      >
                         <div className="table-actions">
                           <Button
                             variant="secondary"

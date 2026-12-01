@@ -1,3 +1,5 @@
+import "./ResponsiveTable.css";
+import { TableAction } from "./TableAction";
 import { useState, type FormEvent } from "react";
 import { api, ADMIN } from "@xboard/api-client";
 import { nodeRouteInput, type NodeRoute } from "@xboard/contracts";
@@ -182,26 +184,44 @@ export function NodeRoutesPage() {
         >
           {query.data?.length ? (
             <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>规则</th>
-                    <th>匹配条件</th>
-                    <th>动作</th>
-                    <th>绑定节点</th>
-                    <th>操作</th>
+              <table role="table" className="data-table admin-responsive-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      规则
+                    </th>
+                    <th role="columnheader" scope="col">
+                      匹配条件
+                    </th>
+                    <th role="columnheader" scope="col">
+                      动作
+                    </th>
+                    <th role="columnheader" scope="col">
+                      绑定节点
+                    </th>
+                    <th
+                      role="columnheader"
+                      scope="col"
+                      className="admin-actions-column"
+                    >
+                      操作
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {query.data.map((route) => (
-                    <tr key={route.id}>
-                      <td>
+                    <tr role="row" key={route.id}>
+                      <td
+                        role="cell"
+                        data-label="规则"
+                        className="admin-card-primary"
+                      >
                         <strong>{route.remarks}</strong>
                         <div className="table-secondary">
                           #{route.id} · 版本 {route.revision}
                         </div>
                       </td>
-                      <td>
+                      <td role="cell" data-label="匹配条件">
                         {route.match.slice(0, 3).map((v) => (
                           <div key={v} className="mono text-small">
                             {v}
@@ -213,31 +233,35 @@ export function NodeRoutesPage() {
                           </span>
                         )}
                       </td>
-                      <td>
+                      <td role="cell" data-label="动作">
                         <Badge>{actions[route.action]}</Badge>
                         <div className="table-secondary">
                           {route.action_value}
                         </div>
                       </td>
-                      <td>{route.nodes_count}</td>
-                      <td>
-                        <div className="table-actions">
-                          <Button
-                            variant="secondary"
+                      <td role="cell" data-label="绑定节点">
+                        {route.nodes_count}
+                      </td>
+                      <td
+                        role="cell"
+                        data-label="操作"
+                        className="admin-card-actions"
+                      >
+                        <div className="admin-table-actions">
+                          <TableAction
+                            icon="edit"
+                            label="编辑"
                             onClick={() => setEdit(route)}
-                          >
-                            编辑
-                          </Button>
-                          <Button
-                            variant="ghost"
+                          />
+                          <TableAction
+                            icon="delete"
+                            label="删除"
                             disabled={route.nodes_count > 0}
                             onClick={() => {
                               setDrop(route);
                               setError("");
                             }}
-                          >
-                            删除
-                          </Button>
+                          />
                         </div>
                       </td>
                     </tr>

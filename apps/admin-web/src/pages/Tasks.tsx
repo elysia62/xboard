@@ -1,3 +1,4 @@
+import "./ResponsiveTable.css";
 import { useState } from "react";
 import {
   request,
@@ -194,26 +195,40 @@ export function TasksPage() {
         >
           {query.data?.jobs.length ? (
             <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>任务</th>
-                    <th>最近状态</th>
-                    <th>最近时间（UTC）</th>
-                    <th>处理情况</th>
-                    <th>操作</th>
+              <table role="table" className="data-table admin-responsive-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      任务
+                    </th>
+                    <th role="columnheader" scope="col">
+                      最近状态
+                    </th>
+                    <th role="columnheader" scope="col">
+                      最近时间（UTC）
+                    </th>
+                    <th role="columnheader" scope="col">
+                      处理情况
+                    </th>
+                    <th role="columnheader" scope="col">
+                      操作
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {query.data.jobs.map((job) => (
-                    <tr key={job.job}>
-                      <td>
+                    <tr role="row" key={job.job}>
+                      <td
+                        role="cell"
+                        data-label="任务"
+                        className="admin-card-primary"
+                      >
                         <strong>{names[job.job]}</strong>
                         <div className="table-secondary task-description">
                           {descriptions[job.job]}
                         </div>
                       </td>
-                      <td>
+                      <td role="cell" data-label="最近状态">
                         <Badge
                           tone={
                             job.running
@@ -239,7 +254,7 @@ export function TasksPage() {
                           </div>
                         )}
                       </td>
-                      <td>
+                      <td role="cell" data-label="最近时间（UTC）">
                         {job.last_started_at
                           ? dateUtc(job.last_started_at)
                           : "尚未执行"}
@@ -251,7 +266,7 @@ export function TasksPage() {
                               : "—"}
                         </div>
                       </td>
-                      <td>
+                      <td role="cell" data-label="处理情况">
                         {countSummary(job.counts)}
                         <div className="table-secondary">
                           累计执行 {job.total_runs} 次 · 异常{" "}
@@ -261,7 +276,11 @@ export function TasksPage() {
                             : ""}
                         </div>
                       </td>
-                      <td>
+                      <td
+                        role="cell"
+                        data-label="操作"
+                        className="admin-card-actions"
+                      >
                         <Button
                           variant="secondary"
                           disabled={job.running}

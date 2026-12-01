@@ -25,6 +25,7 @@ import {
   type PlanResetPolicy,
 } from "@xboard/api-client";
 export { NoticeContent } from "./NoticeContent";
+export { MarkdownContent, MarkdownEditor } from "./Markdown";
 export { initializeAppearance } from "./appearance";
 import { ThemeSwitch } from "./appearance";
 
@@ -714,17 +715,40 @@ export function Modal({
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const backdropPress = useRef(false);
   const titleId = useId();
   useEffect(() => {
     const el = ref.current;
     el?.showModal();
     return () => el?.close();
   }, []);
+  const outside = (event: React.MouseEvent<HTMLDialogElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return (
+      event.clientX < rect.left ||
+      event.clientX > rect.right ||
+      event.clientY < rect.top ||
+      event.clientY > rect.bottom
+    );
+  };
   return (
     <dialog
       ref={ref}
       aria-labelledby={titleId}
       className={`modal ${wide ? "modal-wide" : ""}`}
+      onPointerDown={(event) => {
+        backdropPress.current =
+          event.target === event.currentTarget && outside(event);
+      }}
+      onClick={(event) => {
+        if (
+          backdropPress.current &&
+          event.target === event.currentTarget &&
+          outside(event)
+        )
+          onClose();
+        backdropPress.current = false;
+      }}
       onCancel={(event) => {
         event.preventDefault();
         onClose();
@@ -1057,29 +1081,30 @@ export function Shell({
               aria-label="账户菜单"
             >
               <span className="avatar">
-                {user.email.slice(0, 1).toUpperCase()}
+                {user.email
+                  .split("@")[0]
+                  ?.slice(0, admin ? 2 : 1)
+                  .toUpperCase()}
               </span>
               <span className="account-email">{user.email}</span>
               <span aria-hidden="true">⌄</span>
             </button>
             <div id={accountId} className="account-menu" popover="auto">
               <div className="account-menu-heading">
-                <strong>{admin ? "管理员" : "个人账户"}</strong>
+                <strong>{admin ? user.email.split("@")[0] : "个人账户"}</strong>
                 <span>{user.email}</span>
               </div>
-              {!admin && (
-                <a
-                  href={appHref("/profile", basePath)}
-                  onClick={(event) => {
-                    follow(event, "/profile");
-                    if (event.defaultPrevented)
-                      document.getElementById(accountId)?.hidePopover();
-                  }}
-                >
-                  <Icon name="users" size={16} />
-                  个人中心
-                </a>
-              )}
+              <a
+                href={appHref(admin ? "/settings" : "/profile", basePath)}
+                onClick={(event) => {
+                  follow(event, admin ? "/settings" : "/profile");
+                  if (event.defaultPrevented)
+                    document.getElementById(accountId)?.hidePopover();
+                }}
+              >
+                <Icon name={admin ? "settings" : "users"} size={16} />
+                {admin ? "系统设置" : "个人中心"}
+              </a>
               <button
                 type="button"
                 disabled={loggingOut}
@@ -1187,6 +1212,8 @@ export function AuthScreen({
       submittedEmail = String(form.get("email") ?? "").trim(),
       password = String(form.get("password") ?? "");
     try {
+      if ((register || reset) && password !== String(form.get("confirm") ?? ""))
+        throw new Error("两次输入的密码不一致。");
       if (register) {
         checkRegistration(submittedEmail);
         await api.post(PASSPORT + "/register", {
@@ -1198,8 +1225,6 @@ export function AuthScreen({
         setCode("");
         setNotice("注册成功，请使用新账户登录。");
       } else if (reset) {
-        if (password !== String(form.get("confirm") ?? ""))
-          throw new Error("两次输入的新密码不一致。");
         await api.post(PASSPORT + "/forget", {
           email: submittedEmail,
           email_code: code,
@@ -1317,8 +1342,8 @@ export function AuthScreen({
                 required
               />
             </Field>
-            {reset && (
-              <Field label="确认新密码">
+            {(register || reset) && (
+              <Field label={register ? "确认密码" : "确认新密码"}>
                 <Input
                   name="confirm"
                   type="password"
@@ -1382,30 +1407,27 @@ export function AuthScreen({
               {register ? "创建账户" : reset ? "重置密码" : "登录"}
             </Button>
           </form>
-          {mode === "login" && (
-            <div className="auth-switch">
-              <button onClick={() => switchMode("reset")}>忘记密码？</button>
-            </div>
+        </div>
+        <div className="auth-switch">
+          {mode === "login" ? (
+            <>
+              {!admin && config.data?.registration_open && (
+                <>
+                  <button type="button" onClick={() => switchMode("register")}>
+                    创建账户
+                  </button>
+                  <span className="auth-switch-divider" aria-hidden="true" />
+                </>
+              )}
+              <button type="button" onClick={() => switchMode("reset")}>
+                忘记密码？
+              </button>
+            </>
+          ) : (
+            <button type="button" onClick={() => switchMode("login")}>
+              返回登录
+            </button>
           )}
-          {reset && (
-            <div className="auth-switch">
-              <button onClick={() => switchMode("login")}>返回登录</button>
-            </div>
-          )}
-          {!reset &&
-            !admin &&
-            (register || (config.data?.registration_open ?? false)) && (
-              <div className="auth-switch">
-                {register ? "已经有账户？" : "还没有账户？"}
-                <button
-                  onClick={() => {
-                    switchMode(register ? "login" : "register");
-                  }}
-                >
-                  {register ? "立即登录" : "创建账户"}
-                </button>
-              </div>
-            )}
         </div>
       </section>
     </div>

@@ -1,3 +1,5 @@
+import "./ResponsiveTable.css";
+import { TableAction } from "./TableAction";
 import { useState, type FormEvent } from "react";
 import { api, ADMIN } from "@xboard/api-client";
 import type {
@@ -391,54 +393,84 @@ export function SubscriptionTemplatesPage() {
         >
           {query.data?.length ? (
             <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>模板</th>
-                    <th>格式</th>
-                    <th>状态</th>
-                    <th>版本</th>
-                    <th>更新于</th>
-                    <th />
+              <table role="table" className="data-table admin-responsive-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      模板
+                    </th>
+                    <th role="columnheader" scope="col">
+                      格式
+                    </th>
+                    <th role="columnheader" scope="col">
+                      状态
+                    </th>
+                    <th role="columnheader" scope="col">
+                      版本
+                    </th>
+                    <th role="columnheader" scope="col">
+                      更新于
+                    </th>
+                    <th
+                      role="columnheader"
+                      scope="col"
+                      className="admin-actions-column"
+                    >
+                      操作
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {query.data.map((row) => (
-                    <tr key={row.id}>
-                      <td>
+                    <tr role="row" key={row.id}>
+                      <td
+                        role="cell"
+                        data-label="模板"
+                        className="admin-card-primary"
+                      >
                         <strong>{row.name}</strong>
                       </td>
-                      <td>{formatLabels[row.format]}</td>
-                      <td>
+                      <td role="cell" data-label="格式">
+                        {formatLabels[row.format]}
+                      </td>
+                      <td role="cell" data-label="状态">
                         <Badge tone={row.enabled ? "green" : "neutral"}>
                           {row.enabled ? "已启用" : "草稿"}
                         </Badge>
                       </td>
-                      <td>{row.revision}</td>
-                      <td>{date(row.updated_at, true)}</td>
-                      <td>
-                        <div className="table-actions">
-                          <Button variant="ghost" onClick={() => begin(row)}>
-                            编辑
-                          </Button>
-                          <Button
-                            variant="ghost"
+                      <td role="cell" data-label="版本">
+                        {row.revision}
+                      </td>
+                      <td role="cell" data-label="更新于">
+                        {date(row.updated_at, true)}
+                      </td>
+                      <td
+                        role="cell"
+                        data-label="操作"
+                        className="admin-card-actions"
+                      >
+                        <div className="admin-table-actions">
+                          <TableAction
+                            icon="edit"
+                            label="编辑"
+                            onClick={() => begin(row)}
+                          />
+                          <TableAction
+                            icon="power"
+                            label={row.enabled ? "停用" : "启用"}
                             onClick={() => {
                               setAction({ row, kind: "activate" });
                               setError("");
                             }}
-                          >
-                            {row.enabled ? "停用" : "启用"}
-                          </Button>
-                          <Button
-                            variant="ghost"
+                          />
+                          <TableAction
+                            icon="delete"
+                            label="删除"
                             onClick={() => {
                               setAction({ row, kind: "drop" });
                               setError("");
                             }}
-                          >
-                            删除
-                          </Button>
+                          />
                         </div>
                       </td>
                     </tr>

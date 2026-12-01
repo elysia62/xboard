@@ -1,4 +1,5 @@
 import "./UserPages.css";
+import { clientImportUrl } from "./subscription-links";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
@@ -35,9 +36,11 @@ type Format = SubscriptionInput["format"];
 export function Subscription({
   user,
   onChange,
+  navigate,
 }: {
   user: UserProfile;
   onChange: () => Promise<void>;
+  navigate: (to: string) => void;
 }) {
   const info = useQuery<SubscribeInfo>(USER + "/getSubscribe"),
     nodes = useQuery<SubscriptionNode[]>(USER + "/server/fetch"),
@@ -101,6 +104,7 @@ export function Subscription({
     if (selectedType) value.searchParams.set("types", selectedType);
     url = value.toString();
   }
+  const importUrl = clientImportUrl(url, target);
   const active =
     user.plan_id !== null &&
     (user.expired_at === null || user.expired_at > Date.now() / 1000) &&
@@ -302,10 +306,15 @@ export function Subscription({
               onFocus={(e) => e.currentTarget.select()}
             />
             <CopyButton value={url} label="复制订阅" />
+            {importUrl && (
+              <a className="button button-secondary" href={importUrl}>
+                导入客户端
+              </a>
+            )}
           </div>
           <div className="row-between section-gap">
             <p className="tiny muted">
-              Clash 使用 Mihomo 配置；不兼容当前格式的线路会自动跳过。
+              已安装对应客户端时可直接导入；不兼容当前格式的线路会跳过。
             </p>
             <Button
               variant="ghost"
@@ -320,10 +329,10 @@ export function Subscription({
       <div className="user-page-stack section-gap">
         <Panel
           title="可用线路"
-          description={
-            nodes.data
-              ? `${nodes.data.length} 条线路，按你的套餐权限展示。`
-              : "正在读取套餐线路。"
+          action={
+            <Button variant="secondary" onClick={() => navigate("/node")}>
+              查看节点列表
+            </Button>
           }
         >
           <QueryState
@@ -332,33 +341,19 @@ export function Subscription({
             retry={nodes.reload}
           >
             {nodes.data?.length ? (
-              <div className="user-node-list">
-                <div className="user-node-heading" aria-hidden="true">
-                  <span>节点名称</span>
-                  <span>标签</span>
-                  <span>协议</span>
-                </div>
-                {nodes.data.map((n) => (
-                  <article key={n.id} className="user-node-row">
-                    <strong>{n.name}</strong>
-                    <span className="user-node-tags">
-                      {n.tags.join(" · ") || "—"}
-                    </span>
-                    <Badge>
-                      {n.protocol === "shadowsocks" &&
-                      n.cipher.startsWith("2022-")
-                        ? "SS2022"
-                        : n.protocol === "socks"
-                          ? "SOCKS5"
-                          : n.protocol === "http"
-                            ? n.tls.enabled
-                              ? "HTTPS"
-                              : "HTTP"
-                            : n.protocol.toUpperCase()}
-                      {n.tls.reality_public_key ? " / Reality" : ""}
+              <div className="row-wrap">
+                <strong>{nodes.data.length} 个可用节点</strong>
+                {[...new Set(nodes.data.map((node) => node.protocol))].map(
+                  (type) => (
+                    <Badge key={type}>
+                      {type === "socks"
+                        ? "SOCKS5"
+                        : type === "http"
+                          ? "HTTP / HTTPS"
+                          : type.toUpperCase()}
                     </Badge>
-                  </article>
-                ))}
+                  ),
+                )}
               </div>
             ) : (
               <Empty

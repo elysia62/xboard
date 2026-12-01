@@ -17,9 +17,9 @@ import {
   date,
   dateUtc,
   resetPolicyNames,
-  NoticeContent,
 } from "@xboard/ui";
 import "./UserPages.css";
+import { AnnouncementCarousel } from "./AnnouncementCarousel";
 
 export function Dashboard({
   user,
@@ -60,17 +60,7 @@ export function Dashboard({
             retry={notices.reload}
           >
             {notices.data?.length ? (
-              <div className="user-notice-list">
-                {notices.data.slice(0, 2).map((notice) => (
-                  <article className="user-notice" key={notice.id}>
-                    <div className="user-list-heading">
-                      <h3>{notice.title}</h3>
-                      <time>{date(notice.created_at)}</time>
-                    </div>
-                    <NoticeContent notice={notice} compact />
-                  </article>
-                ))}
-              </div>
+              <AnnouncementCarousel notices={notices.data} />
             ) : (
               <Empty title="暂无公告" />
             )}
@@ -95,8 +85,12 @@ export function Dashboard({
                       : `${date(user.expired_at)} ${expired ? "已到期" : "到期"}`}
                   </p>
                 </div>
-                <Button onClick={() => navigate("/subscription")}>
-                  获取订阅
+                <Button
+                  onClick={() =>
+                    navigate(active ? "/subscription" : "/renewal")
+                  }
+                >
+                  {active ? "获取订阅" : "兑换续费"}
                 </Button>
               </div>
               <div>
@@ -187,6 +181,12 @@ export function Dashboard({
                   "兑换续费",
                   "使用管理员提供的续费码延长套餐",
                   "gift",
+                ],
+                [
+                  "/node",
+                  "查看节点列表",
+                  "按名称、标签与协议查找可用节点",
+                  "shield",
                 ],
                 [
                   "/traffic",

@@ -83,15 +83,13 @@ const nav = async (page, label) => {
     exact: true,
     includeHidden: true,
   });
-  const group = sidebar
-    .locator(".nav-group")
-    .filter({
-      has: page.getByRole("link", {
-        name: label,
-        exact: true,
-        includeHidden: true,
-      }),
-    });
+  const group = sidebar.locator(".nav-group").filter({
+    has: page.getByRole("link", {
+      name: label,
+      exact: true,
+      includeHidden: true,
+    }),
+  });
   const toggle = group.locator(":scope > .nav-group-toggle");
   if (
     (await toggle.count()) &&
@@ -351,6 +349,7 @@ try {
   await expect(user.getByText(/注册成功赠送/)).toHaveCount(0);
   await user.getByLabel("邮箱地址", { exact: true }).fill(userEmail);
   await user.getByLabel("密码", { exact: true }).fill(password);
+  await user.getByLabel("确认密码", { exact: true }).fill(password);
   await user.getByRole("button", { name: "创建账户", exact: true }).click();
   await expect(
     user.getByText("注册成功，请使用新账户登录。", { exact: true }),
@@ -414,9 +413,31 @@ try {
     admin.getByRole("columnheader", { name: "余额", exact: true }),
   ).toHaveCount(0);
   const userRow = () => admin.getByRole("row").filter({ hasText: userEmail });
+  await expect(userRow().locator(".admin-row-actions")).toBeHidden();
   await userRow()
     .getByRole("button", { name: `操作 ${userEmail}`, exact: true })
     .click();
+  const userActions = userRow().locator(".admin-row-actions");
+  await expect(userActions).toBeVisible();
+  assert.equal(
+    await userActions.evaluate((menu) => {
+      const items = [...menu.querySelectorAll(".button")].map((item) =>
+        item.getBoundingClientRect(),
+      );
+      return (
+        items.length >= 3 &&
+        menu.scrollWidth <= menu.clientWidth &&
+        items.every(
+          (item, index) =>
+            index === 0 ||
+            (Math.abs(item.left - items[index - 1].left) < 1 &&
+              item.top >= items[index - 1].bottom),
+        )
+      );
+    }),
+    true,
+    "User actions must stack vertically without inheriting table nowrap overflow",
+  );
   await userRow()
     .getByRole("button", { name: "分配套餐 / 权益", exact: true })
     .click();
@@ -817,16 +838,21 @@ try {
   );
   await nav(user, "使用文档");
   await expect(
-    user.getByRole("heading", { name: "连接入门", exact: true }),
+    user.getByRole("button", { name: "阅读指南：连接入门", exact: true }),
   ).toBeVisible();
   await user.getByLabel("指南语言", { exact: true }).selectOption("en");
   await expect(
-    user.getByRole("heading", { name: "Connection guide", exact: true }),
+    user.getByRole("button", {
+      name: "阅读指南：Connection guide",
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(
-    user.getByRole("heading", { name: "连接入门", exact: true }),
+    user.getByRole("button", { name: "阅读指南：连接入门", exact: true }),
   ).toHaveCount(0);
-  await user.getByRole("button", { name: "阅读指南", exact: true }).click();
+  await user
+    .getByRole("button", { name: "阅读指南：Connection guide", exact: true })
+    .click();
   await expect(user.getByRole("dialog")).toContainText(
     "Copy your subscription URL into the client.",
   );
@@ -834,11 +860,14 @@ try {
   await user.setViewportSize({ width: 390, height: 844 });
   await user.getByLabel("指南语言", { exact: true }).selectOption("zh-CN");
   await expect(
-    user.getByRole("heading", { name: "连接入门", exact: true }),
+    user.getByRole("button", { name: "阅读指南：连接入门", exact: true }),
   ).toBeVisible();
   await user.getByLabel("指南语言", { exact: true }).selectOption("en");
   await expect(
-    user.getByRole("heading", { name: "Connection guide", exact: true }),
+    user.getByRole("button", {
+      name: "阅读指南：Connection guide",
+      exact: true,
+    }),
   ).toBeVisible();
   await noOverflow(user);
   await user.screenshot({

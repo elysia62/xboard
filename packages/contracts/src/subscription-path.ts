@@ -10,6 +10,7 @@ const reserved = new Set([
   "reset-password",
   "dashboard",
   "subscription",
+  "node",
   "traffic",
   "security",
   "knowledge",
