@@ -1,8 +1,20 @@
+/* HGt: bordered desktop table; BGt: field rows plus opt-in mobile grid. */
 .admin-card-select-all {
   display: none;
 }
 .admin-responsive-table tr[data-selected="true"] > td {
   background: var(--surface);
+}
+@media (min-width: 768px) {
+  .admin-responsive-table td.admin-card-actions {
+    background: var(--card);
+  }
+  .admin-responsive-table td.admin-card-actions {
+    position: sticky;
+    right: 0;
+    border-left: 1px solid var(--border);
+    z-index: 1;
+  }
 }
 @media (max-width: 767px) {
   :root[data-ui="admin"] .admin-responsive-table {
@@ -17,7 +29,7 @@
   .admin-responsive-table thead tr {
     display: block;
   }
-  /* Keep column headings available to assistive technology. */
+  /* Preserve column headings for screen readers without adding a desktop header. */
   :root[data-ui="admin"] .admin-responsive-table th:not(:has(input)) {
     position: absolute;
     width: 1px;
@@ -44,6 +56,7 @@
   .admin-card-select-all {
     display: inline;
     font-size: 12px;
+    line-height: 16px;
   }
   .admin-responsive-table tbody {
     display: grid;
@@ -53,72 +66,149 @@
     position: relative;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px 16px;
-    padding: 16px;
+    padding: 0;
+    overflow: hidden;
     background: var(--card);
     border: 1px solid var(--border);
     border-radius: 8px;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
   }
   .admin-responsive-table tbody tr[data-selected="true"] {
-    border-color: var(--primary);
     background: var(--surface);
   }
   :root[data-ui="admin"] .admin-responsive-table td {
-    display: block;
+    display: flex;
+    grid-column: 1 / -1;
+    order: 1;
+    align-items: start;
+    justify-content: space-between;
+    gap: 8px;
     min-width: 0;
-    padding: 0;
+    padding: 4px 16px;
     border: 0;
-    font-size: 13px;
+    font-size: 14px;
+    line-height: 20px;
     overflow-wrap: anywhere;
   }
   .admin-responsive-table td::before {
     content: attr(data-label);
-    display: block;
-    margin-bottom: 4px;
+    flex-shrink: 0;
+    max-width: 45%;
     color: var(--muted);
-    font-size: 11px;
+    font-size: 12px;
+    line-height: 16px;
     font-weight: 400;
   }
+  .admin-responsive-table .admin-card-value {
+    flex: 1;
+    min-width: 0;
+    text-align: right;
+  }
   :root[data-ui="admin"] .admin-responsive-table td.admin-card-primary {
+    display: block;
     grid-column: 1 / -1;
-    grid-row: 1;
-    font-size: 14px;
+    order: 0;
+    padding: 12px 96px 12px 16px;
+    margin-bottom: 8px;
+    min-height: 57px;
+    background: color-mix(in srgb, var(--surface) 30%, var(--card));
+    border-bottom: 1px solid var(--border);
     font-weight: 500;
+  }
+  .admin-responsive-table .admin-card-primary .admin-card-value {
+    text-align: left;
   }
   .admin-responsive-table .admin-card-primary::before,
   .admin-responsive-table .admin-card-actions::before,
   .admin-responsive-table .admin-card-select::before {
     display: none;
   }
-  .admin-responsive-table tr:has(.admin-card-select) .admin-card-primary {
-    padding-left: 28px;
+  :root[data-ui="admin"]
+    .admin-responsive-table
+    tr:has(.admin-card-select)
+    .admin-card-primary {
+    padding-left: 40px;
+    padding-right: 56px;
+  }
+  :root[data-ui="admin"]
+    .admin-page[data-page="/machines"]
+    .admin-card-primary {
+    padding-right: 160px;
   }
   :root[data-ui="admin"] .admin-responsive-table td.admin-card-select {
     position: absolute;
-    top: 17px;
+    z-index: 1;
+    top: 16px;
     left: 16px;
+    padding: 0;
     width: 16px;
   }
-  .admin-responsive-table input[type="checkbox"] {
+  .admin-responsive-table input[type="checkbox"]:not([role="switch"]) {
     width: 16px;
     height: 16px;
     margin: 0;
     vertical-align: middle;
   }
-  :root[data-ui="admin"] .admin-responsive-table td.admin-card-actions {
-    grid-column: 1 / -1;
+  :root[data-ui="admin"] .admin-responsive-table td.admin-card-grid {
+    display: block;
+    grid-column: auto;
+    order: 2;
+    padding: 6px 16px;
+    margin-top: 0;
+    border-top: 0;
+    background: color-mix(in srgb, var(--surface) 20%, var(--card));
+  }
+  :root[data-ui="admin"]
+    .admin-responsive-table
+    td.admin-card-grid:nth-child(-n + 2 of .admin-card-grid:not([hidden])) {
+    margin-top: 8px;
     padding-top: 12px;
     border-top: 1px solid var(--border);
   }
-  .admin-responsive-table .admin-card-actions > .button {
-    float: right;
+  :root[data-ui="admin"]
+    .admin-responsive-table
+    td.admin-card-grid:nth-last-child(
+      -n + 2 of .admin-card-grid:not([hidden])
+    ) {
+    padding-bottom: 12px;
   }
-  .admin-responsive-table .admin-card-actions > .admin-row-actions-trigger {
+  .admin-responsive-table .admin-card-grid::before {
+    display: block;
+    max-width: none;
+    margin-bottom: 2px;
+  }
+  :root[data-ui="admin"] .admin-responsive-table td.admin-card-actions {
+    position: absolute;
+    top: 12px;
+    right: 16px;
     display: flex;
-    margin-left: auto;
+    padding: 0;
+  }
+  :root[data-ui="admin"]
+    .admin-responsive-table
+    tr:not(:has(.admin-card-primary)) {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  :root[data-ui="admin"]
+    .admin-responsive-table
+    tr:not(:has(.admin-card-primary))
+    .admin-card-actions {
+    position: static;
+    justify-content: flex-end;
+    order: 3;
+    padding: 8px 16px;
+    margin-top: 8px;
+    margin-bottom: -8px;
+    border-top: 1px solid var(--border);
+    background: color-mix(in srgb, var(--surface) 20%, var(--card));
+  }
+  .admin-responsive-table tr:not(:has(.admin-card-grid)) {
+    padding-bottom: 8px;
   }
   .admin-responsive-table .table-secondary {
     font-size: 12px;
+    line-height: 16px;
     font-weight: 400;
   }
   .admin-responsive-table .badge {

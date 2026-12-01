@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { siteBrandingInput } from "@xboard/contracts";
 import type { PlanRow, UserRow } from "@xboard/database";
 import type { AppEnv, Env } from "../env";
 import { ApiError, db, settings } from "../lib";
@@ -61,6 +62,7 @@ catalogRoutes.get("/comm/config", async (c) => {
   return c.json({
     data: {
       site_name: values["site_name"] ?? "Xboard Edge",
+      ...siteBrandingInput.parse(values),
       ...(await publicRegistration(c.env)),
       mail_available: mailAvailable(c.env),
     },

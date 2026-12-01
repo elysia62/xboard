@@ -1,0 +1,79 @@
+.admin-data-pager {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 16px 8px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.admin-page-count {
+  flex: 1;
+  color: var(--muted);
+}
+.admin-page-size {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.admin-page-size select {
+  width: 70px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 8px;
+}
+.admin-page-position {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.admin-page-position input {
+  width: 50px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--ink);
+  text-align: center;
+  appearance: textfield;
+}
+.admin-page-position input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.admin-page-buttons {
+  display: flex;
+  gap: 8px;
+}
+.admin-page-buttons .button {
+  min-height: 32px;
+  width: 32px;
+  padding: 0;
+}
+@media (max-width: 767px) {
+  .admin-data-pager {
+    flex-direction: column;
+    gap: 16px;
+    padding: 32px 8px 16px;
+  }
+  .admin-page-count {
+    order: 4;
+    align-self: flex-start;
+    flex: none;
+  }
+  .admin-page-size {
+    order: 3;
+  }
+  .admin-page-position {
+    order: 2;
+  }
+  .admin-page-buttons {
+    order: 1;
+  }
+  .admin-page-buttons .button:first-child,
+  .admin-page-buttons .button:last-child {
+    display: none;
+  }
+}

@@ -1,14 +1,6 @@
 import { useEffect, useId, useRef } from "react";
 import { USER, type KnowledgeArticle } from "@xboard/api-client";
-import {
-  Badge,
-  Button,
-  Icon,
-  MarkdownContent,
-  QueryState,
-  date,
-  useQuery,
-} from "@xboard/ui";
+import { Icon, MarkdownContent, QueryState, useQuery } from "@xboard/ui";
 
 export function DocumentDrawer({
   id,
@@ -77,22 +69,11 @@ export function DocumentDrawer({
         >
           {query.data && (
             <>
-              <div className="user-list-heading">
-                <Badge>{query.data.category || "未分类"}</Badge>
-                <time>最后更新 {date(query.data.updated_at)}</time>
-              </div>
-              <MarkdownContent className="section-gap">
-                {query.data.content}
-              </MarkdownContent>
+              <MarkdownContent>{query.data.content}</MarkdownContent>
             </>
           )}
         </QueryState>
       </div>
-      <footer className="user-document-drawer-footer">
-        <Button variant="secondary" onClick={onClose}>
-          关闭文档
-        </Button>
-      </footer>
     </dialog>
   );
 }

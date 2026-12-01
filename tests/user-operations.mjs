@@ -5,49 +5,18 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { harness, A, U, now } from "./harness.mjs";
 import { serveWorker, browserOptions } from "./worker-server.mjs";
-const deliveries = new Map(),
-  calls = [];
-let failNext = false,
-  loseNext = false;
 const h = await harness(
   12,
-  {
-    ENVIRONMENT: "production",
-    MAIL_FROM: "Xboard <notify@example.test>",
-    RESEND_API_KEY: "re_test_never_real",
-  },
+  { ENVIRONMENT: "production" },
   {
     assets: process.argv.includes("--browser"),
-    outboundService: async (request) => {
-      assert.equal(request.url, "https://api.resend.com/emails");
-      assert.equal(
-        request.headers.get("authorization"),
-        "Bearer re_test_never_real",
-      );
-      const key = request.headers.get("idempotency-key"),
-        body = await request.json();
-      assert.ok(key.startsWith("xboard-email/"));
-      calls.push({ key, body });
-      if (failNext) {
-        failNext = false;
-        return new Response("temporary", { status: 503 });
-      }
-      const id = deliveries.get(key) ?? randomUUID();
-      deliveries.set(key, id);
-      if (loseNext) {
-        loseNext = false;
-        throw new Error("Mock lost reply");
-      }
-      return Response.json({ id });
+    outboundService: async () => {
+      throw new Error("User operations must not send email");
     },
   },
 );
 const { api, request, run, one, grant } = h;
 const detail = (uid) => api(A + "/user/detail?id=" + uid, 1);
-const mailJob = async () => {
-  await run("UPDATE job_state SET next_allowed_at=0 WHERE job='mail'");
-  return api(A + "/system/jobs/run", 1, { job: "mail" });
-};
 let browser, server;
 try {
   await api(
@@ -317,297 +286,35 @@ try {
     "✓ secret-free formula-safe CSV and date-filtered user/node rankings",
   );
 
-  await run(
-    "UPDATE v2_user SET email_verified_at=unixepoch() WHERE id IN(2,7,8,9,10,11,12)",
-  );
-  await grant(2, { expired_at: now() + 3600 });
-  await run("UPDATE v2_user SET u=1600000 WHERE id=2");
-  await grant(10, { expired_at: now() + 2 * 86400 });
-  await run("UPDATE v2_user SET u=2000000 WHERE id=10");
-  await grant(12, { expired_at: now() + 2 * 86400 });
-  await run("UPDATE v2_user SET u=1599999 WHERE id=12");
-  const prefs = await api(U + "/notification/preferences", 2);
-  assert.equal(prefs.announcements, false);
-  const next = {
-    revision: prefs.revision,
-    remind_expire: true,
-    remind_traffic: true,
-    announcements: true,
-  };
-  const preferenceResults = await Promise.all([
-    request(U + "/notification/preferences", 2, next),
-    request(U + "/notification/preferences", 2, next),
-  ]);
-  assert.deepEqual(
-    preferenceResults.map((response) => response.status).sort(),
-    [200, 409],
-  );
-  failNext = true;
-  await mailJob();
-  assert.equal(
-    (
-      await one(
-        "SELECT COUNT(*) AS n FROM notification_event WHERE user_id=2 AND kind IN('expiry','traffic')",
-      )
-    ).n,
-    2,
-  );
-  assert.equal(
-    (
-      await one(
-        "SELECT COUNT(*) AS n FROM notification_event WHERE user_id IN(10,12)",
-      )
-    ).n,
-    0,
-  );
-  const retry = await one("SELECT id FROM mail_outbox WHERE status='retry'");
-  assert.ok(retry);
-  await run("UPDATE mail_outbox SET available_at=0 WHERE status='retry'");
-  await mailJob();
-  assert.equal(
-    calls.filter((call) => call.key === "xboard-email/" + retry.id).length,
-    2,
-  );
-  const deliveryCount = deliveries.size;
-  await mailJob();
-  assert.equal(deliveries.size, deliveryCount);
-  assert.equal(
-    (
-      await one(
-        "SELECT COUNT(*) AS n FROM mail_outbox WHERE status='sent' AND (body IS NOT NULL OR to_email IS NOT NULL)",
-      )
-    ).n,
-    0,
-  );
-  console.log(
-    "✓ verified-email preferences CAS, reminder thresholds, stable retry keys and payload erasure",
-  );
-
-  // A lost provider response retries the same immutable campaign payload.
-  const campaign = {
-    request_id: randomUUID(),
-    subject: "Selected announcement",
-    content: "Plain text administrative notice",
-    audience: "all",
-    user_ids: [],
-  };
-  await Promise.all([
-    api(A + "/mail/campaign", 1, campaign, 201),
-    api(A + "/mail/campaign", 1, campaign, 201),
-  ]);
-  await api(
-    A + "/mail/campaign",
-    1,
-    { ...campaign, content: "Another body" },
-    409,
-  );
-  loseNext = true;
-  await mailJob();
-  await run("UPDATE mail_outbox SET available_at=0 WHERE status='retry'");
-  await mailJob();
-  const campaignCalls = calls.filter(
-    (call) => call.body.subject === campaign.subject,
-  );
-  assert.equal(campaignCalls.length, 2);
-  assert.equal(campaignCalls[0].key, campaignCalls[1].key);
-  assert.deepEqual(campaignCalls[0].body, campaignCalls[1].body);
-  const recipients = await h.db
-    .prepare("SELECT user_id FROM notification_event WHERE campaign_id=?")
-    .bind(campaign.request_id)
-    .all();
-  assert.deepEqual(
-    recipients.results.map((row) => row.user_id),
-    [2],
-  );
-  assert.equal(
-    (
-      await one(
-        "SELECT content FROM mail_campaign WHERE id=?",
-        campaign.request_id,
-      )
-    ).content,
-    null,
-  );
-  const waiting = {
-    ...campaign,
-    request_id: randomUUID(),
-    subject: "Cancelled before expansion",
-  };
-  await api(A + "/mail/campaign", 1, waiting, 201);
-  await api(A + "/mail/cancel", 1, { id: waiting.request_id });
-  await mailJob();
-  assert.equal(
-    (
-      await one(
-        "SELECT COUNT(*) AS n FROM notification_event WHERE campaign_id=?",
-        waiting.request_id,
-      )
-    ).n,
-    0,
-  );
-  assert.equal(
-    (await api(A + "/mail/campaigns", 1)).find(
-      (row) => row.id === waiting.request_id,
-    ).state,
-    "cancelled",
-  );
-  // Worker termination during its last allowed send attempt must be terminal, not stuck forever.
-  await run(
-    "INSERT INTO mail_outbox(id,from_email,to_email,subject,body,status,attempts,available_at,expires_at,created_at,lease_owner,lease_until) VALUES('exhausted','x@example.test','y@example.test','s','b','sending',5,0,unixepoch()+1000,unixepoch(),'old',0)",
-  );
-  await mailJob();
-  assert.equal(
-    (await one("SELECT status FROM mail_outbox WHERE id='exhausted'")).status,
-    "failed",
-  );
-  assert.deepEqual(
-    (await h.db.prepare("PRAGMA foreign_key_check").all()).results,
-    [],
-  );
-  console.log(
-    "✓ consented campaign cursor/idempotency/cancellation, bounded outbox recovery and foreign keys",
-  );
-
-  // Revoking a preference cancels a persisted provider retry before another send.
-  await grant(7, { expired_at: now() + 3600 });
-  failNext = true;
-  await mailJob();
-  const waitingReply = await one(
-    "SELECT m.id FROM mail_outbox m JOIN notification_event e ON e.id=m.notification_id WHERE e.user_id=7 AND m.status='retry'",
-  );
-  assert.ok(waitingReply);
-  const p7 = await api(U + "/notification/preferences", 7);
-  await api(U + "/notification/preferences", 7, {
-    revision: p7.revision,
-    remind_expire: false,
-    remind_traffic: true,
-    announcements: false,
-  });
-  assert.equal(
-    (
-      await one(
-        "SELECT status,body FROM mail_outbox WHERE id=?",
-        waitingReply.id,
-      )
-    ).status,
-    "expired",
-  );
-  const beforeRevokeCalls = calls.length;
-  await mailJob();
-  assert.equal(calls.length, beforeRevokeCalls);
-
-  // Renewing after a reminder was queued makes that old-generation retry obsolete.
-  await grant(9, { expired_at: now() + 3600 });
-  failNext = true;
-  await mailJob();
-  const staleReminder = await one(
-    "SELECT m.id FROM mail_outbox m JOIN notification_event e ON e.id=m.notification_id WHERE e.user_id=9 AND e.kind='expiry' AND m.status='retry'",
-  );
-  assert.ok(staleReminder);
-  await grant(9, { expired_at: now() + 10 * 86400 });
-  const beforeRenewalCalls = calls.length;
-  await run(
-    "UPDATE mail_outbox SET available_at=0 WHERE id=?",
-    staleReminder.id,
-  );
-  await mailJob();
-  assert.equal(calls.length, beforeRenewalCalls);
-  assert.equal(
-    (await one("SELECT status FROM mail_outbox WHERE id=?", staleReminder.id))
-      .status,
-    "expired",
-  );
-
-  // Bound scanning and snapshot recipients even when new identities appear mid-campaign.
-  await run(`WITH RECURSIVE seq(id) AS (SELECT 100 UNION ALL SELECT id+1 FROM seq WHERE id<210)
-    INSERT INTO v2_user(id,email,password,uuid,token,email_verified_at)
-    SELECT id,'bulk-'||id||'@example.test','fixture',printf('10000000-0000-4000-8000-%012d',id),lower(hex(randomblob(32))),unixepoch() FROM seq`);
-  await run(
-    "INSERT INTO notification_preferences(user_id,announcements) SELECT id,1 FROM v2_user WHERE id>=100",
-  );
-  const largeCampaign = {
-    ...campaign,
-    request_id: randomUUID(),
-    subject: "Bounded expansion",
-  };
-  await api(A + "/mail/campaign", 1, largeCampaign, 201);
-  await run(
-    "INSERT INTO v2_user(id,email,password,uuid,token,email_verified_at) VALUES(999,'later@example.test','fixture',?,lower(hex(randomblob(32))),unixepoch())",
-    randomUUID(),
-  );
-  await run(
-    "INSERT INTO notification_preferences(user_id,announcements) VALUES(999,1)",
-  );
-  const firstBatch = await mailJob();
-  assert.ok(firstBatch.counts.campaign_recipients <= 100);
-  assert.ok(firstBatch.counts.notifications_queued <= 20);
-  assert.ok(
-    (await one("SELECT cursor FROM notification_scan WHERE id=1")).cursor > 0,
-  );
-  assert.equal(
-    (
-      await one(
-        "SELECT state FROM mail_campaign WHERE id=?",
-        largeCampaign.request_id,
-      )
-    ).state,
-    "queued",
-  );
-  for (let i = 0; i < 3; i++) await mailJob();
-  assert.equal(
-    (
-      await one(
-        "SELECT state FROM mail_campaign WHERE id=?",
-        largeCampaign.request_id,
-      )
-    ).state,
-    "completed",
-  );
-  assert.equal(
-    (
-      await one(
-        "SELECT COUNT(*) AS n FROM notification_event WHERE campaign_id=?",
-        largeCampaign.request_id,
-      )
-    ).n,
-    112,
-  );
-  assert.equal(
-    (
-      await one(
-        "SELECT COUNT(*) AS n FROM notification_event WHERE campaign_id=? AND user_id=999",
-        largeCampaign.request_id,
-      )
-    ).n,
-    0,
-  );
-  const fixedCount = (
-    await one(
-      "SELECT COUNT(*) AS n FROM notification_event WHERE campaign_id=?",
-      largeCampaign.request_id,
-    )
-  ).n;
-  await mailJob();
-  assert.equal(
-    (
-      await one(
-        "SELECT COUNT(*) AS n FROM notification_event WHERE campaign_id=?",
-        largeCampaign.request_id,
-      )
-    ).n,
-    fixedCount,
-  );
-  await api(A + "/mail/cancel", 1, { id: largeCampaign.request_id });
-  await mailJob();
-  assert.equal(
-    (
-      await one(
-        "SELECT COUNT(*) AS n FROM notification_event WHERE campaign_id=? AND status='queued'",
-        largeCampaign.request_id,
-      )
-    ).n,
-    0,
-  );
+  for (const [path, uid, body] of [
+    [U + "/notification/preferences", 2, undefined],
+    [
+      U + "/notification/preferences",
+      2,
+      {
+        revision: 1,
+        remind_expire: true,
+        remind_traffic: true,
+        announcements: true,
+      },
+    ],
+    [
+      A + "/mail/campaign",
+      1,
+      {
+        request_id: randomUUID(),
+        subject: "Removed",
+        content: "Must not queue",
+        audience: "all",
+        user_ids: [],
+      },
+    ],
+    [A + "/mail/campaigns", 1, undefined],
+    [A + "/mail/cancel", 1, { id: randomUUID() }],
+  ])
+    await api(path, uid, body, 404);
+  assert.equal((await one("SELECT COUNT(*) AS n FROM mail_outbox")).n, 0);
+  console.log("✓ retired notification and campaign routes cannot queue mail");
 
   // Both credential/rights operations use the same user config version, so only one wins.
   const beforeRace = await detail(11),
@@ -640,7 +347,7 @@ try {
     1,
   );
   console.log(
-    "✓ opt-out cancels retry, 100-user scan/20-payload bounds, recipient snapshot and competing identity CAS",
+    "✓ competing identity updates retain compare-and-swap protection",
   );
 
   if (process.argv.includes("--browser")) {
@@ -675,9 +382,7 @@ try {
     await expect(
       page.getByRole("heading", { name: "用户管理", exact: true }),
     ).toBeVisible();
-    await page
-      .getByRole("button", { name: "批量创建用户", exact: true })
-      .click();
+    await page.getByRole("button", { name: "创建用户", exact: true }).click();
     await page.getByLabel("邮箱列表").fill("browser-created@example.test");
     await page
       .getByLabel("操作原因（至少 5 字）")
@@ -695,6 +400,7 @@ try {
       .getByRole("button", { name: "已保存，关闭", exact: true })
       .click();
     await page.getByLabel("选择 browser-created@example.test").check();
+    await page.getByRole("button", { name: "操作", exact: true }).click();
     await page
       .getByRole("button", { name: "批量封禁（1）", exact: true })
       .click();
@@ -713,26 +419,12 @@ try {
     await expect(
       page.getByRole("cell", { name: "Ranking node" }),
     ).toBeVisible();
-    await page.goto(server.origin + "/admin/notices");
-    await page
-      .getByRole("button", { name: "创建群发邮件", exact: true })
-      .click();
-    await page.getByLabel("邮件主题").fill("Browser mail queue");
-    await page
-      .getByLabel("纯文本正文")
-      .fill("Only mock mail, never real email.");
-    await page
-      .getByRole("button", { name: "确认创建发送队列", exact: true })
-      .click();
-    await expect(
-      page.getByRole("row").filter({ hasText: "Browser mail queue" }),
-    ).toBeVisible();
     const screenshots = fileURLToPath(
       new URL("../build/user-operations-browser/", import.meta.url),
     );
     await mkdir(screenshots, { recursive: true });
     await page.screenshot({
-      path: join(screenshots, "admin-notifications.png"),
+      path: join(screenshots, "admin-user-operations.png"),
       fullPage: true,
     });
     const userContext = await browser.newContext();
@@ -753,27 +445,20 @@ try {
     const profile = await userContext.newPage();
     profile.on("pageerror", (error) => errors.push(error.message));
     await profile.goto(server.origin + "/profile");
-    await profile.getByLabel("接收管理员群发公告").uncheck();
-    await profile
-      .getByRole("button", { name: "保存通知偏好", exact: true })
-      .click();
-    await expect(profile.getByText("通知偏好已保存。")).toBeVisible();
-    assert.equal(
-      (await api(U + "/notification/preferences", 2)).announcements,
-      false,
-    );
+    await expect(profile.getByRole("switch")).toHaveCount(0);
+    await expect(
+      profile.getByRole("heading", { name: "修改密码", exact: true }),
+    ).toBeVisible();
     await profile.screenshot({
-      path: join(screenshots, "profile-notifications.png"),
+      path: join(screenshots, "profile-account.png"),
       fullPage: true,
     });
     assert.deepEqual(errors, []);
     console.log(
-      "✓ real browser bulk create/ban, ranking date filters, campaign queue and preference persistence",
+      "✓ real browser bulk create/ban, ranking date filters and notification controls removed",
     );
   }
-  console.log(
-    "User operations and notifications integration passed. No real email was sent.",
-  );
+  console.log("User operations integration passed. No email was sent.");
 } finally {
   await browser?.close();
   await server?.close();

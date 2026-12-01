@@ -9,6 +9,8 @@ bun run test:tooling
 bun run test:ui
 bunx playwright install chromium
 node tests/browser.mjs
+bun tests/user-ui-alignment.ts
+node tests/admin-ui.ts
 node tests/machines.mjs --browser
 node tests/templates.mjs --browser
 node tests/node-telemetry.mjs --browser
@@ -56,7 +58,7 @@ cargo fmt --all -- --check
 | templates                      | Rust 模板验证、规则/策略组、版本冲突、缓存更新、客户端配置及页面操作                                |
 | node-telemetry                 | 状态独立时效、连接授权、数字边界、分页、敏感字段隔离和生产 CSP 页面                                 |
 | node-operations                | 有序路由、父子继承、UTC 倍率、100 节点整批冲突回滚、复制、归档和移动端                              |
-| user-operations                | 批量用户、CSV、通知偏好、提醒去重、模拟服务商重试和页面操作                                         |
+| user-operations                | 批量用户、CSV、移除通知接口、排名和页面操作                                                         |
 | node-websocket                 | 真实 WebSocket 握手、快照、设备、流量重试、凭据撤销及机器解绑                                       |
 | websocket-settings-budget      | 多节点同步共用一次 D1/KV 设置读取、下一轮修改生效、空机器及非配置消息零设置读取                     |
 | notices                        | 版本冲突、原子排序、软删除、图片/标签、按用户版本确认弹窗、撤回及页面隐藏时取消请求                 |
@@ -68,7 +70,7 @@ cargo fmt --all -- --check
 | template-native                | YAML 深度/重复键/锚点拒绝、DNS/TUN 引用、两端 WASM 和真实客户端检查                                 |
 | apple-templates                | Surge INI / Stash YAML、能力与权限过滤、空组回退、缓存、语法切换保留草稿及两端预览                  |
 | cloud-deploy                   | 无云副作用的 dry run、资源复用、创建响应丢失、分支保护、部分失败重试                                |
-| site-origin                    | 自动站点地址、并发域名隔离、跨域 Cookie 拒绝、显式域名优先                                          |
+| site-origin                    | 当前访问域名、并发域名隔离、跨域 Cookie 拒绝、转发头不能覆盖地址、Logo 与群链接                     |
 | import                         | 离线导入、单位、密码、有序路由、父子线路、UTC 时段与 AnyTLS / Naive / SOCKS5 / HTTP、空库及事务保护 |
 | noncommercial                  | 全新安装无商业表和废字段、输入不能启用商业业务、原路径404、人工分配与续费约束                       |
 | tooling / tooling-runtime      | 构建失败保留产物、冻结发布、单 Worker 与真实 Static Assets 路由、真实 D1 export/restore             |
@@ -90,7 +92,7 @@ SING_BOX_BIN=/path/to/sing-box MIHOMO_BIN=/path/to/mihomo bun run test:loopback
 
 单 Worker 回归还覆盖后台前缀导航、带查询参数的深链刷新、浏览器后退与新标签页、两端 WASM 资源、缺资源 404、普通用户无后台权限，以及同一浏览器上下文的登录/退出同步。所有浏览器请求均经过实际编译的统一 Worker；静态路径、API 路由优先级与重定向另以真实 Wrangler Worker + Static Assets 本地运行验证，不以两个独立 Vite 站点代替生产结构。
 
-新增运营回归包括四类服务端路由、父子继承与归档、倍率去重、批量 CAS 回滚、用户生成/归档/CSV、通知偏好及模拟邮件、真实 WebSocket 通道、自有客户端配置与专用订阅格式。单独执行 `bun run test:node-operations`、`test:user-operations`、`test:websocket`、`test:client-operations`。
+新增运营回归包括四类服务端路由、父子继承与归档、倍率去重、批量 CAS 回滚、用户生成/归档/CSV、移除通知接口与事务邮件、真实 WebSocket 通道、自有客户端配置与专用订阅格式。单独执行 `bun run test:node-operations`、`test:user-operations`、`test:websocket`、`test:client-operations`。
 
 高级 TLS 使用 `bun run test:advanced-tls` 验证 ECH 生成、独立 X25519 推导、公私钥配对、VLESS 六种组合、权限/缓存隔离与错误输入无写入；浏览器测试覆盖草稿生成失败重试、保存、两端 WASM 预览和私钥投影。原生客户端与本机链路验证见 [高级 TLS](advanced-tls.md)。
 
@@ -122,8 +124,4 @@ SOCKS5 与 HTTP/HTTPS 使用 `test:basic-proxies`、`test:basic-proxies-contract
 
 `bun run test:node-config-contracts` 检查原生配置边界、标签引用、链路循环、参数资源上限和证书模式；`bun run test:node-config` 检查 V1/V2 下发、权限隔离、父子继承、复制、清空及 ETag。两套已加入 `test:integration`，导入用例也纳入 `test:import`；`test:node-config-browser` 验证草稿锁定、取消与清空、移动端编辑和错误内容隔离。配置的实际内核解析、证书签发与热更新需节点侧验收，详见 [节点高级配置](node-custom-config.md)。
 
-本轮 Surge/Stash 模板：75 项 Rust 测试、Clippy、TypeScript、完整构建、Schema 与产物预检通过。单一 WASM 一致性检查通过；模板原有两套、新增 apple-templates 和 client-operations 使用真实编译 Worker/WASM + Node SQLite/Map 离线适配器通过。此环境无法监听端口，真实 workerd/D1/KV、浏览器和 Surge/Stash 终端尚未运行；对应浏览器测试脚本已提供。
-
-短订阅专项在默认 s 和自定义 feed 前缀下通过离线 Worker/WASM/SQLite/静态文件回归，原有 Worker 鉴权及知识库回归通过；14 组发布工具隔离场景、8 组模拟云部署场景通过，无云端写入。真实运行时/浏览器测试脚本已提供，当前环境未执行。
-
-知识库复核补充 Unicode 搜索一致性、受限内容隔离、删除编号不复用和旧编辑请求保护。类型检查、构建与 Schema/产物预检通过；接口及短订阅使用编译后的 Worker、实际 WASM 与 Node SQLite/Map 离线回归通过。14 组工具测试及完整 Schema 的 SQLite 导出/规范化/恢复验证通过：删除编号 9001 后恢复，新文章编号为 9002。真实 D1 备份恢复套件已增加相同断言；本环境未执行真实 workerd 和浏览器验收。
+UI 专项使用真实 Chromium、workerd、D1、KV 和编译后的 WASM，覆盖桌面、手机、菜单、筛选分页、公告轮播、节点状态和二维码解码。上游原始主题的参考截图、对照范围与保留差异见 [UI 核查](ui-alignment.md)。完整浏览器业务流程和实际 Wrangler Static Assets、D1 导出恢复测试已执行；Cloudflare 公网与第三方节点内核仍需在目标环境验收。

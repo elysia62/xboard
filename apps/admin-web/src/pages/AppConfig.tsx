@@ -32,7 +32,6 @@ export function AppConfigPage() {
         revision: query.data.revision,
         app_name: text("app_name"),
         app_description: text("app_description"),
-        app_url: text("app_url"),
         logo: text("logo"),
         tos_url: text("tos_url"),
         privacy_policy_url: text("privacy_policy_url"),
@@ -92,7 +91,6 @@ export function AppConfigPage() {
                 </Field>
                 {(
                   [
-                    ["app_url", "官网地址"],
                     ["logo", "Logo 地址"],
                     ["tos_url", "服务条款地址"],
                     ["privacy_policy_url", "隐私政策地址"],

@@ -22,7 +22,6 @@ export const appConfigInput = z
     revision: z.number().int().min(1),
     app_name: z.string().trim().min(1).max(100),
     app_description: z.string().trim().max(500),
-    app_url: https,
     logo: https,
     tos_url: https,
     privacy_policy_url: https,

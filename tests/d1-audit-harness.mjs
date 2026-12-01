@@ -94,7 +94,7 @@ export default { async fetch(request, env, ctx) {
           (sql) => db.prepare(sql),
         ),
       );
-    await seedSite(db, { allowed_origins: ["https://panel.test"] });
+    await seedSite(db);
     const run = (sql, ...values) =>
       db
         .prepare(sql)

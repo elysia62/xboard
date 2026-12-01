@@ -1,30 +1,7 @@
 import { z } from "./validation";
 import { subscriptionPath } from "./subscription-path";
 
-const origin = z
-  .string()
-  .trim()
-  .max(2048)
-  .refine((value) => {
-    try {
-      const url = new URL(value);
-      return url.protocol === "https:" && url.origin === value;
-    } catch {
-      return false;
-    }
-  }, "请填写完整 HTTPS 域名，不含路径、查询参数或账号信息");
-
 export const siteSettingsInput = z.strictObject({
-  app_url: z.union([z.literal(""), origin]).default(""),
-  api_url: z.union([z.literal(""), origin]).default(""),
-  allowed_origins: z
-    .array(origin)
-    .max(16)
-    .refine(
-      (values) => new Set(values).size === values.length,
-      "跨域来源不能重复",
-    )
-    .default([]),
   subscribe_path: z
     .string()
     .refine((value) => {
@@ -39,23 +16,21 @@ export const siteSettingsInput = z.strictObject({
 });
 
 export type SiteSettings = z.infer<typeof siteSettingsInput>;
+export interface ResolvedSiteSettings extends SiteSettings {
+  app_url: string;
+  api_url: string;
+  allowed_origins: string[];
+}
 
+/** The served Worker URL is the only authority; never use forwarded host headers. */
 export function resolveSiteSettings(
   settings: SiteSettings,
   requestOrigin: string,
-): SiteSettings {
+): ResolvedSiteSettings {
   return {
     ...settings,
-    app_url: settings.app_url || requestOrigin,
-    api_url: settings.api_url || requestOrigin,
-    // Same-origin administration must keep working after changing the canonical
-    // address. Explicit entries only add trusted cross-origin frontends.
-    allowed_origins: [
-      ...new Set(
-        [requestOrigin, settings.app_url, ...settings.allowed_origins].filter(
-          Boolean,
-        ),
-      ),
-    ],
+    app_url: requestOrigin,
+    api_url: requestOrigin,
+    allowed_origins: [requestOrigin],
   };
 }

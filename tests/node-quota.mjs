@@ -316,7 +316,7 @@ try {
     await dialog.locator('input[name="transfer_enable"]').fill("1024");
     await dialog.getByRole("button", { name: /保存/ }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(row.getByText("上限 1 KiB", { exact: true })).toBeVisible();
+    await expect(row.getByText("上限 1 KB", { exact: true })).toBeVisible();
     await report(primary.id, 1024, 0);
     await page.reload();
     await expect(row.getByText("流量已达上限", { exact: true })).toBeVisible();

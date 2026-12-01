@@ -1,0 +1,129 @@
+/* XXt desktop form layout; machine/group editors use max-w-md. */
+:root[data-ui="admin"] .modal:has(.admin-editor-dialog) {
+  width: min(576px, calc(100vw - 32px));
+  max-height: 90dvh;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: none;
+}
+:root[data-ui="admin"] .modal:has(.admin-editor-compact) {
+  width: min(448px, calc(100vw - 32px));
+  border-radius: 16px;
+}
+.modal:has(.admin-editor-compact) .modal-title,
+.admin-editor-compact {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.modal:has(.admin-editor-compact) .modal-title,
+.admin-editor-compact > .modal-actions {
+  background: color-mix(in srgb, var(--surface) 20%, var(--card));
+}
+:root[data-ui="admin"] .modal[open]:has(.admin-editor-dialog) {
+  display: flex;
+  flex-direction: column;
+}
+.modal:has(.admin-editor-dialog) .modal-title {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 24px 24px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.admin-editor-dialog {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.admin-editor-description {
+  margin: 0;
+  padding: 12px 24px 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.admin-editor-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding: 16px 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 14px;
+  line-height: 20px;
+}
+.admin-editor-body .form-grid {
+  gap: 16px;
+}
+.admin-editor-body .field {
+  gap: 6px;
+}
+.admin-editor-body .field > label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16.5px;
+  letter-spacing: 0.55px;
+}
+.admin-editor-body .field small {
+  font-size: 10px;
+  line-height: 16.25px;
+}
+.admin-editor-body .input,
+.admin-editor-body select {
+  min-height: 36px;
+  height: 36px;
+  font-size: 12px;
+}
+.admin-editor-dialog > .modal-actions {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 16px 24px;
+  border-top: 1px solid var(--border);
+  gap: 12px;
+}
+.admin-editor-dialog > .modal-actions .button {
+  min-height: 32px;
+  height: 32px;
+  padding: 0 16px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.admin-editor-dialog > .modal-actions .button[type="submit"] {
+  padding: 0 32px;
+}
+.admin-editor-compact > .modal-actions .button,
+.admin-editor-compact > .modal-actions .button[type="submit"] {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 16px;
+  font-weight: 500;
+}
+@media (max-width: 767px) {
+  :root[data-ui="admin"] .modal:has(.admin-editor-dialog) {
+    position: fixed;
+    inset: auto 0 0;
+    margin: 0;
+    width: 100%;
+    max-width: none;
+    max-height: 90dvh;
+    border-radius: 10px 10px 0 0;
+  }
+  .modal:has(.admin-editor-dialog) .modal-title {
+    padding: 16px 16px 12px;
+  }
+  .admin-editor-body,
+  .admin-editor-dialog > .modal-actions {
+    padding: 16px;
+  }
+  .admin-editor-dialog > .modal-actions {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .admin-editor-dialog > .modal-actions .button {
+    height: 40px;
+    min-height: 40px;
+    width: 100%;
+    font-size: 14px;
+  }
+}

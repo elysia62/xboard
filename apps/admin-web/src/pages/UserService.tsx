@@ -1,4 +1,3 @@
-import "./ResponsiveTable.css";
 import { useState, type FormEvent } from "react";
 import {
   api,
@@ -805,7 +804,7 @@ function SnapshotComparison({
   ];
   return (
     <div className="table-scroll section-gap">
-      <table role="table" className="data-table admin-responsive-table">
+      <table role="table" className="data-table">
         <thead role="rowgroup">
           <tr role="row">
             <th role="columnheader" scope="col">
@@ -822,15 +821,9 @@ function SnapshotComparison({
         <tbody role="rowgroup">
           {labels.map((label, index) => (
             <tr role="row" key={label}>
-              <td role="cell" data-label="项目" className="admin-card-primary">
-                {label}
-              </td>
-              <td role="cell" data-label="调整前">
-                {previous[index]}
-              </td>
-              <td role="cell" data-label="调整后">
-                {current[index]}
-              </td>
+              <td role="cell">{label}</td>
+              <td role="cell">{previous[index]}</td>
+              <td role="cell">{current[index]}</td>
             </tr>
           ))}
         </tbody>

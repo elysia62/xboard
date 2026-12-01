@@ -14,7 +14,6 @@ import { Subscription } from "./pages/Subscription";
 import { Knowledge } from "./pages/Knowledge";
 import { Traffic } from "./pages/Traffic";
 import { Nodes } from "./pages/Nodes";
-import { Notices } from "./pages/Notices";
 import { Profile } from "./pages/Profile";
 import { Renewal } from "./pages/Renewal";
 import { NoticePopups } from "./NoticePopups";
@@ -22,12 +21,10 @@ import { NoticePopups } from "./NoticePopups";
 const nav: NavItem[] = [
   { path: "/", label: "仪表盘", icon: "grid" },
   { path: "/knowledge", label: "使用文档", icon: "layers" },
-  { path: "/subscription", label: "我的订阅", icon: "globe", group: "订阅" },
-  { path: "/node", label: "节点列表", icon: "shield", group: "订阅" },
+  { path: "/node", label: "节点状态", icon: "shield", group: "订阅" },
   { path: "/renewal", label: "兑换续费", icon: "gift", group: "订阅" },
   { path: "/profile", label: "个人中心", icon: "users", group: "用户" },
   { path: "/traffic", label: "流量明细", icon: "chart", group: "用户" },
-  { path: "/notices", label: "公告", icon: "bell", group: "用户" },
 ];
 export function App() {
   const session = useSession(),
@@ -54,7 +51,10 @@ export function App() {
       />
     );
   const user = session.user,
-    currentPath = nav.some((item) => item.path === path) ? path : "/";
+    currentPath =
+      path === "/subscription" || nav.some((item) => item.path === path)
+        ? path
+        : "/";
   const content =
     currentPath === "/renewal" ? (
       <Renewal user={user} onChange={session.refresh} />
@@ -70,13 +70,11 @@ export function App() {
       <Traffic user={user} onChange={session.refresh} />
     ) : currentPath === "/knowledge" ? (
       <Knowledge />
-    ) : currentPath === "/notices" ? (
-      <Notices />
     ) : currentPath === "/profile" ? (
       <Profile
         user={user}
         onSignedOut={session.endSession}
-        navigate={navigate}
+        onChange={session.refresh}
       />
     ) : (
       <Dashboard user={user} navigate={navigate} />

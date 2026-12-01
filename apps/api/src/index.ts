@@ -25,10 +25,7 @@ import { knowledgeAdminRoutes } from "./modules/knowledge-admin";
 import { adminRoutes } from "./modules/admin";
 import { userAdminRoutes } from "./modules/user-admin";
 import { userOperationsAdminRoutes } from "./modules/user-operations";
-import {
-  notificationAdminRoutes,
-  notificationUserRoutes,
-} from "./modules/notifications";
+
 import { nodeAdminRoutes } from "./modules/node-admin";
 import { machineAdminRoutes } from "./modules/machines";
 import { renewalRoutes, renewalAdminRoutes } from "./modules/renewal";
@@ -142,7 +139,6 @@ user.route("/", userSubscriptionRoutes);
 user.route("/", communityRoutes);
 user.route("/", userTrafficRoutes);
 user.route("/", renewalRoutes);
-user.route("/", notificationUserRoutes);
 app.route("/api/v1/user", user);
 const admin = new Hono<AppEnv>();
 admin.use("*", userAuth, adminAuth);
@@ -151,7 +147,6 @@ admin.route("/", templateAdminRoutes);
 admin.route("/", nodeTelemetryAdminRoutes);
 admin.route("/", userAdminRoutes);
 admin.route("/", userOperationsAdminRoutes);
-admin.route("/", notificationAdminRoutes);
 admin.route("/", nodeAdminRoutes);
 admin.route("/", appConfigAdminRoutes);
 admin.route("/", machineAdminRoutes);

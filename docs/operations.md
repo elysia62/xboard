@@ -36,7 +36,7 @@ Cloudflare Cron 每五分钟顺序执行三个独立任务。每个任务先在 
 }
 ```
 
-积压项为 `traffic_resets`、`invalid_reset_schedules`、`expired_sessions`、`expired_login_attempts`、`stale_online_devices`、`expired_traffic_events`、`pending_mail`、`failed_mail`、`pending_notifications`、`pending_campaigns`。每项最多查看前 1,001 条匹配记录，计数显示上限 1,000；`capped=true` 表示“1,000+”。剩余过滤条件可能检查更多索引候选行。`duration_ms` 是墙钟耗时，不是 Workers CPU 时间。
+积压项为 `traffic_resets`、`invalid_reset_schedules`、`expired_sessions`、`expired_login_attempts`、`stale_online_devices`、`expired_traffic_events`、`pending_mail`、`failed_mail`。每项最多查看前 1,001 条匹配记录，计数显示上限 1,000；`capped=true` 表示“1,000+”。剩余过滤条件可能检查更多索引候选行。`duration_ms` 是墙钟耗时，不是 Workers CPU 时间。
 
 `succeeded` 表示本批函数执行结束，`partial` 表示部分用户重置失败，`failed` 表示函数或数据库操作失败。邮件供应商失败会保存在 outbox 中等待重试，因此任务执行完成不等于全部邮件已发送，需一起查看积压。开发环境只清理与预览邮件，不投递。
 

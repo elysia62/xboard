@@ -344,20 +344,6 @@ CREATE TRIGGER archived_service_protection BEFORE INSERT ON user_service_change
 
 CREATE TRIGGER user_history_protection BEFORE DELETE ON v2_user BEGIN SELECT RAISE(ABORT,'user_history_protected'); END;
 
-CREATE TRIGGER notification_mail_status AFTER UPDATE OF status ON mail_outbox
- WHEN NEW.notification_id IS NOT NULL AND NEW.status IN('sent','failed','expired') BEGIN
- UPDATE notification_event SET status=NEW.status,finished_at=unixepoch() WHERE id=NEW.notification_id;
-END;
-
-CREATE TRIGGER campaign_validate BEFORE INSERT ON mail_campaign BEGIN
- SELECT CASE WHEN EXISTS(SELECT 1 FROM mail_campaign WHERE id=NEW.id AND (actor_id<>NEW.actor_id OR request_hash<>NEW.request_hash)) THEN RAISE(ABORT,'campaign_conflict') END;
- SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM mail_campaign WHERE id=NEW.id) AND (SELECT COUNT(*) FROM mail_campaign WHERE state='queued')>=10 THEN RAISE(ABORT,'campaign_limit') END;
-END;
-
-CREATE TRIGGER campaign_audit AFTER INSERT ON mail_campaign BEGIN
- INSERT INTO audit_log(actor_id,action,target,detail) VALUES(NEW.actor_id,'mail.campaign',NEW.id,json_object('audience',NEW.audience));
-END;
-
 -- Invalidate both node projections and rendered subscriptions only when a quota
 -- boundary changes. Normal reports and unlimited-node resets keep caches warm.
 CREATE TRIGGER node_quota_insert AFTER INSERT ON node_traffic

@@ -1,15 +1,55 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { id, resetPolicy, safeInt } from "@xboard/contracts";
+import { hash_password } from "@xboard/wasm/worker";
+import { id, resetPolicy, safeInt, userFiltersInput } from "@xboard/contracts";
 import type { AppEnv } from "../env";
 import { ApiError, audit, body, db, now, page, queryId } from "../lib";
 
 // Use the same explicit projection for the list and detail: no authentication
 // secrets, node credentials or internal provider payloads can leak through it.
+const adminOnlineCount = `(SELECT COUNT(DISTINCT o.ip) FROM online_device o
+   JOIN v2_server s ON s.id=o.node_id AND s.enabled=1 AND s.deleted_at IS NULL AND s.parent_id IS NULL
+   JOIN server_group_members g ON g.server_id=s.id AND g.group_id=u.group_id
+   WHERE o.user_id=u.id AND o.seen_at>unixepoch()-180 AND o.seen_at<=unixepoch() AND u.banned=0 AND u.plan_id IS NOT NULL
+   AND (u.expired_at IS NULL OR u.expired_at>unixepoch()) AND u.u<u.transfer_enable-u.d)`;
 export const adminUserFields = `u.id,u.email,u.plan_id,u.group_id,
  u.u,u.d,u.transfer_enable,u.expired_at,u.next_reset_at,u.reset_policy AS reset_traffic_method,
  u.reset_day,u.reset_month,u.speed_limit,u.device_limit,u.banned,u.is_admin,
- u.config_version,u.service_generation,u.created_at,u.archived_at`;
+ u.config_version,u.service_generation,u.created_at,u.archived_at,
+ (SELECT name FROM v2_plan WHERE id=u.plan_id) AS plan_name,
+ (SELECT name FROM v2_server_group WHERE id=u.group_id) AS group_name,
+ ${adminOnlineCount} AS online_count`;
+
+export function adminUserFilterWhere(search: string, serialized: string) {
+  let rawFilters: unknown;
+  try {
+    rawFilters = JSON.parse(serialized);
+  } catch {
+    throw new ApiError(422, "筛选条件格式无效");
+  }
+  const filters = userFiltersInput.parse(rawFilters);
+  const conditions = ["instr(lower(u.email),lower(?))>0"];
+  const bindings: (string | number)[] = [search];
+  const operators = { eq: "=", gt: ">", lt: "<" } as const;
+  for (const filter of filters) {
+    const column =
+      filter.field === "online_count"
+        ? adminOnlineCount
+        : filter.field === "total_used"
+          ? "(u.u+u.d)"
+          : `u.${filter.field}`;
+    conditions.push(
+      filter.operator === "contains"
+        ? `instr(lower(${column}),lower(?))>0`
+        : `${column} ${operators[filter.operator]} ?`,
+    );
+    bindings.push(filter.value);
+  }
+  return {
+    where: `FROM v2_user u WHERE ${conditions.join(" AND ")}`,
+    bindings,
+  };
+}
 
 const banInput = z.strictObject({ id, banned: z.boolean() });
 const serviceInput = z
@@ -97,15 +137,96 @@ function serviceSnapshot(value: string) {
 }
 
 export const userAdminRoutes = new Hono<AppEnv>();
-userAdminRoutes.get("/user/fetch", async (c) =>
-  c.json({
-    data: await db(c.env).all(
-      `SELECT ${adminUserFields} FROM v2_user u
-   WHERE instr(lower(u.email),lower(?))>0 ORDER BY u.id DESC LIMIT 50 OFFSET ?`,
-      [(c.req.query("search") ?? "").slice(0, 100), page(c)],
+userAdminRoutes.post("/user/resetPassword", async (c) => {
+  const value = await body(
+    c,
+    z.strictObject({
+      id,
+      password: z.string().min(12).max(128),
+    }),
+  );
+  if (new TextEncoder().encode(value.password).length > 128)
+    throw new ApiError(422, "密码 UTF-8 长度不能超过 128 字节");
+  const d = db(c.env);
+  const target = await d.first<{
+    is_admin: number;
+    archived_at: number | null;
+  }>("SELECT is_admin,archived_at FROM v2_user WHERE id=?", [value.id]);
+  if (!target) throw new ApiError(404, "用户不存在");
+  if (target.is_admin || target.archived_at !== null)
+    throw new ApiError(409, "管理员或已归档用户不能进行此操作");
+  const passwordHash = hash_password(
+    value.password,
+    crypto.getRandomValues(new Uint8Array(16)),
+  );
+  const result = await d.batch([
+    d.statement(
+      "UPDATE v2_user SET password=?,updated_at=unixepoch() WHERE id=? AND is_admin=0 AND archived_at IS NULL RETURNING id",
+      [passwordHash, value.id],
     ),
-  }),
-);
+    d.statement(
+      "DELETE FROM sessions WHERE user_id=? AND EXISTS(SELECT 1 FROM v2_user WHERE id=? AND password=? AND is_admin=0 AND archived_at IS NULL)",
+      [value.id, value.id, passwordHash],
+    ),
+    d.statement(
+      "INSERT INTO audit_log(actor_id,action,target,detail) SELECT ?,'user.reset_password',?,'{}' WHERE EXISTS(SELECT 1 FROM v2_user WHERE id=? AND password=? AND is_admin=0 AND archived_at IS NULL)",
+      [c.get("user").id, String(value.id), value.id, passwordHash],
+    ),
+  ]);
+  if (!result[0]?.results.length)
+    throw new ApiError(409, "用户状态已改变，请刷新后重试");
+  return c.json({ data: true });
+});
+userAdminRoutes.get("/user/fetch", async (c) => {
+  const input = z
+    .strictObject({
+      search: z.string().max(100).default(""),
+      page: z.coerce.number().int().min(1).max(1000000).default(1),
+      per_page: z.coerce
+        .number()
+        .refine((n) => [20, 50, 100].includes(n))
+        .default(20),
+      sort: z
+        .enum([
+          "id",
+          "online_count",
+          "banned",
+          "total_used",
+          "transfer_enable",
+          "expired_at",
+          "created_at",
+        ])
+        .default("id"),
+      direction: z.enum(["asc", "desc"]).default("desc"),
+      filters: z.string().max(8192).default("[]"),
+    })
+    .parse(c.req.query());
+  const sort =
+    input.sort === "total_used"
+      ? "(u.u+u.d)"
+      : input.sort === "online_count"
+        ? "online_count"
+        : `u.${input.sort}`;
+  const { where, bindings } = adminUserFilterWhere(input.search, input.filters);
+  const d = db(c.env);
+  const [rows, count] = await d.batch([
+    d.statement(
+      `SELECT ${adminUserFields} ${where} ORDER BY ${sort} ${input.direction},u.id DESC LIMIT ? OFFSET ?`,
+      [...bindings, input.per_page, (input.page - 1) * input.per_page],
+    ),
+    d.statement(`SELECT COUNT(*) AS total ${where}`, bindings),
+  ]);
+  return c.json({
+    data: {
+      items: rows?.results ?? [],
+      total: Number(
+        (count?.results[0] as { total: number } | undefined)?.total ?? 0,
+      ),
+      page: input.page,
+      per_page: input.per_page,
+    },
+  });
+});
 userAdminRoutes.get("/user/detail", async (c) => {
   const row = await db(c.env).first(
     `SELECT ${adminUserFields} FROM v2_user u WHERE u.id=?`,

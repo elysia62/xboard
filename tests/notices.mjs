@@ -204,19 +204,6 @@ try {
   );
 
   const doomed = await create("Deleted final notice", 99);
-  const campaignId = randomUUID();
-  await h.api(
-    A + "/mail/campaign",
-    1,
-    {
-      request_id: campaignId,
-      subject: "Frozen announcement",
-      content: "Frozen body independent of notice",
-      audience: "all",
-      user_ids: [],
-    },
-    201,
-  );
   await h.api(base + "/drop", 1, doomed);
   assert.equal(
     (await h.one("SELECT deleted_at FROM v2_notice WHERE id=?", doomed.id))
@@ -237,21 +224,16 @@ try {
   assert.ok(!(await all()).some((v) => v.id === doomed.id));
   assert.ok(!(await publicList()).some((v) => v.id === doomed.id));
   assert.equal(
-    (await h.one("SELECT content FROM mail_campaign WHERE id=?", campaignId))
-      .content,
-    "Frozen body independent of notice",
-  );
-  assert.equal(
     (await h.one("SELECT COUNT(*) AS n FROM mail_outbox")).n,
     0,
-    "Notice management must not send or expand mail campaigns",
+    "Notice management must not send email",
   );
   assert.deepEqual(
     (await h.db.prepare("PRAGMA foreign_key_check").all()).results,
     [],
   );
   console.log(
-    "✓ deletion retains identity tombstones, cannot be undone by stale editors, and leaves frozen mail campaigns independent without delivering mail",
+    "✓ deletion retains identity tombstones, cannot be undone by stale editors, and does not generate mail",
   );
 
   const imageUrl = "https://notice-images.example.test/notice.png";
@@ -396,37 +378,41 @@ try {
     const row = () =>
       page.getByRole("row").filter({ hasText: "Browser notice" });
     await page.goto(server.origin + "/admin/notices");
-    await button("发布公告").click();
-    await page.getByLabel("公告标题", { exact: true }).fill("Browser notice");
+    await button("添加公告").click();
+    await page.getByLabel("标题", { exact: true }).fill("Browser notice");
     await page
-      .getByLabel("公告正文", { exact: true })
+      .getByLabel("公告内容", { exact: true })
       .fill("<script>window.noticeInjected=true</script>\nLine two");
     await page.getByLabel("公告排序", { exact: true }).fill("0");
-    await page.getByLabel("公告图片地址", { exact: true }).fill(imageUrl);
+    await page.getByLabel("公告背景", { exact: true }).fill(imageUrl);
     await page
-      .getByLabel("公告标签", { exact: true })
+      .getByLabel("节点标签", { exact: true })
       .fill("Update, Update, <b>plain tag</b>");
-    await button("保存公告").click();
+    await button("提交").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     assert.deepEqual(
       (await all()).find((notice) => notice.title === "Browser notice").tags,
       ["Update", "<b>plain tag</b>"],
     );
-    await row().getByRole("button", { name: "隐藏", exact: true }).click();
-    await expect(row()).toContainText("已隐藏");
+    await row()
+      .getByRole("switch", { name: "显示 Browser notice", exact: true })
+      .click();
+    await expect(row().getByRole("switch")).not.toBeChecked();
     assert.ok(!(await publicList()).some((v) => v.title === "Browser notice"));
-    await row().getByRole("button", { name: "显示", exact: true }).click();
-    await expect(row()).toContainText("已发布");
+    await row()
+      .getByRole("switch", { name: "显示 Browser notice", exact: true })
+      .click();
+    await expect(row().getByRole("switch")).toBeChecked();
     assert.equal((await publicList())[0].title, "Browser notice");
     await row().getByRole("button", { name: "编辑", exact: true }).click();
     const editing = (await all()).find((v) => v.title === "Browser notice");
     await save(editing, { content: "Another administrator changed this" });
     await page
-      .getByLabel("公告正文", { exact: true })
+      .getByLabel("公告内容", { exact: true })
       .fill("Stale draft must remain");
-    await button("保存公告").click();
+    await button("提交").click();
     await expect(page.getByRole("alert")).toContainText("公告已被修改");
-    await expect(page.getByLabel("公告正文", { exact: true })).toHaveValue(
+    await expect(page.getByLabel("公告内容", { exact: true })).toHaveValue(
       "Stale draft must remain",
     );
     await button("取消").click();
@@ -440,14 +426,14 @@ try {
     ]);
     await expect(row()).toBeVisible();
     await row().getByRole("button", { name: "编辑", exact: true }).click();
-    await expect(page.getByLabel("公告正文", { exact: true })).toHaveValue(
+    await expect(page.getByLabel("公告内容", { exact: true })).toHaveValue(
       "Another administrator changed this",
     );
-    await expect(page.getByLabel("公告图片地址", { exact: true })).toHaveValue(
+    await expect(page.getByLabel("公告背景", { exact: true })).toHaveValue(
       imageUrl,
     );
     await page
-      .getByLabel("公告正文", { exact: true })
+      .getByLabel("公告内容", { exact: true })
       .fill("<script>window.noticeInjected=true</script>\nLine two");
     await mkdir("build/notices-browser", { recursive: true });
     await page.screenshot({
@@ -460,7 +446,7 @@ try {
       ),
       true,
     );
-    await button("保存公告").click();
+    await button("提交").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await authenticate(2);
     await page.goto(server.origin + "/");
@@ -475,25 +461,11 @@ try {
     await expect(
       page.getByText("<b>plain tag</b>", { exact: true }).first(),
     ).toBeVisible();
-    await page.goto(server.origin + "/notices");
-    await expect(page.locator("article.user-notice").first()).toContainText(
-      "Browser notice",
-    );
-    await expect(page.locator("article.user-notice").first()).toContainText(
-      "<b>plain tag</b>",
-    );
     const noticeImage = page
-      .getByRole("img", { name: "Browser notice配图", exact: true })
-      .first();
-    await expect(noticeImage).toHaveAttribute("loading", "lazy");
+      .getByRole("dialog")
+      .getByRole("img", { name: "Browser notice配图", exact: true });
     await expect(noticeImage).toHaveAttribute("referrerpolicy", "no-referrer");
-    await expect(noticeImage).toBeVisible();
     await expect(noticeImage).toHaveJSProperty("naturalWidth", 1);
-    await page
-      .locator("article.user-notice")
-      .first()
-      .getByRole("button", { name: "阅读全文" })
-      .click();
     await expect(page.getByRole("dialog")).toContainText("Line two");
     await expect(page.getByRole("dialog").locator("script")).toHaveCount(0);
     assert.equal(await page.evaluate(() => window.noticeInjected), undefined);
@@ -512,19 +484,19 @@ try {
       "✓ 390px admin create/sort/show/hide/delete and stale-edit recovery work against the unified Worker; user plain-text rendering stays safe and ordered",
     );
 
-    await button("发布公告").click();
-    await page.getByLabel("公告标题", { exact: true }).fill("Popup notice");
+    await button("添加公告").click();
+    await page.getByLabel("标题", { exact: true }).fill("Popup notice");
     await page
-      .getByLabel("公告正文", { exact: true })
+      .getByLabel("公告内容", { exact: true })
       .fill("Popup body <script>window.noticeInjected=true</script>");
     await page
-      .getByLabel("公告图片地址", { exact: true })
+      .getByLabel("公告背景", { exact: true })
       .fill("https://notice-images.example.test/missing.png");
     await page
-      .getByLabel("公告标签", { exact: true })
+      .getByLabel("节点标签", { exact: true })
       .fill("Popup, <img src=x onerror=alert(1)>");
     await page.getByLabel("登录后弹窗提醒", { exact: true }).check();
-    await button("保存公告").click();
+    await button("提交").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     const popupId = (await all()).find(
       (notice) => notice.title === "Popup notice",

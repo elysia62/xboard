@@ -52,9 +52,6 @@ for (const prefix of ["s", "feed"]) {
     {
       assets: true,
       site: {
-        app_url: "https://panel.test",
-        api_url: "https://api.test",
-        allowed_origins: ["https://panel.test"],
         subscribe_path: prefix,
       },
     },

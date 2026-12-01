@@ -35,6 +35,10 @@ try {
     "v2_ticket_message",
     "ticket_attachment",
     "v2_mail_template",
+    "notification_preferences",
+    "notification_event",
+    "notification_scan",
+    "mail_campaign",
   ]) {
     assert.equal(
       await one("SELECT name FROM sqlite_master WHERE name=?", table),
@@ -42,21 +46,12 @@ try {
     );
     await assert.rejects(run("SELECT * FROM " + table), /no such table/);
   }
-  for (const [table, column] of [
-    ["v2_user", "ticket_attachment_bytes"],
-    ["notification_preferences", "ticket_reply"],
-  ]) {
+  for (const [table, column] of [["v2_user", "ticket_attachment_bytes"]]) {
     const columns = (
       await h.db.prepare("PRAGMA table_info(" + table + ")").all()
     ).results;
     assert.ok(!columns.some((value) => value.name === column));
   }
-  await assert.rejects(
-    run(
-      "INSERT INTO notification_event(id,user_id,kind) VALUES('unsupported',2,'ticket')",
-    ),
-    /CHECK constraint/,
-  );
   const blocked = [
     [U + "/ticket/fetch", 2],
     [U + "/ticket/detail?id=9101", 2],
@@ -73,24 +68,15 @@ try {
     [A + "/mail/template/preview", 1, {}],
     [A + "/mail/template/save", 1, {}],
     [U + "/getStat", 2],
+    [U + "/notification/preferences", 2],
+    [U + "/notification/preferences", 2, {}],
+    [A + "/mail/campaigns", 1],
+    [A + "/mail/campaign", 1, {}],
+    [A + "/mail/cancel", 1, {}],
   ];
   for (const [path, uid, input] of blocked) await api(path, uid, input, 404);
   const overview = await api(A + "/stat/overview", 1);
   assert.ok(!Object.hasOwn(overview, "tickets"));
-  const preferences = await api(U + "/notification/preferences");
-  assert.ok(!Object.hasOwn(preferences, "ticket_reply"));
-  await api(
-    U + "/notification/preferences",
-    2,
-    {
-      revision: preferences.revision,
-      remind_expire: true,
-      remind_traffic: true,
-      announcements: false,
-      ticket_reply: true,
-    },
-    422,
-  );
   const subscriptionToken = (await one("SELECT token FROM v2_user WHERE id=2"))
     .token;
   const config = await api(
@@ -105,21 +91,18 @@ try {
     "A fresh installation must not create unrequested mail work",
   );
   console.log(
-    "✓ fresh baseline has no ticket/attachment/template storage or preference; unsupported notification types and retired APIs are rejected",
+    "✓ fresh baseline has no ticket/attachment/template/notification storage; retired APIs are rejected",
   );
 
   await run("UPDATE v2_user SET email_verified_at=unixepoch() WHERE id=3");
   await grant(3, { expired_at: now() + 3600 });
   await run("UPDATE v2_user SET u=1600000 WHERE id=3");
-  await run("UPDATE notification_scan SET cursor=0 WHERE id=1");
   await mailJob();
-  assert.equal(deliveries.length, 2);
-  assert.deepEqual(
-    deliveries.map((value) => value.subject).sort(),
-    ["套餐即将到期", "套餐流量即将用尽"].sort(),
+  assert.equal(
+    deliveries.length,
+    0,
+    "Expiry and traffic thresholds must not create notification mail",
   );
-  for (const delivery of deliveries)
-    assert.ok(!delivery.text.includes("OVERRIDE"));
   await api("/api/v1/passport/comm/sendEmailVerify", 0, {
     email: "new-fixed-mail@example.test",
     purpose: "register",
@@ -161,7 +144,7 @@ try {
     /immutable_service_change/,
   );
   console.log(
-    "✓ fixed expiry/traffic and identity mail remain functional without template storage; assignment history survives account archival and remains immutable",
+    "✓ expiry/traffic notifications are absent while fixed identity mail remains functional; assignment history survives account archival and remains immutable",
   );
 
   if (process.argv.includes("--browser")) {
@@ -244,15 +227,12 @@ try {
       0,
     );
     await page.goto(server.origin + "/profile");
-    await expect(page.getByText("邮件通知", { exact: true })).toBeVisible();
-    await expect(page.getByLabel("工单回复通知", { exact: true })).toHaveCount(
-      0,
-    );
+    await expect(page.getByRole("switch")).toHaveCount(0);
     await expect(
-      page.getByLabel("套餐到期提醒", { exact: true }),
+      page.getByRole("heading", { name: "修改密码", exact: true }),
     ).toBeVisible();
     await page.screenshot({
-      path: join(screenshots, "user-preferences-mobile.png"),
+      path: join(screenshots, "user-account-mobile.png"),
       fullPage: true,
       animations: "disabled",
     });
@@ -265,7 +245,7 @@ try {
     assert.deepEqual(errors, []);
     await context.close();
     console.log(
-      "✓ single Worker browser has no support/template navigation or preference; fixed email settings and 390px account remain usable under production CSP",
+      "✓ single Worker browser has no support/template navigation or preference; account forms remain usable at 390px under production CSP",
     );
   }
   console.log("Retired support regression passed.");

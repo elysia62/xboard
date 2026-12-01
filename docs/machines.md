@@ -9,15 +9,15 @@
 | 方法 | 路径          | 请求及返回                                                                                                                                  |
 | ---- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | GET  | `/fetch`      | `page` 默认每页 50；`all=1` 最多 2000。返回 `{data:[Machine...]}`，包含 `servers_count`、`load_status`、`last_seen_at`，不含任何 token/hash |
-| POST | `/save`       | `{id?,name,notes?,is_active?}`。新建返回 `{data:{id,token}}`；更新返回 `{data:true}`，未传的 notes/is_active 保持原值                       |
+| POST | `/save`       | `{id?,name,notes?,is_active?}`。新建返回 `{data:{id,token,install_command}}`；更新返回 `{data:true}`，未传的 notes/is_active 保持原值       |
 | POST | `/drop`       | `{id}`；解除节点绑定并删除机器及其负载历史，保留节点、独立凭据、流量与审计证据                                                              |
-| POST | `/resetToken` | `{id}`；返回 `{data:{id,token}}`，旧机器 token 立即失效；`/rotateToken` 为别名                                                              |
+| POST | `/resetToken` | `{id}`；返回 `{data:{id,token,install_command}}`，旧机器 token 立即失效；`/rotateToken` 为别名                                              |
 | GET  | `/nodes`      | `machine_id`；返回所有绑定节点，包括已停用节点；`/getNodes` 为别名                                                                          |
 | GET  | `/history`    | `machine_id`、`range_hours=1..24`（默认 24）、`limit=10..1440`（默认 60）；范围内最近 N 条按时间升序返回；`/loadHistory` 为别名             |
 
-机器的 `name` 最长 255 字符，`notes` 最长 4000 字符。创建和轮换使用密码学随机 256 位 token，D1 仅存 SHA-256；没有 token 找回能力。与上游明文存储的区别：`getToken` / `installCommand` 返回 `409 machine_token_unrecoverable`，不会输出可重复读取的安装密钥。请通过节点端已审核的安装方式配置 API 地址、机器 ID 和新 token。审计仅保存动作、管理员编号和机器编号，不记录密钥或备注正文。
+机器的 `name` 最长 255 字符，`notes` 最长 4000 字符。创建和轮换使用密码学随机 256 位 token，D1 仅存 SHA-256；没有 token 找回能力。与上游明文存储的区别：`getToken` / `installCommand` 返回 `409 machine_token_unrecoverable`，不会输出可重复读取的安装密钥。创建/轮换成功时返回一次性安装命令，使用上游 `cedar2025/xboard-node` 的 `install.sh`，包含当前访问域名、机器 ID 和新 token。审计仅保存动作、管理员编号和机器编号，不记录密钥或备注正文。
 
-管理端 `/machines` 提供创建、编辑、停用、轮换、删除确认、节点列表和负载历史。新建/轮换的密钥只在当前弹窗出现一次，关闭后不会留在列表或浏览器持久存储。节点编辑页面可选择所属机器。`/server/manage/save` 中 `machine_id:null` 解除绑定，正整数绑定存在的机器；省略字段保留现有绑定，兼容旧节点编辑客户端。
+管理端 `/admin/machines` 提供创建、编辑、停用、轮换、删除确认、节点列表和负载历史。新建/轮换的密钥及可复制的安装命令只在当前弹窗出现一次，关闭后不会留在列表或浏览器持久存储。节点编辑页面可选择所属机器。`/server/manage/save` 中 `machine_id:null` 解除绑定，正整数绑定存在的机器；省略字段保留现有绑定。
 
 ## 节点 API 与身份边界
 
@@ -63,7 +63,7 @@
 
 读请求心跳最多每 60 秒更新一次。负载采用每分钟首个有效样本，同分钟后续合法报告返回成功但不重复写历史；`load_status.updated_at` 表示样本时间。历史按 `floor(timestamp/60)%1440` 覆盖槽位，最多 1440 行/机器，不依靠概率清理或无界 DELETE。查询永远过滤 24 小时以前的样本；停用机器的过期物理槽位最多仍有 1440 行，后续同槽采样覆盖，删除机器时全部清除。历史是分钟采样而非每个请求的原始遥测证据。
 
-`0015_machines.sql` 新建 `v2_server_machine` 与 `v2_server_machine_load_history`，给 `v2_server` 增加 nullable 外键 `machine_id` 及 `(machine_id,enabled,sort,id)` 索引。对应上游同名实体；时间统一 Unix 秒，token 改为哈希，历史使用固定槽主键限制增长。
+首次安装基线定义 `v2_server_machine` 与 `v2_server_machine_load_history`，`v2_server` 带有 nullable 外键 `machine_id` 及 `(machine_id,enabled,sort,id)` 索引。对应上游同名实体；时间统一 Unix 秒，token 改为哈希，历史使用固定槽主键限制增长。
 
 ## 本地验证
 
@@ -75,4 +75,4 @@ node tests/machines.mjs --browser
 node tests/node-v2.mjs
 ```
 
-测试使用临时 D1、真实 workerd 和禁止出站的 provider；浏览器选项使用本机随机端口 Vite 与隔离的 API，覆盖创建、编辑、轮换、详情和删除。不会写开发者已有的 `.wrangler` 数据库，也不会安装节点或调用云端部署。
+测试使用临时 D1、真实 workerd 和禁止出站的 provider；浏览器选项使用本机随机端口上的统一 Worker 及编译后的静态资源，覆盖创建、编辑、轮换、详情和删除。不会写开发者已有的 `.wrangler` 数据库，也不会安装节点或调用云端部署。

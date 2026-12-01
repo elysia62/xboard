@@ -103,7 +103,7 @@ try {
         db.prepare(sql),
       ),
     );
-  await seedSite(db, { allowed_origins: ["https://panel.test"] });
+  await seedSite(db);
   await run(
     "INSERT INTO v2_server_group(id,name) VALUES(1,'Member'),(2,'Other')",
   );

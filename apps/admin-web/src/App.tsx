@@ -1,4 +1,5 @@
 import { NodeTelemetryPage } from "./pages/NodeTelemetry";
+import { NavigationSearch } from "./pages/NavigationSearch";
 import { SubscriptionTemplatesPage } from "./pages/SubscriptionTemplates";
 import { api, USER } from "@xboard/api-client";
 import {
@@ -20,6 +21,7 @@ import { ServersPage } from "./pages/Servers";
 import { NodeRoutesPage } from "./pages/NodeRoutes";
 import { AppConfigPage } from "./pages/AppConfig";
 import { MachinesPage } from "./pages/Machines";
+import "./pages/AdminPages.css";
 import { RenewalCodesPage } from "./pages/RenewalCodes";
 import {
   TrafficPage,
@@ -32,13 +34,18 @@ const nav: NavItem[] = [
   { path: "/", label: "仪表盘", icon: "grid" },
   {
     path: "/settings",
-    label: "系统设置",
+    label: "系统配置",
     icon: "settings",
     group: "系统管理",
     groupIcon: "settings",
   },
   { path: "/notices", label: "公告管理", icon: "bell", group: "系统管理" },
-  { path: "/knowledge", label: "知识库", icon: "layers", group: "系统管理" },
+  {
+    path: "/knowledge",
+    label: "知识库管理",
+    icon: "layers",
+    group: "系统管理",
+  },
   {
     path: "/app-config",
     label: "客户端配置",
@@ -47,14 +54,14 @@ const nav: NavItem[] = [
   },
   {
     path: "/machines",
-    label: "机器管理",
+    label: "服务器管理",
     icon: "globe",
     group: "节点管理",
     groupIcon: "globe",
   },
   { path: "/servers", label: "节点管理", icon: "globe", group: "节点管理" },
-  { path: "/groups", label: "权限分组", icon: "shield", group: "节点管理" },
-  { path: "/node-routes", label: "节点路由", icon: "globe", group: "节点管理" },
+  { path: "/groups", label: "权限组管理", icon: "shield", group: "节点管理" },
+  { path: "/node-routes", label: "路由管理", icon: "globe", group: "节点管理" },
   {
     path: "/node-telemetry",
     label: "节点监控",
@@ -177,6 +184,7 @@ export function App() {
   return (
     <Shell
       admin
+      headerContent={<NavigationSearch items={nav} navigate={navigate} />}
       basePath="/admin"
       nav={nav}
       path={currentPath}
@@ -187,7 +195,9 @@ export function App() {
         session.setUser(null);
       }}
     >
-      {content}
+      <div className="admin-page" data-page={currentPath}>
+        {content}
+      </div>
     </Shell>
   );
 }

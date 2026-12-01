@@ -1,19 +1,35 @@
-import "./ResponsiveTable.css";
-import { useEffect, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { api, ADMIN, type AdminUser } from "@xboard/api-client";
-import type { BatchCreateUsersResult } from "@xboard/contracts";
+import type { BatchCreateUsersResult, UserFilter } from "@xboard/contracts";
 import { Button, Modal, Field, Input, Alert, messageOf } from "@xboard/ui";
 export type OperationalUser = AdminUser & { archived_at: number | null };
 type Action = "ban" | "unban" | "archive" | "reset";
 export function UserOperations({
   selected,
   search,
+  filters,
   onSaved,
+  searchControl,
+  filterControl,
+  columnOptions,
 }: {
   selected: OperationalUser[];
   search: string;
+  filters: UserFilter[];
   onSaved: () => void;
+  searchControl: ReactNode;
+  filterControl: ReactNode;
+  columnOptions: ReactNode;
 }) {
+  const menuId = useId();
+  const menu = useRef<HTMLDivElement>(null);
   const [create, setCreate] = useState(false),
     [action, setAction] = useState<Action | null>(null),
     [busy, setBusy] = useState(false),
@@ -22,10 +38,11 @@ export function UserOperations({
     [created, setCreated] = useState<BatchCreateUsersResult | null>(null),
     [exportCursor, setExportCursor] = useState(0),
     [exportMore, setExportMore] = useState(false);
+  const filterKey = JSON.stringify(filters);
   useEffect(() => {
     setExportCursor(0);
     setExportMore(false);
-  }, [search]);
+  }, [search, filterKey]);
   const open = (value: Action) => {
     setAction(value);
     setError("");
@@ -86,6 +103,8 @@ export function UserOperations({
         ADMIN +
           "/user/export?search=" +
           encodeURIComponent(search) +
+          "&filters=" +
+          encodeURIComponent(filterKey) +
           "&after_id=" +
           (next ? exportCursor : 0),
         { credentials: "include", signal: AbortSignal.timeout(20000) },
@@ -117,73 +136,99 @@ export function UserOperations({
   };
   return (
     <>
-      <div className="row-wrap section-gap">
-        <Button
-          disabled={busy}
-          onClick={() => {
-            setCreate(true);
-            setError("");
-            setRequestId(crypto.randomUUID());
-          }}
-        >
-          批量创建用户
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={busy}
-          onClick={() => void download(false)}
-        >
-          导出 CSV（最多 1000 条）
-        </Button>
-        {exportMore && (
+      <div className="admin-list-toolbar admin-user-toolbar">
+        <div className="admin-user-toolbar-main">
           <Button
             variant="secondary"
             disabled={busy}
-            onClick={() => void download(true)}
+            onClick={() => {
+              setCreate(true);
+              setError("");
+              setRequestId(crypto.randomUUID());
+            }}
           >
-            下载下一批
+            创建用户
           </Button>
-        )}
-        {selected.length > 0 && (
-          <>
-            <span className="text-small muted">
-              已选 {selected.length} 位用户
-            </span>
-            <Button
-              variant="secondary"
-              disabled={!eligible || busy}
-              onClick={() => open("ban")}
-            >
-              批量封禁（{selected.length}）
+          {searchControl}
+        </div>
+        <div className="admin-user-toolbar-actions">
+          {filterControl}
+          <div className="admin-user-operations-control">
+            <Button variant="secondary" popoverTarget={menuId}>
+              操作
             </Button>
-            <Button
-              variant="secondary"
-              disabled={!eligible || busy}
-              onClick={() => open("unban")}
+            <div
+              id={menuId}
+              ref={menu}
+              popover="auto"
+              className="admin-user-operations-menu"
+              onClick={(event) => {
+                if (
+                  (event.target as HTMLElement).closest("button:not(:disabled)")
+                )
+                  menu.current?.hidePopover();
+              }}
             >
-              批量解禁
-            </Button>
-            <Button
-              variant="ghost"
-              disabled={!eligible || selected.length !== 1 || busy}
-              onClick={() => open("reset")}
-            >
-              重置订阅
-            </Button>
-            <Button
-              variant="ghost"
-              disabled={!eligible || selected.length !== 1 || busy}
-              onClick={() => open("archive")}
-            >
-              归档用户
-            </Button>{" "}
-          </>
-        )}
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void download(false)}
+              >
+                {search || filters.length ? "导出筛选结果 CSV" : "导出 CSV"}
+              </Button>
+              {exportMore && (
+                <Button
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => void download(true)}
+                >
+                  下载下一批
+                </Button>
+              )}
+              {selected.length > 0 && (
+                <>
+                  <span className="text-small muted">
+                    已选 {selected.length} 位用户
+                  </span>
+                  <Button
+                    variant="secondary"
+                    disabled={!eligible || busy}
+                    onClick={() => open("ban")}
+                  >
+                    批量封禁（{selected.length}）
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={!eligible || busy}
+                    onClick={() => open("unban")}
+                  >
+                    批量解禁
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    disabled={!eligible || selected.length !== 1 || busy}
+                    onClick={() => open("reset")}
+                  >
+                    重置订阅
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    disabled={!eligible || selected.length !== 1 || busy}
+                    onClick={() => open("archive")}
+                  >
+                    归档用户
+                  </Button>{" "}
+                </>
+              )}
+              {columnOptions}
+            </div>
+          </div>
+        </div>
       </div>
       {error && !create && !action && <Alert>{error}</Alert>}
       {(create || action) && (
         <Modal
-          title={create ? "批量创建用户" : labels[action!]}
+          title={create ? "创建用户" : labels[action!]}
           onClose={() => {
             if (!busy) {
               setCreate(false);
@@ -251,7 +296,7 @@ export function UserOperations({
                 : "此请求已完成，重放不会重新显示密码；可通过邮箱找回设置新密码。"}
             </Alert>
             <div className="table-scroll">
-              <table role="table" className="data-table admin-responsive-table">
+              <table role="table" className="data-table">
                 <thead role="rowgroup">
                   <tr role="row">
                     <th role="columnheader" scope="col">
@@ -265,14 +310,8 @@ export function UserOperations({
                 <tbody role="rowgroup">
                   {created.users.map((user) => (
                     <tr role="row" key={user.id}>
-                      <td
-                        role="cell"
-                        data-label="邮箱"
-                        className="admin-card-primary"
-                      >
-                        {user.email}
-                      </td>
-                      <td role="cell" data-label="初始密码（仅此次）">
+                      <td role="cell">{user.email}</td>
+                      <td role="cell">
                         <code>{user.password ?? "已隐藏"}</code>
                       </td>
                     </tr>

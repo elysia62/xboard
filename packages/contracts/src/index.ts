@@ -24,6 +24,7 @@ export * from "./app-config";
 export * from "./template-native";
 export * from "./subscription-path";
 export * from "./site-settings";
+export * from "./site-branding";
 
 export const id = z.number().int().positive().max(2147483647);
 export const safeInt = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
@@ -669,6 +670,14 @@ export interface Notice {
   tags: string[];
   popup: boolean;
 }
+/** Live user-facing node state; deliberately separate from the cached subscription. */
+export interface UserNodeStatus {
+  id: number;
+  name: string;
+  tags: string[];
+  online: boolean;
+  rate_bps: number;
+}
 export interface SubscriptionNode {
   id: number;
   subscription_id?: string;
@@ -757,3 +766,4 @@ export interface ActiveSubscriptionTemplates {
 }
 
 export * from "./user-operations";
+export * from "./user-filters";

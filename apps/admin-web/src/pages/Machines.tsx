@@ -1,3 +1,4 @@
+import { EditorDialog } from "./EditorDialog";
 import "./ResponsiveTable.css";
 import { TableAction } from "./TableAction";
 import { useState, type FormEvent } from "react";
@@ -64,8 +65,14 @@ function Editor({
     }
   };
   return (
-    <Modal
-      title={machine ? "编辑机器" : "创建机器"}
+    <EditorDialog
+      compact
+      title={machine ? "编辑服务器" : "新建服务器"}
+      description={
+        machine
+          ? "修改服务器名称、备注或启用状态。"
+          : "当你希望一台服务器承载多个节点时，再创建服务器记录。"
+      }
       onClose={() => {
         if (!busy) onClose();
       }}
@@ -77,11 +84,12 @@ function Editor({
         }}
       >
         {error && <Alert>{error}</Alert>}
-        <Field label="机器名称">
+        <Field label="服务器名称">
           <Input
             name="name"
             required
             maxLength={255}
+            placeholder="例如 HK-01"
             defaultValue={machine?.name ?? ""}
           />
         </Field>
@@ -89,6 +97,7 @@ function Editor({
           <textarea
             name="notes"
             rows={3}
+            placeholder="关于此服务器的可选备注"
             maxLength={4000}
             defaultValue={machine?.notes ?? ""}
           />
@@ -99,7 +108,7 @@ function Editor({
             name="is_active"
             defaultChecked={machine?.is_active ?? true}
           />
-          启用机器模式
+          启用服务器
         </label>
         <p className="tiny muted">
           停用后，机器凭据立即失效。已配置的独立节点密钥和共享节点密钥继续可用；若需停止所有接入，请同时停用对应节点。
@@ -109,11 +118,11 @@ function Editor({
             取消
           </Button>
           <Button type="submit" loading={busy}>
-            保存机器
+            {machine ? "更新" : "提交"}
           </Button>
         </div>
       </form>
-    </Modal>
+    </EditorDialog>
   );
 }
 function Details({
@@ -150,7 +159,7 @@ function Details({
         >
           {nodes.data?.length ? (
             <div className="table-scroll">
-              <table role="table" className="data-table admin-responsive-table">
+              <table role="table" className="data-table">
                 <thead role="rowgroup">
                   <tr role="row">
                     <th role="columnheader" scope="col">
@@ -167,17 +176,13 @@ function Details({
                 <tbody role="rowgroup">
                   {nodes.data.map((node) => (
                     <tr role="row" key={node.id}>
-                      <td
-                        role="cell"
-                        data-label="节点"
-                        className="admin-card-primary"
-                      >
+                      <td role="cell">
                         #{node.id} · {node.name}
                       </td>
-                      <td role="cell" data-label="协议 / 地址">
+                      <td role="cell">
                         {node.type.toUpperCase()} · {node.host}:{node.port}
                       </td>
-                      <td role="cell" data-label="状态">
+                      <td role="cell">
                         <Badge tone={node.enabled ? "green" : "neutral"}>
                           {node.enabled ? "启用" : "停用"}
                         </Badge>
@@ -219,7 +224,7 @@ function Details({
         >
           {history.data?.length ? (
             <div className="table-scroll">
-              <table role="table" className="data-table admin-responsive-table">
+              <table role="table" className="data-table">
                 <thead role="rowgroup">
                   <tr role="row">
                     <th role="columnheader" scope="col">
@@ -242,23 +247,15 @@ function Details({
                 <tbody role="rowgroup">
                   {history.data.map((sample) => (
                     <tr role="row" key={sample.recorded_at}>
-                      <td
-                        role="cell"
-                        data-label="时间"
-                        className="admin-card-primary"
-                      >
-                        {date(sample.recorded_at, true)}
-                      </td>
-                      <td role="cell" data-label="CPU">
-                        {sample.cpu.toFixed(1)}%
-                      </td>
-                      <td role="cell" data-label="内存">
+                      <td role="cell">{date(sample.recorded_at, true)}</td>
+                      <td role="cell">{sample.cpu.toFixed(1)}%</td>
+                      <td role="cell">
                         {percentage(sample.mem_used, sample.mem_total)}
                       </td>
-                      <td role="cell" data-label="磁盘">
+                      <td role="cell">
                         {percentage(sample.disk_used, sample.disk_total)}
                       </td>
-                      <td role="cell" data-label="入 / 出网速">
+                      <td role="cell">
                         {sample.net_in_speed == null
                           ? "—"
                           : `${sample.net_in_speed} / ${sample.net_out_speed} B/s`}
@@ -314,11 +311,15 @@ export function MachinesPage() {
   return (
     <>
       <PageHeader
-        title="机器管理"
-        description="使用一个机器凭据管理多条节点线路，查看心跳和负载。"
-        action={<Button onClick={() => setEdit(null)}>创建机器</Button>}
+        title="服务器管理"
+        description="用于查看服务器健康、负载与承载节点，并从运维视角快捷发起节点操作。"
       />
-      <Panel>
+      <div className="admin-list-toolbar">
+        <Button variant="secondary" onClick={() => setEdit(null)}>
+          添加服务器
+        </Button>
+      </div>
+      <Panel className="admin-list-panel">
         <QueryState
           loading={query.loading}
           error={query.error}
@@ -358,55 +359,76 @@ export function MachinesPage() {
                         data-label="机器"
                         className="admin-card-primary"
                       >
-                        <strong className="table-main">{machine.name}</strong>
-                        <div className="table-secondary">
-                          #{machine.id} · {machine.notes || "无备注"}
+                        <div className="admin-card-value">
+                          <strong className="table-main">{machine.name}</strong>
+                          <div className="table-secondary">
+                            #{machine.id} · {machine.notes || "无备注"}
+                          </div>
                         </div>
                       </td>
-                      <td role="cell" data-label="节点数">
-                        {machine.servers_count}
+                      <td
+                        role="cell"
+                        data-label="节点数"
+                        className="admin-card-grid"
+                      >
+                        <div className="admin-card-value">
+                          {machine.servers_count}
+                        </div>
                       </td>
-                      <td role="cell" data-label="连接状态">
-                        <Badge
-                          tone={
-                            !machine.is_active
-                              ? "neutral"
+                      <td
+                        role="cell"
+                        data-label="连接状态"
+                        className="admin-card-grid"
+                      >
+                        <div className="admin-card-value">
+                          <Badge
+                            tone={
+                              !machine.is_active
+                                ? "neutral"
+                                : machine.last_seen_at &&
+                                    machine.last_seen_at >
+                                      Date.now() / 1000 - 180
+                                  ? "green"
+                                  : "amber"
+                            }
+                          >
+                            {!machine.is_active
+                              ? "已停用"
                               : machine.last_seen_at &&
                                   machine.last_seen_at > Date.now() / 1000 - 180
-                                ? "green"
-                                : "amber"
-                          }
-                        >
-                          {!machine.is_active
-                            ? "已停用"
-                            : machine.last_seen_at &&
-                                machine.last_seen_at > Date.now() / 1000 - 180
-                              ? "在线"
-                              : "无近期心跳"}
-                        </Badge>
-                        <div className="table-secondary">
-                          {machine.last_seen_at
-                            ? date(machine.last_seen_at, true)
-                            : "尚未连接"}
+                                ? "在线"
+                                : "无近期心跳"}
+                          </Badge>
+                          <div className="table-secondary">
+                            {machine.last_seen_at
+                              ? date(machine.last_seen_at, true)
+                              : "尚未连接"}
+                          </div>
                         </div>
                       </td>
-                      <td role="cell" data-label="最近负载">
-                        {machine.load_status ? (
-                          <>
-                            <span>
-                              CPU {machine.load_status.cpu.toFixed(1)}% · 内存{" "}
-                              {percentage(
-                                machine.load_status.mem.used,
-                                machine.load_status.mem.total,
-                              )}
-                            </span>
-                            <div className="table-secondary">
-                              {date(machine.load_status.updated_at, true)}
-                            </div>
-                          </>
-                        ) : (
-                          "暂无上报"
-                        )}
+                      <td
+                        role="cell"
+                        data-label="最近负载"
+                        className="admin-card-grid"
+                      >
+                        <div className="admin-card-value">
+                          {machine.load_status ? (
+                            <>
+                              <span>
+                                CPU {machine.load_status.cpu.toFixed(1)}% · 内存{" "}
+                                {percentage(
+                                  machine.load_status.mem.used,
+                                  machine.load_status.mem.total,
+                                )}
+                              </span>
+                              <div className="table-secondary">
+                                {date(machine.load_status.updated_at, true)}
+                              </div>
+                            </>
+                          ) : (
+                            "暂无上报"
+                          )}
+                        </div>
                       </td>
                       <td
                         role="cell"
@@ -450,7 +472,7 @@ export function MachinesPage() {
           ) : (
             <Empty
               title="还没有机器"
-              description="创建机器并把节点关联到它，配置节点端的机器模式。"
+              description="添加服务器并把节点关联到它，配置节点端的机器模式。"
             />
           )}
           <Pager
@@ -537,6 +559,23 @@ export function MachinesPage() {
               <CopyButton value={credential.token} />
             </div>
             <p className="tiny muted">此密钥只显示一次，关闭后不能再次查看。</p>
+            <Field
+              label="安装命令"
+              hint="在目标 Linux 服务器执行，安装 xboard-node 并绑定这台服务器。"
+            >
+              <textarea
+                aria-label="机器安装命令"
+                className="mono"
+                rows={5}
+                value={credential.install_command}
+                readOnly
+                onFocus={(event) => event.currentTarget.select()}
+              />
+            </Field>
+            <CopyButton
+              value={credential.install_command}
+              label="复制安装命令"
+            />
             <Button onClick={() => setCredential(null)}>我已保存</Button>
           </div>
         </Modal>

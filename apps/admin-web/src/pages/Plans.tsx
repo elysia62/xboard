@@ -1,3 +1,4 @@
+import { EditorDialog } from "./EditorDialog";
 import "./ResponsiveTable.css";
 import { TableAction } from "./TableAction";
 import { useState, type FormEvent } from "react";
@@ -20,7 +21,6 @@ import {
   Badge,
   QueryState,
   Empty,
-  Modal,
   Alert,
   Input,
   Field,
@@ -78,9 +78,8 @@ function PlanEditor({
     }
   };
   return (
-    <Modal
-      title={plan ? "编辑套餐" : "创建套餐"}
-      wide
+    <EditorDialog
+      title={plan ? "编辑套餐" : "添加套餐"}
       onClose={() => {
         if (!busy) onClose();
       }}
@@ -233,7 +232,7 @@ function PlanEditor({
           </Button>
         </div>
       </form>
-    </Modal>
+    </EditorDialog>
   );
 }
 export function PlansPage() {
@@ -245,27 +244,28 @@ export function PlansPage() {
   return (
     <>
       <PageHeader
-        title="套餐管理"
+        title="订阅套餐"
         description="建立套餐权益模板，配置流量、权限分组、速率、设备和分配名额。"
-        action={
-          <div className="row-wrap">
-            <Button variant="secondary" onClick={query.reload}>
-              刷新库存
-            </Button>
-            <Button
-              onClick={() => setEdit(null)}
-              disabled={!groups.data?.length}
-            >
-              <Icon name="plus" size={16} />
-              创建套餐
-            </Button>
-          </div>
-        }
       />
+      <div className="admin-list-toolbar">
+        <div className="row-wrap">
+          <Button variant="secondary" onClick={query.reload}>
+            刷新库存
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => setEdit(null)}
+            disabled={!groups.data?.length}
+          >
+            <Icon name="plus" size={16} />
+            添加套餐
+          </Button>
+        </div>
+      </div>
       {!groups.loading && !groups.data?.length && (
-        <Alert kind="info">请先在「权限分组」创建一个分组，再创建套餐。</Alert>
+        <Alert kind="info">请先在「权限分组」创建一个分组，再添加套餐。</Alert>
       )}
-      <Panel>
+      <Panel className="admin-list-panel">
         <QueryState
           loading={query.loading}
           error={query.error || groups.error}
@@ -308,40 +308,56 @@ export function PlansPage() {
                         data-label="套餐"
                         className="admin-card-primary"
                       >
-                        <strong className="table-main">{p.name}</strong>
-                        <div className="table-secondary">
-                          #{p.id} ·{" "}
-                          {planResetPolicyNames[p.reset_traffic_method]}
+                        <div className="admin-card-value">
+                          <strong className="table-main">{p.name}</strong>
+                          <div className="table-secondary">
+                            #{p.id} ·{" "}
+                            {planResetPolicyNames[p.reset_traffic_method]}
+                          </div>
                         </div>
                       </td>
-                      <td role="cell" data-label="权限组">
-                        {groups.data?.find((g) => g.id === p.group_id)?.name ??
-                          "#" + p.group_id}
+                      <td
+                        role="cell"
+                        data-label="权限组"
+                        className="admin-card-grid"
+                      >
+                        <div className="admin-card-value">
+                          {groups.data?.find((g) => g.id === p.group_id)
+                            ?.name ?? "#" + p.group_id}
+                        </div>
                       </td>
                       <td role="cell" data-label="流量 / 设备">
-                        {bytes(p.transfer_enable)}
-                        <div className="table-secondary">
-                          {p.device_limit
-                            ? `${p.device_limit} 个在线 IP`
-                            : "不限设备"}
+                        <div className="admin-card-value">
+                          {bytes(p.transfer_enable)}
+                          <div className="table-secondary">
+                            {p.device_limit
+                              ? `${p.device_limit} 个在线 IP`
+                              : "不限设备"}
+                          </div>
                         </div>
                       </td>
-                      <td role="cell" data-label="名额">
-                        <Badge tone={p.is_full ? "amber" : "green"}>
-                          {p.capacity_limit === null
-                            ? "不限名额"
-                            : p.is_full
-                              ? "名额已满"
-                              : `剩余 ${p.remaining_capacity}`}
-                        </Badge>
-                        <div className="table-secondary">
-                          有效 {p.active_count}
-                        </div>
-                        {p.capacity_limit !== null && (
+                      <td
+                        role="cell"
+                        data-label="名额"
+                        className="admin-card-grid"
+                      >
+                        <div className="admin-card-value">
+                          <Badge tone={p.is_full ? "amber" : "green"}>
+                            {p.capacity_limit === null
+                              ? "不限名额"
+                              : p.is_full
+                                ? "名额已满"
+                                : `剩余 ${p.remaining_capacity}`}
+                          </Badge>
                           <div className="table-secondary">
-                            名额上限 {p.capacity_limit}
+                            有效 {p.active_count}
                           </div>
-                        )}
+                          {p.capacity_limit !== null && (
+                            <div className="table-secondary">
+                              名额上限 {p.capacity_limit}
+                            </div>
+                          )}
+                        </div>
                       </td>
 
                       <td
@@ -370,7 +386,7 @@ export function PlansPage() {
           ) : (
             <Empty
               title="还没有套餐"
-              description="创建套餐模板后，在用户管理中分配权益。"
+              description="添加套餐模板后，在用户管理中分配权益。"
             />
           )}
           <Pager
@@ -427,21 +443,22 @@ export function GroupsPage() {
   return (
     <>
       <PageHeader
-        title="权限分组"
-        description="套餐决定用户所属的权限组，节点可以属于多个权限组。"
-        action={
-          <Button
-            onClick={() => {
-              setEdit(null);
-              setError("");
-            }}
-          >
-            <Icon name="plus" size={16} />
-            创建分组
-          </Button>
-        }
+        title="权限组管理"
+        description="管理所有权限组，包括添加、删除、编辑等操作。"
       />
-      <Panel>
+      <div className="admin-list-toolbar">
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setEdit(null);
+            setError("");
+          }}
+        >
+          <Icon name="plus" size={16} />
+          添加权限组
+        </Button>
+      </div>
+      <Panel className="admin-list-panel">
         <QueryState
           loading={query.loading}
           error={query.error}
@@ -453,10 +470,10 @@ export function GroupsPage() {
                 <thead role="rowgroup">
                   <tr role="row">
                     <th role="columnheader" scope="col">
-                      编号
+                      组ID
                     </th>
                     <th role="columnheader" scope="col">
-                      分组名称
+                      组名称
                     </th>
                     <th
                       role="columnheader"
@@ -470,15 +487,15 @@ export function GroupsPage() {
                 <tbody role="rowgroup">
                   {query.data.map((g) => (
                     <tr role="row" key={g.id}>
-                      <td role="cell" data-label="编号">
-                        #{g.id}
+                      <td role="cell" data-label="组ID">
+                        <div className="admin-card-value">#{g.id}</div>
                       </td>
                       <td
                         role="cell"
-                        data-label="分组名称"
+                        data-label="组名称"
                         className="table-main admin-card-primary"
                       >
-                        {g.name}
+                        <div className="admin-card-value">{g.name}</div>
                       </td>
                       <td
                         role="cell"
@@ -509,7 +526,7 @@ export function GroupsPage() {
           ) : (
             <Empty
               title="还没有权限分组"
-              description="例如：标准线路、高级线路。先创建分组，再关联套餐和节点。"
+              description="例如：标准线路、高级线路。先添加权限组，再关联套餐和节点。"
             />
           )}
           <Pager
@@ -528,8 +545,14 @@ export function GroupsPage() {
         />
       )}
       {edit !== undefined && (
-        <Modal
-          title={edit ? "编辑权限分组" : "创建权限分组"}
+        <EditorDialog
+          compact
+          title={edit ? "编辑权限组" : "创建权限组"}
+          description={
+            edit
+              ? "修改权限组信息，更新后会立即生效。"
+              : "创建新的权限组，可以为不同的用户分配不同的权限。"
+          }
           onClose={() => {
             if (!busy) setEdit(undefined);
           }}
@@ -541,20 +564,32 @@ export function GroupsPage() {
             }}
           >
             {error && <Alert>{error}</Alert>}
-            <Field label="分组名称">
+            <Field
+              label="组名称"
+              hint="权限组名称用于标识不同的用户组，建议使用有意义的名称。"
+            >
               <Input
                 name="name"
                 defaultValue={edit?.name ?? ""}
                 maxLength={100}
                 required
-                placeholder="例如：标准线路"
+                placeholder="请输入权限组名称"
               />
             </Field>
-            <Button type="submit" loading={busy}>
-              保存分组
-            </Button>
+            <div className="modal-actions">
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => setEdit(undefined)}
+              >
+                取消
+              </Button>
+              <Button type="submit" loading={busy}>
+                {edit ? "更新" : "创建权限组"}
+              </Button>
+            </div>
           </form>
-        </Modal>
+        </EditorDialog>
       )}
     </>
   );

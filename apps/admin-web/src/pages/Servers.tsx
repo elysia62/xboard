@@ -1,3 +1,6 @@
+import { adminBytes } from "./format";
+import { TableColumns, SortHeading } from "./TableColumns";
+import { StatusSwitch } from "./StatusSwitch";
 import "./ResponsiveTable.css";
 import { RowActions } from "./RowActions";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -49,8 +52,6 @@ import {
   CopyButton,
   formatNames,
   messageOf,
-  date,
-  bytes,
 } from "@xboard/ui";
 
 function ServerEditor({
@@ -578,9 +579,35 @@ function Preview({
   );
 }
 export function ServersPage() {
+  const [search, setSearch] = useState(""),
+    [typeFilter, setTypeFilter] = useState(""),
+    [machineFilter, setMachineFilter] = useState(""),
+    [groupFilter, setGroupFilter] = useState(""),
+    [sort, setSort] = useState("sort"),
+    [direction, setDirection] = useState<"asc" | "desc">("asc"),
+    [hidden, setHidden] = useState<string[]>([]),
+    [visibilityBusy, setVisibilityBusy] = useState<number | null>(null);
+  const columns = [
+    { key: "machine", label: "部署方式" },
+    { key: "host", label: "地址" },
+    { key: "online", label: "在线人数" },
+    { key: "rate", label: "倍率" },
+    { key: "group_ids", label: "权限组" },
+    { key: "traffic", label: "流量使用" },
+  ];
   const [page, setPage] = useState(1),
     query = useQuery<AdminNode[]>(
-      ADMIN + "/server/manage/getNodes?page=" + page,
+      ADMIN +
+        "/server/manage/getNodes?" +
+        new URLSearchParams({
+          page: String(page),
+          search,
+          type: typeFilter,
+          machine: machineFilter,
+          group: groupFilter,
+          sort,
+          direction,
+        }),
     ),
     parents = useQuery<AdminNode[]>(ADMIN + "/server/manage/getNodes?all=1"),
     routes = useQuery<NodeRoute[]>(ADMIN + "/server/route/fetch?all=1"),
@@ -621,6 +648,27 @@ export function ServersPage() {
       ? { label: "在线", tone: "green" as const }
       : { label: "无近期上报", tone: "amber" as const };
   };
+  const changeSort = (column: string, order: "asc" | "desc") => {
+    setSort(column);
+    setDirection(order);
+    setPage(1);
+  };
+  const visibility = async (node: AdminNode) => {
+    setVisibilityBusy(node.id);
+    setError("");
+    try {
+      await api.post(ADMIN + "/server/manage/batchUpdate", {
+        request_id: crypto.randomUUID(),
+        nodes: [{ id: node.id, revision: node.revision }],
+        show: !node.show,
+      });
+      reload();
+    } catch (error) {
+      setError(messageOf(error));
+    } finally {
+      setVisibilityBusy(null);
+    }
+  };
   const rotateToken = async () => {
     if (!rotate) return;
     setBusy(true);
@@ -643,37 +691,37 @@ export function ServersPage() {
       <div className="servers-header">
         <PageHeader
           title="节点管理"
-          description="维护连接线路、权限与协议配置。"
-          action={
-            <div className="row-wrap">
-              <a className="button button-secondary" href="/admin/node-routes">
-                服务端路由
-              </a>
-              <Button variant="secondary" onClick={reload}>
-                刷新
-              </Button>
-              <Button
-                variant="secondary"
-                disabled={!query.data?.length}
-                onClick={() => setPreview(true)}
-              >
-                配置预览
-              </Button>
-              <Button
-                disabled={
-                  !groups.data?.length ||
-                  !machines.data ||
-                  !parents.data ||
-                  !routes.data
-                }
-                onClick={() => setEdit(null)}
-              >
-                <Icon name="plus" size={16} />
-                创建节点
-              </Button>
-            </div>
-          }
+          description="管理所有节点，包括添加、删除、编辑等操作。"
         />
+        <div className="admin-list-toolbar">
+          <div className="row-wrap">
+            <a className="button button-secondary" href="/admin/node-routes">
+              服务端路由
+            </a>
+            <Button variant="secondary" onClick={reload}>
+              刷新
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={!query.data?.length}
+              onClick={() => setPreview(true)}
+            >
+              配置预览
+            </Button>
+            <Button
+              disabled={
+                !groups.data?.length ||
+                !machines.data ||
+                !parents.data ||
+                !routes.data
+              }
+              onClick={() => setEdit(null)}
+            >
+              <Icon name="plus" size={16} />
+              创建节点
+            </Button>
+          </div>
+        </div>
       </div>
       {!groups.loading && !groups.data?.length && (
         <Alert kind="info">请先创建权限分组，再添加节点。</Alert>
@@ -723,7 +771,71 @@ export function ServersPage() {
           </div>
         </Panel>
       )}
-      <Panel className="section-gap">
+      <Panel className="admin-list-panel">
+        <div className="admin-list-toolbar">
+          <Input
+            aria-label="搜索节点"
+            placeholder="搜索节点名称或地址..."
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setPage(1);
+            }}
+            maxLength={100}
+          />
+          <select
+            aria-label="节点类型筛选"
+            value={typeFilter}
+            onChange={(event) => {
+              setTypeFilter(event.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">全部类型</option>
+            {protocol.options.map((type) => (
+              <option key={type} value={type}>
+                {type.toUpperCase()}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="部署方式筛选"
+            value={machineFilter}
+            onChange={(event) => {
+              setMachineFilter(event.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">全部部署方式</option>
+            <option value="standalone">独立部署</option>
+            {machines.data?.map((machine) => (
+              <option key={machine.id} value={machine.id}>
+                {machine.name}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="节点权限组筛选"
+            value={groupFilter}
+            onChange={(event) => {
+              setGroupFilter(event.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">全部权限组</option>
+            {groups.data?.map((group) => (
+              <option key={group.id} value={group.id}>
+                {group.name}
+              </option>
+            ))}
+          </select>
+          <TableColumns
+            columns={columns}
+            hidden={hidden}
+            onChange={setHidden}
+          />
+        </div>
+        {error && !rotate && <Alert>{error}</Alert>}
         <QueryState
           loading={query.loading}
           error={
@@ -776,24 +888,58 @@ export function ServersPage() {
                       />
                       <span className="admin-card-select-all">选择本页</span>
                     </th>
+                    <th
+                      role="columnheader"
+                      scope="col"
+                      aria-sort={
+                        sort === "id"
+                          ? direction === "asc"
+                            ? "ascending"
+                            : "descending"
+                          : "none"
+                      }
+                    >
+                      <SortHeading
+                        label="节点ID"
+                        column="id"
+                        sort={sort}
+                        direction={direction}
+                        onChange={changeSort}
+                      />
+                    </th>
+                    <th role="columnheader" scope="col">
+                      显隐
+                    </th>
                     <th role="columnheader" scope="col">
                       节点
                     </th>
-                    <th role="columnheader" scope="col">
-                      协议 / 地址
-                    </th>
-                    <th role="columnheader" scope="col">
-                      权限组
-                    </th>
-                    <th role="columnheader" scope="col">
-                      倍率
-                    </th>
-                    <th role="columnheader" scope="col">
-                      累计原始流量
-                    </th>
-                    <th role="columnheader" scope="col">
-                      状态
-                    </th>
+                    {columns.map((column) => (
+                      <th
+                        role="columnheader"
+                        scope="col"
+                        key={column.key}
+                        hidden={hidden.includes(column.key)}
+                        aria-sort={
+                          sort === column.key
+                            ? direction === "asc"
+                              ? "ascending"
+                              : "descending"
+                            : "none"
+                        }
+                      >
+                        {column.key === "online" ? (
+                          <SortHeading
+                            label={column.label}
+                            column={column.key}
+                            sort={sort}
+                            direction={direction}
+                            onChange={changeSort}
+                          />
+                        ) : (
+                          column.label
+                        )}
+                      </th>
+                    ))}
                     <th role="columnheader" scope="col">
                       操作
                     </th>
@@ -824,80 +970,163 @@ export function ServersPage() {
                           }
                         />
                       </td>
+                      <td role="cell" data-label="节点ID">
+                        <div className="admin-card-value">
+                          <span className="admin-id">{n.id}</span>
+                        </div>
+                      </td>
+                      <td role="cell" data-label="显隐">
+                        <div className="admin-card-value">
+                          <StatusSwitch
+                            aria-label={`显示节点 ${n.name}`}
+                            checked={!!n.show}
+                            disabled={visibilityBusy !== null}
+                            onChange={() => {
+                              void visibility(n);
+                            }}
+                          />
+                        </div>
+                      </td>
                       <td
                         role="cell"
                         data-label="节点"
                         className="admin-card-primary"
                       >
-                        <strong className="table-main">{n.name}</strong>
-                        <div className="table-secondary">
-                          #{n.id} ·{" "}
-                          {n.parent_id ? `父节点 #${n.parent_id} · ` : ""}
-                          {n.show ? "允许订阅显示" : "订阅隐藏"} ·{" "}
-                          {n.tags.join(" / ") || "未设置标签"}
-                          {n.machine_id
-                            ? ` · 机器 ${machines.data?.find((m) => m.id === n.machine_id)?.name ?? "#" + n.machine_id}`
-                            : ""}
+                        <div className="admin-card-value">
+                          <div className="admin-node-title">
+                            <span
+                              className="admin-node-dot"
+                              data-tone={status(n).tone}
+                              title={status(n).label}
+                            />
+                            <strong className="table-main">{n.name}</strong>
+                          </div>
+                          <div className="table-secondary">
+                            <Badge>
+                              {n.type === "shadowsocks" &&
+                              n.protocol_settings.cipher.startsWith("2022-")
+                                ? "SS2022"
+                                : n.type === "socks"
+                                  ? "SOCKS5"
+                                  : n.type === "http"
+                                    ? n.protocol_settings.tls.enabled
+                                      ? "HTTPS"
+                                      : "HTTP"
+                                    : n.type.toUpperCase()}
+                              {n.protocol_settings.tls.reality_public_key
+                                ? " / Reality"
+                                : ""}
+                            </Badge>
+                            {n.parent_id ? ` · 父节点 #${n.parent_id}` : ""}
+                          </div>
+                          <div className="table-secondary">
+                            {status(n).label}
+                            {n.tags.length ? ` · ${n.tags.join(" / ")}` : ""}
+                          </div>
                         </div>
                       </td>
-                      <td role="cell" data-label="协议 / 地址">
-                        <Badge>
-                          {n.type === "shadowsocks" &&
-                          n.protocol_settings.cipher.startsWith("2022-")
-                            ? "SS2022"
-                            : n.type === "socks"
-                              ? "SOCKS5"
-                              : n.type === "http"
-                                ? n.protocol_settings.tls.enabled
-                                  ? "HTTPS"
-                                  : "HTTP"
-                                : n.type.toUpperCase()}
-                          {n.protocol_settings.tls.reality_public_key
-                            ? " / Reality"
-                            : ""}
-                        </Badge>
-                        <div className="table-secondary mono">
-                          {n.host}:{n.port}
+                      <td
+                        role="cell"
+                        data-label="部署方式"
+                        className="admin-card-grid"
+                        hidden={hidden.includes("machine")}
+                      >
+                        <div className="admin-card-value">
+                          <Badge>
+                            {n.machine_id
+                              ? (machines.data?.find(
+                                  (m) => m.id === n.machine_id,
+                                )?.name ?? `服务器 #${n.machine_id}`)
+                              : "独立部署"}
+                          </Badge>
+                          <div className="table-secondary">
+                            {n.machine_id
+                              ? n.enabled
+                                ? "已启用"
+                                : "已停用"
+                              : "未绑定服务器"}
+                          </div>
                         </div>
                       </td>
-                      <td role="cell" data-label="权限组">
-                        {n.group_ids
-                          .map(
-                            (id) =>
-                              groups.data?.find((g) => g.id === id)?.name ??
-                              "#" + id,
-                          )
-                          .join("、")}
-                      </td>
-                      <td role="cell" data-label="倍率">
-                        {n.rate_bps / 10000}×
-                        {n.rate_time_enable ? (
-                          <div className="table-secondary">UTC 时段倍率</div>
-                        ) : null}
-                      </td>
-                      <td role="cell" data-label="累计原始流量">
-                        <div>上传 {bytes(n.u)}</div>
-                        <div>下载 {bytes(n.d)}</div>
-                        <div>
-                          上限{" "}
-                          {n.transfer_enable
-                            ? bytes(n.transfer_enable)
-                            : "不限"}
-                        </div>
-                        <div className="table-secondary">
-                          {n.parent_id !== null
-                            ? "共享父节点统计"
-                            : n.traffic_reset_at
-                              ? `重置于 ${date(n.traffic_reset_at, true)}`
-                              : "自首次上报累计"}
+                      <td
+                        role="cell"
+                        data-label="地址"
+                        hidden={hidden.includes("host")}
+                      >
+                        <div className="admin-card-value">
+                          <div className="mono">
+                            {n.host.includes(":") ? `[${n.host}]` : n.host}:
+                            {n.port}
+                          </div>
+                          <div className="table-secondary">
+                            内部端口 {n.server_port}
+                          </div>
                         </div>
                       </td>
-                      <td role="cell" data-label="状态">
-                        <Badge tone={status(n).tone}>{status(n).label}</Badge>
-                        <div className="table-secondary">
-                          {n.last_seen_at
-                            ? date(n.last_seen_at, true)
-                            : "尚未连接"}
+                      <td
+                        role="cell"
+                        data-label="在线人数"
+                        className="admin-card-grid"
+                        hidden={hidden.includes("online")}
+                      >
+                        <div className="admin-card-value">{n.online}</div>
+                      </td>
+                      <td
+                        role="cell"
+                        data-label="倍率"
+                        className="admin-card-grid"
+                        hidden={hidden.includes("rate")}
+                      >
+                        <div className="admin-card-value">
+                          <Badge>{n.rate_bps / 10000} x</Badge>
+                          {!!n.rate_time_enable && (
+                            <div className="table-secondary">UTC 时段倍率</div>
+                          )}
+                        </div>
+                      </td>
+                      <td
+                        role="cell"
+                        data-label="权限组"
+                        className="admin-card-grid"
+                        hidden={hidden.includes("group_ids")}
+                      >
+                        <div className="admin-card-value">
+                          {n.group_ids.map((id) => (
+                            <Badge key={id}>
+                              {groups.data?.find((g) => g.id === id)?.name ??
+                                `#${id}`}
+                            </Badge>
+                          ))}
+                        </div>
+                      </td>
+                      <td
+                        role="cell"
+                        data-label="流量使用"
+                        hidden={hidden.includes("traffic")}
+                      >
+                        <div
+                          className="admin-card-value"
+                          title={`上传 ${adminBytes(n.u)} · 下载 ${adminBytes(n.d)} · 上限 ${n.transfer_enable ? adminBytes(n.transfer_enable) : "不限"}`}
+                        >
+                          {adminBytes(n.u + n.d)}
+                          {n.transfer_enable > 0 && (
+                            <div
+                              className="admin-table-progress"
+                              data-exhausted={n.u >= n.transfer_enable - n.d}
+                            >
+                              <span
+                                style={{
+                                  width: `${Math.min(100, ((n.u + n.d) / n.transfer_enable) * 100)}%`,
+                                }}
+                              />
+                            </div>
+                          )}
+                          <div className="table-secondary">
+                            上限{" "}
+                            {n.transfer_enable
+                              ? adminBytes(n.transfer_enable)
+                              : "不限"}
+                          </div>
                         </div>
                       </td>
                       <td

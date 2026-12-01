@@ -440,7 +440,7 @@ CREATE TABLE audit_log (
   created_at INTEGER NOT NULL DEFAULT (unixepoch())
 ) STRICT;
 
--- Identity mail, opt-in notifications and scheduled jobs
+-- Identity mail and scheduled jobs
 
 CREATE TABLE email_challenge (
   id TEXT PRIMARY KEY,
@@ -476,48 +476,7 @@ CREATE TABLE mail_outbox (
   provider_id TEXT,
   last_error TEXT,
   created_at INTEGER NOT NULL,
-  sent_at INTEGER,
-  notification_id TEXT REFERENCES notification_event(id)
-) STRICT;
-
-CREATE TABLE notification_preferences (
-  user_id INTEGER PRIMARY KEY REFERENCES v2_user(id),
-  revision INTEGER NOT NULL DEFAULT 1,
-  remind_expire INTEGER NOT NULL DEFAULT 1 CHECK(remind_expire IN(0,1)),
-  remind_traffic INTEGER NOT NULL DEFAULT 1 CHECK(remind_traffic IN(0,1)),
-  announcements INTEGER NOT NULL DEFAULT 0 CHECK(announcements IN(0,1)),
-  updated_at INTEGER NOT NULL DEFAULT(unixepoch())
-) STRICT;
-
-CREATE TABLE mail_campaign (
-  id TEXT PRIMARY KEY,
-  actor_id INTEGER NOT NULL REFERENCES v2_user(id),
-  request_hash TEXT NOT NULL,
-  subject TEXT NOT NULL,
-  content TEXT,
-  audience TEXT NOT NULL CHECK(audience IN('all','active','selected')),
-  user_ids TEXT NOT NULL CHECK(json_valid(user_ids)),
-  max_user_id INTEGER NOT NULL,
-  cursor INTEGER NOT NULL DEFAULT 0,
-  state TEXT NOT NULL DEFAULT 'queued' CHECK(state IN('queued','completed','cancelled')),
-  created_at INTEGER NOT NULL DEFAULT(unixepoch()),
-  completed_at INTEGER
-) STRICT;
-
-CREATE TABLE notification_event (
-  id TEXT PRIMARY KEY,
-  user_id INTEGER NOT NULL REFERENCES v2_user(id),
-  kind TEXT NOT NULL CHECK(kind IN('expiry','traffic','campaign')),
-  campaign_id TEXT REFERENCES mail_campaign(id),
-  mail_id TEXT UNIQUE,
-  status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN('queued','sent','failed','expired')),
-  created_at INTEGER NOT NULL DEFAULT(unixepoch()),
-  finished_at INTEGER
-) STRICT;
-
-CREATE TABLE notification_scan (
-  id INTEGER PRIMARY KEY CHECK(id=1),
-  cursor INTEGER NOT NULL DEFAULT 0
+  sent_at INTEGER
 ) STRICT;
 
 CREATE TABLE job_state (
@@ -645,18 +604,6 @@ CREATE INDEX traffic_daily_day_user ON user_traffic_daily(day,user_id);
 
 CREATE INDEX traffic_daily_day_node ON user_traffic_daily(day,node_id);
 
-CREATE INDEX mail_campaign_pending ON mail_campaign(state,created_at,id);
-
-CREATE INDEX notification_user_kind ON notification_event(user_id,kind,created_at);
-
-CREATE INDEX notification_campaign ON notification_event(campaign_id,status);
-
-CREATE INDEX notification_cleanup ON notification_event(finished_at,id);
-
-CREATE UNIQUE INDEX mail_notification_unique ON mail_outbox(notification_id) WHERE notification_id IS NOT NULL;
-
-CREATE INDEX notification_pending_payload ON notification_event(created_at,id) WHERE status='queued' AND mail_id IS NULL;
-
 CREATE INDEX notices_admin_order ON v2_notice(sort,id DESC) WHERE deleted_at IS NULL;
 
 CREATE INDEX notices_public_order ON v2_notice(sort,id DESC) WHERE deleted_at IS NULL AND show=1;
@@ -666,7 +613,7 @@ CREATE INDEX notices_popup_order ON v2_notice(sort,id DESC) WHERE deleted_at IS 
 -- Initial policy metadata is seeded before revision triggers are installed.
 INSERT INTO revisions(key,value) VALUES ('nodes',1),('settings',1),('subscription_templates',1);
 INSERT INTO v2_settings(key,value) VALUES
-  ('site','{"app_url":"","api_url":"","allowed_origins":[],"subscribe_path":"s"}'),
+  ('site','{"subscribe_path":"s"}'),
   ('site_name','"Xboard Edge"'),
   ('registration_open','true'),
   ('reset_traffic_method','"monthly"'),

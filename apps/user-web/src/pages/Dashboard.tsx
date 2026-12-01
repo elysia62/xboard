@@ -1,25 +1,17 @@
+import { useState } from "react";
 import {
   USER,
   type UserProfile,
   type Notice,
   type Plan,
+  type SiteConfig,
 } from "@xboard/api-client";
-import {
-  useQuery,
-  PageHeader,
-  Panel,
-  Button,
-  Icon,
-  Badge,
-  QueryState,
-  Empty,
-  bytes,
-  date,
-  dateUtc,
-  resetPolicyNames,
-} from "@xboard/ui";
+import { useQuery, Panel, Button, Icon, QueryState, Empty } from "@xboard/ui";
 import "./UserPages.css";
 import { AnnouncementCarousel } from "./AnnouncementCarousel";
+import { userDate } from "./user-date";
+import { ShortcutIcon } from "./ShortcutIcon";
+import { QuickSubscription } from "./QuickSubscription";
 
 export function Dashboard({
   user,
@@ -28,190 +20,159 @@ export function Dashboard({
   user: UserProfile;
   navigate: (to: string) => void;
 }) {
+  const [quickSubscription, setQuickSubscription] = useState(false);
   const notices = useQuery<Notice[]>(USER + "/notice/fetch"),
     plans = useQuery<Plan[]>(USER + "/plan/fetch");
-  const plan = plans.data?.find((p) => p.id === user.plan_id),
-    used = user.u + user.d,
-    percent = Math.min(100, (used / Math.max(user.transfer_enable, 1)) * 100),
-    expired = user.expired_at !== null && user.expired_at <= Date.now() / 1000,
-    active = user.plan_id !== null && !expired && used < user.transfer_enable;
-  const state = !user.plan_id
-    ? "未订阅"
-    : expired
-      ? "已过期"
-      : used >= user.transfer_enable
-        ? "流量已用尽"
-        : "使用中";
+  const site = useQuery<SiteConfig>("/api/v1/guest/comm/config");
+  const plan = plans.data?.find((item) => item.id === user.plan_id);
+  const used = user.u + user.d;
+  const percent = Math.min(
+    100,
+    Math.floor((used / Math.max(user.transfer_enable, 1)) * 100),
+  );
+  const expired =
+    user.expired_at !== null && user.expired_at <= Date.now() / 1000;
   return (
-    <div className="user-page">
-      <PageHeader title="仪表盘" description="查看订阅状态与站点公告。" />
-      <div className="user-page-stack">
-        <Panel
-          title="公告"
-          action={
-            <Button variant="ghost" onClick={() => navigate("/notices")}>
-              查看全部公告
-            </Button>
-          }
-        >
-          <QueryState
-            loading={notices.loading}
-            error={notices.error}
-            retry={notices.reload}
-          >
-            {notices.data?.length ? (
-              <AnnouncementCarousel notices={notices.data} />
-            ) : (
-              <Empty title="暂无公告" />
-            )}
-          </QueryState>
-        </Panel>
-        <Panel
-          title="我的订阅"
-          action={
-            <Badge tone={active ? "green" : expired ? "amber" : "neutral"}>
-              {state}
-            </Badge>
-          }
-        >
-          {user.plan_id ? (
-            <div className="user-page-stack">
-              <div className="user-list-heading">
-                <div>
-                  <h3 className="user-plan-name">{plan?.name ?? "当前套餐"}</h3>
-                  <p className="user-muted">
-                    {user.expired_at === null
-                      ? "该订阅长期有效"
-                      : `${date(user.expired_at)} ${expired ? "已到期" : "到期"}`}
-                  </p>
-                </div>
-                <Button
-                  onClick={() =>
-                    navigate(active ? "/subscription" : "/renewal")
-                  }
-                >
-                  {active ? "获取订阅" : "兑换续费"}
-                </Button>
-              </div>
-              <div>
-                <div className="progress-header">
-                  <span>
-                    已用 {bytes(used)} / 总计 {bytes(user.transfer_enable)}
-                  </span>
-                  <span>{percent.toFixed(1)}%</span>
-                </div>
-                <div
-                  className="progress"
-                  role="progressbar"
-                  aria-label="本周期流量使用比例"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={Math.round(percent)}
-                >
-                  <span
-                    className={percent > 85 ? "warning" : ""}
-                    style={{ width: `${percent}%` }}
-                  />
-                </div>
-              </div>
-              <dl className="user-summary">
-                <div>
-                  <dt>剩余流量</dt>
-                  <dd>{bytes(Math.max(0, user.transfer_enable - used))}</dd>
-                </div>
-                <div>
-                  <dt>重置策略</dt>
-                  <dd>{resetPolicyNames[user.reset_traffic_method]}</dd>
-                </div>
-                <div>
-                  <dt>下次流量重置（UTC）</dt>
-                  <dd>
-                    {user.expired_at !== null &&
-                    !expired &&
-                    user.reset_traffic_method !== "never"
-                      ? dateUtc(user.next_reset_at)
-                      : "无自动重置计划"}
-                  </dd>
-                </div>
-                <div>
-                  <dt>套餐限速</dt>
-                  <dd>
-                    {user.speed_limit ? `${user.speed_limit} Mbps` : "不限速"}
-                  </dd>
-                </div>
-                <div>
-                  <dt>设备额度</dt>
-                  <dd>{user.device_limit || "不限"}</dd>
-                </div>
-              </dl>
+    <div className="user-page user-dashboard">
+      <QueryState
+        loading={notices.loading}
+        error={notices.error}
+        retry={notices.reload}
+      >
+        {notices.data && <AnnouncementCarousel notices={notices.data} />}
+      </QueryState>
+      <Panel title="我的订阅" className="user-dashboard-subscription">
+        {user.plan_id ? (
+          <>
+            <div className="user-plan-name">{plan?.name ?? "当前套餐"}</div>
+            <div
+              className={`user-plan-expiry${expired ? " user-plan-expired" : ""}`}
+            >
+              {user.expired_at === null
+                ? "该订阅长期有效"
+                : expired
+                  ? "已过期"
+                  : `于 ${userDate(user.expired_at)} 到期，距离到期还有 ${Math.floor((user.expired_at - Date.now() / 1000) / 86400)} 天。`}
+              {user.expired_at !== null &&
+                !expired &&
+                user.reset_traffic_method !== "never" &&
+                user.next_reset_at !== null && (
+                  <>
+                    {" "}
+                    已用流量将在{" "}
+                    {userDate(user.next_reset_at, true).slice(0, -3)} 重置
+                  </>
+                )}
             </div>
-          ) : (
-            <div className="user-empty-subscription">
-              <Empty
-                title="暂无套餐"
-                description="管理员分配套餐后即可获取订阅。请联系管理员开通。"
-              />
+            <div className="user-usage-progress">
+              <div
+                className="progress"
+                role="progressbar"
+                aria-label="本周期流量使用比例"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(percent)}
+              >
+                <span
+                  style={{
+                    width: `${percent}%`,
+                    background:
+                      percent >= 100
+                        ? "#d03050"
+                        : percent >= 70
+                          ? "#f0a020"
+                          : "#18a058",
+                  }}
+                />
+              </div>
+              <span>{percent}%</span>
+            </div>
+            <div>
+              已用 {(used / 1024 ** 3).toFixed(2)} GB / 总计{" "}
+              {(user.transfer_enable / 1024 ** 3).toFixed(2)} GB
+            </div>
+            {expired && (
               <Button
-                variant="secondary"
-                onClick={() => navigate("/knowledge")}
+                className="section-gap"
+                onClick={() => navigate("/renewal")}
               >
-                查看使用指南
+                兑换续费
               </Button>
-            </div>
-          )}
-        </Panel>
-        <Panel title="捷径" className="user-shortcuts-panel">
-          <div className="user-shortcuts">
-            {(
-              [
-                [
-                  "/knowledge",
-                  "查看教程",
-                  "订阅导入与客户端使用说明",
-                  "layers",
-                ],
-                [
-                  "/subscription",
-                  "获取订阅",
-                  "复制订阅地址或下载客户端配置",
-                  "download",
-                ],
-                [
-                  "/renewal",
-                  "兑换续费",
-                  "使用管理员提供的续费码延长套餐",
-                  "gift",
-                ],
-                [
-                  "/node",
-                  "查看节点列表",
-                  "按名称、标签与协议查找可用节点",
-                  "shield",
-                ],
-                [
-                  "/traffic",
-                  "查看流量与重置历史",
-                  "查询每日用量与流量重置记录",
-                  "chart",
-                ],
-              ] as const
-            ).map(([path, title, description, icon]) => (
-              <button
-                className="user-shortcut"
-                key={path}
-                onClick={() => navigate(path)}
-              >
-                <Icon name={icon} size={20} />
-                <span>
-                  <strong>{title}</strong>
-                  <small>{description}</small>
-                </span>
-                <Icon name="arrow" size={16} />
-              </button>
-            ))}
+            )}
+          </>
+        ) : (
+          <div className="user-empty-subscription">
+            <Empty title="暂无套餐" description="请联系管理员开通套餐权益。" />
+            <Button variant="secondary" onClick={() => navigate("/knowledge")}>
+              查看使用指南
+            </Button>
           </div>
+        )}
+      </Panel>
+      <Panel title="捷径" className="user-shortcuts-panel section-gap">
+        <div className="user-shortcuts">
+          {(
+            [
+              [
+                "/knowledge",
+                "查看教程",
+                `学习如何使用 ${site.data?.site_name ?? "Xboard"}`,
+                "book",
+              ],
+              [
+                "/subscription",
+                "一键订阅",
+                "快速将节点导入对应客户端进行使用",
+                "rss",
+              ],
+              ["/renewal", "兑换续费", "使用续费码延长当前订阅", "gift"],
+            ] as const
+          ).map(([path, title, description, icon]) => (
+            <button
+              type="button"
+              className="user-shortcut"
+              key={path}
+              onClick={() =>
+                path === "/subscription"
+                  ? setQuickSubscription(true)
+                  : navigate(path)
+              }
+            >
+              <span>
+                <span className="user-shortcut-title">{title}</span>
+                <span className="user-shortcut-description">{description}</span>
+              </span>
+              {icon === "gift" ? (
+                <Icon name="gift" size={30} />
+              ) : (
+                <ShortcutIcon name={icon} />
+              )}
+            </button>
+          ))}
+        </div>
+      </Panel>
+      {site.data?.telegram_url && (
+        <Panel
+          title="Telegram 讨论组"
+          className="user-telegram-card section-gap"
+          action={
+            <a
+              className="button button-primary user-telegram-join"
+              href={site.data.telegram_url}
+            >
+              立即加入
+            </a>
+          }
+        >
+          {null}
         </Panel>
-      </div>
+      )}
+      {quickSubscription && (
+        <QuickSubscription
+          onClose={() => setQuickSubscription(false)}
+          navigate={navigate}
+        />
+      )}
     </div>
   );
 }

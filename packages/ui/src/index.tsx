@@ -28,6 +28,7 @@ export { NoticeContent } from "./NoticeContent";
 export { MarkdownContent, MarkdownEditor } from "./Markdown";
 export { initializeAppearance } from "./appearance";
 import { ThemeSwitch } from "./appearance";
+import { userNavigationPaths, userControlPaths } from "./user-icons";
 
 export const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : "操作失败，请稍后重试。";
@@ -784,6 +785,23 @@ function readCollapsed(admin: boolean) {
   }
 }
 
+function UserNavigationIcon({ name }: { name: IconName }) {
+  const path = userNavigationPaths[name];
+  return path ? (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <path d={path} />
+    </svg>
+  ) : (
+    <Icon name={name} size={18} />
+  );
+}
+
 export function Shell({
   children,
   nav,
@@ -793,6 +811,7 @@ export function Shell({
   onLogout,
   admin = false,
   basePath = "",
+  headerContent,
 }: {
   children: ReactNode;
   nav: NavItem[];
@@ -802,11 +821,14 @@ export function Shell({
   onLogout: () => Promise<void>;
   admin?: boolean;
   basePath?: string;
+  headerContent?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => readCollapsed(admin));
   const [error, setError] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const [groupsOpen, setGroupsOpen] = useState<Record<string, boolean>>({});
   const mediaQuery = admin ? "(max-width: 767px)" : "(max-width: 950px)";
   const [mobile, setMobile] = useState(() => matchMedia(mediaQuery).matches);
@@ -816,7 +838,10 @@ export function Shell({
   const navId = useId();
   const site = useQuery<SiteConfig>("/api/v1/guest/comm/config");
   const current = nav.find((n) => n.path === path) ?? nav[0];
-  const title = current?.label ?? "仪表盘";
+  const title =
+    !admin && path === "/subscription"
+      ? "高级订阅"
+      : (current?.label ?? "仪表盘");
   const rail = admin && collapsed && !mobile;
   const groups = [...new Set(nav.map((item) => item.group ?? ""))];
   const changeCollapsed = (value: boolean) => {
@@ -882,6 +907,21 @@ export function Shell({
   useEffect(() => {
     document.title = `${title} · ${site.data?.site_name || "Xboard"}`;
   }, [title, site.data?.site_name]);
+  useEffect(() => {
+    const sync = () => setFullscreen(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+  useEffect(() => {
+    document.getElementById("main-content")?.scrollTo({ top: 0 });
+  }, [path]);
+  const logout = () => {
+    setLoggingOut(true);
+    setError("");
+    void onLogout()
+      .catch((e) => setError(messageOf(e)))
+      .finally(() => setLoggingOut(false));
+  };
   const follow = (event: React.MouseEvent<HTMLAnchorElement>, to: string) => {
     if (
       event.button !== 0 ||
@@ -904,7 +944,11 @@ export function Shell({
       title={rail ? item.label : undefined}
       onClick={(event) => follow(event, item.path)}
     >
-      <Icon name={item.icon} size={18} />
+      {admin ? (
+        <Icon name={item.icon} size={18} />
+      ) : (
+        <UserNavigationIcon name={item.icon} />
+      )}
       <span className="nav-label">{item.label}</span>
     </a>
   );
@@ -941,20 +985,29 @@ export function Shell({
             onClick={(event) => follow(event, "/")}
             aria-label={site.data?.site_name || "Xboard"}
           >
-            {admin && (
-              <svg
-                className="brand-logo"
-                width="30"
-                height="30"
-                viewBox="0 0 256 256"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="16"
-                strokeLinecap="round"
-                aria-hidden="true"
-              >
-                <path d="m208 128-80 80M192 40 40 192" />
-              </svg>
+            {site.data?.logo ? (
+              <img
+                className="brand-logo site-logo"
+                src={site.data.logo}
+                alt=""
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              admin && (
+                <svg
+                  className="brand-logo"
+                  width="30"
+                  height="30"
+                  viewBox="0 0 256 256"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="16"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="m208 128-80 80M192 40 40 192" />
+                </svg>
+              )
             )}
             <span className="brand-title">
               {site.data?.site_name || "Xboard"}
@@ -1045,24 +1098,93 @@ export function Shell({
         )}
       </aside>
       <div className="workspace" inert={mobile && open}>
-        <header className="topbar">
-          <div className="breadcrumb">
+        {admin && mobile && (
+          <div className="admin-mobile-brandbar">
+            <a
+              href={appHref("/", basePath)}
+              className="brand"
+              onClick={(event) => follow(event, "/")}
+              aria-label={site.data?.site_name || "Xboard"}
+            >
+              {site.data?.logo ? (
+                <img
+                  className="brand-logo site-logo"
+                  src={site.data.logo}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                admin && (
+                  <svg
+                    className="brand-logo"
+                    width="30"
+                    height="30"
+                    viewBox="0 0 256 256"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="16"
+                    strokeLinecap="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m208 128-80 80M192 40 40 192" />
+                  </svg>
+                )
+              )}
+              <span className="brand-title">
+                {site.data?.site_name || "Xboard"}
+              </span>
+            </a>
             <button
               ref={menuButton}
               type="button"
-              className="icon-button menu-toggle"
-              aria-label={
-                mobile ? "打开菜单" : collapsed ? "展开侧栏" : "收起侧栏"
-              }
+              className="icon-button"
+              aria-label="打开菜单"
               aria-controls={navId}
-              aria-expanded={mobile ? open : !collapsed}
-              onClick={() =>
-                mobile ? setOpen(true) : changeCollapsed(!collapsed)
-              }
+              aria-expanded={open}
+              onClick={() => setOpen(true)}
             >
               <Icon name="menu" />
             </button>
-            {admin && current?.group && (
+          </div>
+        )}
+        <header className="topbar">
+          <div className="breadcrumb">
+            {(!admin || !mobile) && (
+              <button
+                ref={menuButton}
+                type="button"
+                className="icon-button menu-toggle"
+                aria-label={
+                  mobile ? "打开菜单" : collapsed ? "展开侧栏" : "收起侧栏"
+                }
+                aria-controls={navId}
+                aria-expanded={mobile ? open : !collapsed}
+                onClick={() =>
+                  mobile ? setOpen(true) : changeCollapsed(!collapsed)
+                }
+              >
+                {admin ? (
+                  <Icon name="menu" />
+                ) : (
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d={
+                        (mobile ? !open : collapsed)
+                          ? userControlPaths.menuCollapsed
+                          : userControlPaths.menuExpanded
+                      }
+                    />
+                  </svg>
+                )}
+              </button>
+            )}
+            {admin && !headerContent && current?.group && (
               <>
                 <span className="breadcrumb-group">{current.group}</span>
                 <span className="breadcrumb-group" aria-hidden="true">
@@ -1070,30 +1192,86 @@ export function Shell({
                 </span>
               </>
             )}
-            <strong>{title}</strong>
+            {!admin && current && <UserNavigationIcon name={current.icon} />}
+            {headerContent ?? <strong>{title}</strong>}
           </div>
           <div className="topbar-right">
-            <ThemeSwitch />
+            <ThemeSwitch user={!admin} />
+            {!admin && (
+              <button
+                className="icon-button fullscreen-switch"
+                type="button"
+                aria-label={fullscreen ? "退出全屏" : "全屏"}
+                title={fullscreen ? "退出全屏" : "全屏"}
+                onClick={() => {
+                  const action = document.fullscreenElement
+                    ? document.exitFullscreen()
+                    : document.documentElement.requestFullscreen();
+                  void action.catch(() => setError("浏览器不支持全屏显示"));
+                }}
+              >
+                <svg
+                  viewBox="0 0 1024 1024"
+                  width="18"
+                  height="18"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    d={
+                      fullscreen
+                        ? userControlPaths.fullscreenExit
+                        : userControlPaths.fullscreen
+                    }
+                  />
+                </svg>
+              </button>
+            )}
             <button
               type="button"
               className="account-trigger"
               popoverTarget={accountId}
               aria-label="账户菜单"
             >
-              <span className="avatar">
-                {user.email
-                  .split("@")[0]
-                  ?.slice(0, admin ? 2 : 1)
-                  .toUpperCase()}
-              </span>
+              {admin ? (
+                <span className="avatar">
+                  {user.email.split("@")[0]?.slice(0, 2).toUpperCase()}
+                </span>
+              ) : (
+                <svg
+                  className="user-avatar"
+                  viewBox="0 0 32 32"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path d="M16 2a14 14 0 1 0 14 14A14 14 0 0 0 16 2m0 6a4.5 4.5 0 1 1-4.5 4.5A4.5 4.5 0 0 1 16 8M8.007 24.93A4.996 4.996 0 0 1 13 20h6a4.996 4.996 0 0 1 4.993 4.93a11.94 11.94 0 0 1-15.986 0" />
+                </svg>
+              )}
               <span className="account-email">{user.email}</span>
-              <span aria-hidden="true">⌄</span>
+              <span className="account-chevron" aria-hidden="true">
+                {admin ? (
+                  "⌄"
+                ) : (
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                  >
+                    <path d={userControlPaths.chevron} />
+                  </svg>
+                )}
+              </span>
             </button>
             <div id={accountId} className="account-menu" popover="auto">
-              <div className="account-menu-heading">
-                <strong>{admin ? user.email.split("@")[0] : "个人账户"}</strong>
-                <span>{user.email}</span>
-              </div>
+              {admin && (
+                <div className="account-menu-heading">
+                  <strong>
+                    {admin ? user.email.split("@")[0] : "个人账户"}
+                  </strong>
+                  <span>{user.email}</span>
+                </div>
+              )}
               <a
                 href={appHref(admin ? "/settings" : "/profile", basePath)}
                 onClick={(event) => {
@@ -1109,15 +1287,15 @@ export function Shell({
                 type="button"
                 disabled={loggingOut}
                 onClick={() => {
-                  setLoggingOut(true);
-                  setError("");
-                  void onLogout()
-                    .catch((e) => setError(messageOf(e)))
-                    .finally(() => setLoggingOut(false));
+                  if (admin) logout();
+                  else {
+                    document.getElementById(accountId)?.hidePopover();
+                    setConfirmLogout(true);
+                  }
                 }}
               >
                 <Icon name="logout" size={16} />
-                {loggingOut ? "正在退出…" : "退出登录"}
+                {loggingOut ? "正在退出…" : admin ? "退出登录" : "登出"}
               </button>
               {error && <Alert>{error}</Alert>}
             </div>
@@ -1127,6 +1305,29 @@ export function Shell({
           {children}
         </main>
       </div>
+      {confirmLogout && (
+        <Modal
+          title="提示"
+          onClose={() => {
+            if (!loggingOut) setConfirmLogout(false);
+          }}
+        >
+          <p>确认退出?</p>
+          {error && <Alert>{error}</Alert>}
+          <div className="modal-actions">
+            <Button
+              variant="secondary"
+              disabled={loggingOut}
+              onClick={() => setConfirmLogout(false)}
+            >
+              取消
+            </Button>
+            <Button loading={loggingOut} onClick={logout}>
+              确认
+            </Button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -1140,113 +1341,29 @@ export function AuthScreen({
   admin?: boolean;
   onAuthenticated: (user: UserProfile) => void;
 }) {
-  const [mode, setMode] = useState<"login" | "register" | "reset">("login"),
-    [email, setEmail] = useState(""),
-    [code, setCode] = useState(""),
-    [sending, setSending] = useState(false),
-    [countdown, setCountdown] = useState(0),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [notice, setNotice] = useState(initialNotice);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const config = useQuery<SiteConfig>("/api/v1/guest/comm/config");
-  const register = mode === "register",
-    reset = mode === "reset";
-  const requiresCode =
-    reset || (register && !!config.data?.email_verify_required);
-  const allowedDomains = config.data?.email_whitelist_enable
-    ? (config.data.email_whitelist_suffix ?? [])
-    : [];
-  const checkRegistration = (address: string) => {
-    if (!config.data?.registration_open)
-      throw new Error("暂未开放注册，请稍后再试。");
-    if (
-      config.data.email_whitelist_enable &&
-      !allowedDomains.includes(
-        address.trim().split("@").at(-1)?.toLowerCase() ?? "",
-      )
-    )
-      throw new Error(
-        "该邮箱域名不在允许注册的名单中，请使用下方列出的邮箱域名。",
-      );
-  };
-  useEffect(() => {
-    if (!countdown) return;
-    const timer = setTimeout(
-      () => setCountdown((n) => Math.max(0, n - 1)),
-      1000,
-    );
-    return () => clearTimeout(timer);
-  }, [countdown]);
-  const switchMode = (next: typeof mode) => {
-    setMode(next);
-    setCode("");
-    setError("");
-    setNotice("");
-  };
-  const sendCode = async () => {
-    setSending(true);
-    setError("");
-    setNotice("");
-    try {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
-        throw new Error("请先输入有效的邮箱地址。");
-      if (register) checkRegistration(email);
-      await api.post("/api/v1/passport/comm/sendEmailVerify", {
-        email: email.trim(),
-        purpose: reset ? "reset_password" : "register",
-      });
-      setNotice("如果邮箱符合条件，验证码将发送至该邮箱，请检查收件箱。");
-      setCountdown(60);
-    } catch (error) {
-      setError(messageOf(error));
-    } finally {
-      setSending(false);
-    }
-  };
-  const submit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     setBusy(true);
     setError("");
-    setNotice("");
-    const form = new FormData(e.currentTarget),
-      submittedEmail = String(form.get("email") ?? "").trim(),
-      password = String(form.get("password") ?? "");
+    const form = new FormData(event.currentTarget);
     try {
-      if ((register || reset) && password !== String(form.get("confirm") ?? ""))
-        throw new Error("两次输入的密码不一致。");
-      if (register) {
-        checkRegistration(submittedEmail);
-        await api.post(PASSPORT + "/register", {
-          email: submittedEmail,
-          password,
-          ...(code ? { email_code: code } : {}),
-        });
-        setMode("login");
-        setCode("");
-        setNotice("注册成功，请使用新账户登录。");
-      } else if (reset) {
-        await api.post(PASSPORT + "/forget", {
-          email: submittedEmail,
-          email_code: code,
-          password,
-        });
-        setMode("login");
-        setCode("");
-        setNotice("密码已重置，请使用新密码登录。");
-      } else {
-        const result = await api.post<{ user: UserProfile; is_admin: boolean }>(
-          PASSPORT + "/login",
-          { email: submittedEmail, password },
-        );
-        if (admin && !result.is_admin) {
-          await api.post(USER + "/logout");
-          throw new Error("此账户没有管理权限，请使用管理员账户登录。");
-        }
-        onAuthenticated(result.user);
+      const result = await api.post<{ user: UserProfile; is_admin: boolean }>(
+        PASSPORT + "/login",
+        {
+          email: String(form.get("email") ?? "").trim(),
+          password: String(form.get("password") ?? ""),
+        },
+      );
+      if (admin && !result.is_admin) {
+        await api.post(USER + "/logout");
+        throw new Error("此账户没有管理权限，请使用管理员账户登录。");
       }
-    } catch (e) {
-      setError(messageOf(e));
-      if (register) config.reload();
+      onAuthenticated(result.user);
+    } catch (error) {
+      setError(messageOf(error));
     } finally {
       setBusy(false);
     }
@@ -1259,175 +1376,69 @@ export function AuthScreen({
       <section className="auth-panel" aria-labelledby="auth-title">
         <div className="auth-form">
           <div className="auth-heading">
-            {admin && (
-              <svg
-                className="auth-logo"
-                width="36"
-                height="36"
-                viewBox="0 0 256 256"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="16"
-                strokeLinecap="round"
-                aria-hidden="true"
-              >
-                <path d="m208 128-80 80M192 40 40 192" />
-              </svg>
+            {config.data?.logo ? (
+              <img
+                className="auth-logo site-logo"
+                src={config.data.logo}
+                alt=""
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              admin && (
+                <svg
+                  className="auth-logo"
+                  width="36"
+                  height="36"
+                  viewBox="0 0 256 256"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="16"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="m208 128-80 80M192 40 40 192" />
+                </svg>
+              )
             )}
             <span className="auth-site-name">
               {config.data?.site_name || "Xboard"}
             </span>
-            <h1 id="auth-title">
-              {register
-                ? "注册"
-                : reset
-                  ? "重置密码"
-                  : admin
-                    ? "管理员登录"
-                    : "登录"}
-            </h1>
+            <h1 id="auth-title">{admin ? "管理员登录" : "登录"}</h1>
             {admin && <p>输入邮箱和密码，登录管理面板。</p>}
           </div>
           <form
-            onSubmit={(e) => {
-              void submit(e);
+            onSubmit={(event) => {
+              void submit(event);
             }}
             className="stack"
           >
             {error && <Alert>{error}</Alert>}
-            {notice && <Alert kind="success">{notice}</Alert>}
-            {register && config.error && (
-              <Alert>
-                无法读取注册规则。
-                <Button variant="ghost" onClick={config.reload}>
-                  重新加载
-                </Button>
-              </Alert>
-            )}
-            {register && config.data?.email_whitelist_enable && (
-              <p className="tiny muted">
-                允许注册的邮箱域名：{allowedDomains.join("、")}
-                。仅匹配完整域名，不包含其子域名。
-              </p>
-            )}
+            {initialNotice && <Alert kind="success">{initialNotice}</Alert>}
             <Field label="邮箱地址">
               <Input
                 name="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
                 type="email"
-                placeholder="you@example.com"
+                placeholder="邮箱"
                 autoComplete="email"
                 required
                 maxLength={254}
               />
             </Field>
-            <Field
-              label={reset ? "新密码" : "密码"}
-              hint={
-                register || reset
-                  ? "至少 12 个字符，建议使用不同字符组合。"
-                  : undefined
-              }
-            >
+            <Field label="密码">
               <Input
                 name="password"
                 type="password"
-                placeholder="输入你的密码"
-                autoComplete={
-                  register || reset ? "new-password" : "current-password"
-                }
-                minLength={register || reset ? 12 : 1}
+                placeholder="密码"
+                autoComplete="current-password"
+                minLength={1}
                 maxLength={128}
                 required
               />
             </Field>
-            {(register || reset) && (
-              <Field label={register ? "确认密码" : "确认新密码"}>
-                <Input
-                  name="confirm"
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={12}
-                  maxLength={128}
-                  required
-                />
-              </Field>
-            )}
-            {requiresCode && (
-              <div className="stack-sm">
-                <Field
-                  label="邮箱验证码"
-                  hint="输入邮件中的 12 位数字验证码，10 分钟内有效。"
-                >
-                  <Input
-                    name="email_code"
-                    value={code}
-                    onChange={(event) =>
-                      setCode(event.target.value.replace(/\D/g, ""))
-                    }
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    pattern="[0-9]{12}"
-                    minLength={12}
-                    maxLength={12}
-                    required
-                  />
-                </Field>
-                <Button
-                  variant="secondary"
-                  loading={sending}
-                  disabled={
-                    countdown > 0 || busy || !config.data?.mail_available
-                  }
-                  onClick={() => {
-                    void sendCode();
-                  }}
-                >
-                  {countdown > 0 ? `${countdown} 秒后重发` : "发送验证码"}
-                </Button>
-                {config.data && !config.data.mail_available && (
-                  <Alert kind="info">
-                    站点尚未启用邮件服务，请联系管理员。
-                  </Alert>
-                )}
-              </div>
-            )}
-            <Button
-              loading={busy}
-              disabled={
-                sending ||
-                (requiresCode && !config.data?.mail_available) ||
-                (register &&
-                  (!config.data?.registration_open || !!config.error))
-              }
-              type="submit"
-              className="full-width"
-            >
-              {register ? "创建账户" : reset ? "重置密码" : "登录"}
+            <Button loading={busy} type="submit" className="full-width">
+              登录
             </Button>
           </form>
-        </div>
-        <div className="auth-switch">
-          {mode === "login" ? (
-            <>
-              {!admin && config.data?.registration_open && (
-                <>
-                  <button type="button" onClick={() => switchMode("register")}>
-                    创建账户
-                  </button>
-                  <span className="auth-switch-divider" aria-hidden="true" />
-                </>
-              )}
-              <button type="button" onClick={() => switchMode("reset")}>
-                忘记密码？
-              </button>
-            </>
-          ) : (
-            <button type="button" onClick={() => switchMode("login")}>
-              返回登录
-            </button>
-          )}
         </div>
       </section>
     </div>

@@ -525,12 +525,12 @@ try {
     });
     await page.goto(server.origin + "/admin/node-routes");
     await expect(
-      page.getByRole("heading", { name: "服务端路由", exact: true }),
+      page.getByRole("heading", { name: "路由管理", exact: true }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "创建路由", exact: true }).click();
+    await page.getByRole("button", { name: "添加路由", exact: true }).click();
     await page.locator('[name="remarks"]').fill("Browser blocked domain");
     await page.locator('[name="match"]').fill("domain:blocked.example.test");
-    await page.getByRole("button", { name: "保存路由", exact: true }).click();
+    await page.getByRole("button", { name: "提交", exact: true }).click();
     await expect(
       page.getByText("Browser blocked domain", { exact: true }),
     ).toBeVisible();

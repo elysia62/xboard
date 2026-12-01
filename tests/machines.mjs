@@ -109,7 +109,7 @@ try {
         d.prepare(sql),
       ),
     );
-  await seedSite(d, { allowed_origins: ["https://panel.test"] });
+  await seedSite(d);
   await run("INSERT INTO v2_server_group(id,name) VALUES(1,'Machines')");
   await run(
     `INSERT INTO v2_plan(id,name,group_id,transfer_enable) VALUES(1,'Machine fixture',1,1000000)`,
@@ -144,6 +144,10 @@ try {
     .data;
   assert.match(first.token, /^[a-f0-9]{64}$/);
   assert.equal(
+    first.install_command,
+    `curl -fsSL https://raw.githubusercontent.com/cedar2025/xboard-node/dev/install.sh | sudo bash -s -- --mode machine --panel 'https://api.test' --token '${first.token}' --machine-id ${first.id}`,
+  );
+  assert.equal(
     (await one("SELECT token_hash FROM v2_server_machine WHERE id=?", first.id))
       .token_hash,
     hash(first.token),
@@ -153,6 +157,7 @@ try {
   assert.equal(listed[0].is_active, true);
   assert.equal(listed[0].servers_count, 0);
   assert.ok(!JSON.stringify(listed).includes(first.token));
+  assert.ok(listed.every((machine) => !("install_command" in machine)));
   assert.ok(!JSON.stringify(listed).includes(hash(first.token)));
   await admin("/getToken", { id: first.id }, 409);
   await admin("/installCommand", { id: first.id }, 409);
@@ -592,16 +597,16 @@ try {
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(origin + "/admin/machines");
     await expect(
-      page.getByRole("heading", { name: "机器管理", exact: true }),
+      page.getByRole("heading", { name: "服务器管理", exact: true }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "创建机器", exact: true }).click();
+    await page.getByRole("button", { name: "添加服务器", exact: true }).click();
     await page
-      .getByRole("textbox", { name: "机器名称", exact: true })
+      .getByRole("textbox", { name: "服务器名称", exact: true })
       .fill("Browser machine");
     await page
       .getByRole("textbox", { name: "备注", exact: true })
       .fill("UI fixture");
-    await page.getByRole("button", { name: "保存机器", exact: true }).click();
+    await page.getByRole("button", { name: "提交", exact: true }).click();
     await expect(page.getByRole("textbox", { name: "新机器密钥" })).toHaveValue(
       /^[a-f0-9]{64}$/,
     );
@@ -609,8 +614,8 @@ try {
     const row = page.getByRole("row").filter({ hasText: "Browser machine" });
     await expect(row).toBeVisible();
     await row.getByRole("button", { name: "编辑", exact: true }).click();
-    await page.getByRole("checkbox", { name: "启用机器模式" }).uncheck();
-    await page.getByRole("button", { name: "保存机器", exact: true }).click();
+    await page.getByRole("checkbox", { name: "启用服务器" }).uncheck();
+    await page.getByRole("button", { name: "更新", exact: true }).click();
     await expect(row.getByText("已停用", { exact: true })).toBeVisible();
     await row.getByRole("button", { name: "轮换密钥", exact: true }).click();
     await page.getByRole("button", { name: "确认轮换", exact: true }).click();

@@ -85,11 +85,7 @@ export async function createAssets() {
 }
 
 /** Every browser request reaches the compiled unified Worker; no local app/API routing. */
-export async function serveWorker({
-  worker,
-  allowedOrigin,
-  onError = () => {},
-}) {
+export async function serveWorker({ worker, onError = () => {} }) {
   const server = createServer(async (incoming, outgoing) => {
     try {
       const headers = new Headers();
@@ -98,8 +94,6 @@ export async function serveWorker({
           headers.set(key, Array.isArray(value) ? value.join(", ") : value);
       const chunks = [];
       for await (const chunk of incoming) chunks.push(chunk);
-      if (allowedOrigin && headers.has("origin"))
-        headers.set("origin", allowedOrigin);
       headers.set("cf-connecting-ip", "192.0.2.70");
       const response = await worker().dispatchFetch(
         `http://127.0.0.1:${server.address().port}${incoming.url}`,

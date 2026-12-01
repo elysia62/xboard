@@ -11,7 +11,6 @@ import {
 import {
   useQuery,
   useRequestId,
-  PageHeader,
   Panel,
   Field,
   Input,
@@ -159,10 +158,6 @@ export function Renewal({
   };
   return (
     <div className="user-page user-renewal">
-      <PageHeader
-        title="兑换续费"
-        description="核对并兑换续费码，查询历史兑换记录。"
-      />
       <div className="user-page-columns">
         <Panel
           title="使用续费码"

@@ -1,4 +1,5 @@
 export type * from "./node-telemetry";
+export type { UserNodeStatus } from "@xboard/contracts";
 import type {
   User,
   Plan,
@@ -127,6 +128,8 @@ export interface UserProfile extends User {
 
 export interface SiteConfig {
   site_name: string;
+  logo: string;
+  telegram_url: string;
   registration_open: boolean;
   email_verify_required?: boolean;
   mail_available?: boolean;
@@ -228,6 +231,9 @@ export interface Session {
 }
 
 export interface AdminUser extends UserProfile {
+  plan_name: string | null;
+  group_name: string | null;
+  online_count: number;
   config_version: number;
   group_id: number | null;
   banned: number;
@@ -295,6 +301,7 @@ export interface Shadowsocks2022Key {
   server_key: string;
 }
 export interface AdminNode {
+  online: number;
   transfer_enable: number;
   id: number;
   subscription_id: string;
@@ -424,6 +431,7 @@ export interface Machine {
 export interface MachineCredential {
   id: number;
   token: string;
+  install_command: string;
 }
 export interface MachineNode {
   id: number;

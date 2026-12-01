@@ -3,6 +3,11 @@ import { randomUUID } from "node:crypto";
 import { harness, A, now } from "./harness.mjs";
 const h = await harness(12);
 const { run, one, api, request } = h;
+const filterPath = (filters, extra = "") =>
+  A +
+  "/user/fetch?filters=" +
+  encodeURIComponent(JSON.stringify(filters)) +
+  extra;
 try {
   await run("UPDATE v2_user SET is_admin=1 WHERE id=12");
   await run("UPDATE v2_plan SET capacity_limit=1 WHERE id=2");
@@ -32,6 +37,72 @@ try {
   await api(A + "/user/detail?id=999999", 1, undefined, 404);
   await api(A + "/user/update", 1, { id: 999999, banned: true }, 404);
   const before = await detail();
+  assert.equal(before.plan_name, "Assigned");
+  assert.equal(before.group_name, "Assigned");
+  await run(
+    "INSERT INTO v2_server(id,name,type,host,port,server_port,group_ids) VALUES(80,'Online fixture','vmess','fixture.test',443,443,'[1]'),(81,'Online duplicate','vmess','fixture.test',444,444,'[1]')",
+  );
+  await run(
+    "INSERT INTO online_device(node_id,user_id,ip,seen_at) VALUES(80,2,'192.0.2.1',unixepoch()),(81,2,'192.0.2.1',unixepoch()),(80,2,'192.0.2.2',unixepoch()),(80,2,'192.0.2.3',unixepoch()-600),(80,2,'192.0.2.4',unixepoch()+600)",
+  );
+  assert.equal(
+    (await detail()).online_count,
+    2,
+    "Online devices deduplicate shared IPs across nodes and exclude stale records",
+  );
+  const connected = await api(
+    filterPath([
+      { field: "online_count", operator: "gt", value: 1 },
+      { field: "plan_id", operator: "eq", value: 1 },
+      { field: "total_used", operator: "eq", value: 500 },
+      { field: "transfer_enable", operator: "gt", value: 500 },
+      { field: "expired_at", operator: "gt", value: now() },
+    ]),
+    1,
+  );
+  assert.equal(connected.total, 1);
+  assert.deepEqual(
+    connected.items.map((user) => user.id),
+    [2],
+  );
+
+  const listNodes = (query = "") =>
+    api(A + "/server/manage/getNodes" + query, 1);
+  assert.equal((await listNodes()).find((node) => node.id === 80).online, 1);
+  await run("UPDATE v2_server SET enabled=0 WHERE id=80");
+  assert.equal((await listNodes()).find((node) => node.id === 80).online, 0);
+  assert.equal((await detail()).online_count, 1);
+  assert.equal(
+    (
+      await api(
+        filterPath([{ field: "online_count", operator: "gt", value: 1 }]),
+        1,
+      )
+    ).total,
+    0,
+  );
+  await run("UPDATE v2_server SET enabled=1 WHERE id=80");
+  assert.deepEqual(
+    (await listNodes("?search=duplicate&sort=id&direction=desc")).map(
+      (node) => node.id,
+    ),
+    [81],
+  );
+  assert.equal((await listNodes("?type=trojan")).length, 0);
+  assert.equal((await listNodes("?group=2")).length, 0);
+  assert.equal((await listNodes("?machine=standalone")).length, 2);
+  assert.deepEqual(
+    (await listNodes("?sort=id&direction=desc")).map((node) => node.id),
+    [81, 80],
+  );
+  await api(
+    A + "/server/manage/getNodes?sort=id%20DESC%3BDROP%20TABLE%20v2_server",
+    1,
+    undefined,
+    422,
+  );
+  await api(A + "/server/manage/getNodes?machine=not-an-id", 1, undefined, 422);
+
   for (const key of ["password", "uuid", "token", "token_hash"])
     assert.equal(key in before, false);
   const countBefore = (
@@ -218,6 +289,226 @@ try {
   );
   console.log(
     "✓ Competing grants cannot overfill a plan; revocation frees membership, invalid inputs are rejected and failed writes roll back entitlement/history/audit together",
+  );
+  const resetPath = A + "/user/resetPassword";
+  const password = "AdministratorReset!42";
+  await api(resetPath, 0, { id: 11, password }, 401);
+  await api(resetPath, 2, { id: 11, password }, 403);
+  await api(resetPath, 1, { id: 12, password }, 409);
+  await api(resetPath, 1, { id: 999999, password }, 404);
+  await api(resetPath, 1, { id: 11, password: "short" }, 422);
+  await api(resetPath, 1, { id: 11, password: "密".repeat(50) }, 422);
+  const credentialsBefore = await one(
+    "SELECT uuid,token,password FROM v2_user WHERE id=11",
+  );
+  await run(
+    "CREATE TRIGGER test_reset_rollback BEFORE INSERT ON audit_log WHEN NEW.action='user.reset_password' BEGIN SELECT RAISE(ABORT,'simulated_reset_failure'); END",
+  );
+  await api(resetPath, 1, { id: 11, password }, 422);
+  assert.deepEqual(
+    await one("SELECT uuid,token,password FROM v2_user WHERE id=11"),
+    credentialsBefore,
+  );
+  assert.equal(
+    (await one("SELECT COUNT(*) AS n FROM sessions WHERE user_id=11")).n,
+    1,
+  );
+  await run("DROP TRIGGER test_reset_rollback");
+  await api(resetPath, 1, { id: 11, password });
+  const credentialsAfter = await one(
+    "SELECT uuid,token,password FROM v2_user WHERE id=11",
+  );
+  assert.match(credentialsAfter.password, /^\$argon2id\$/);
+  assert.equal(credentialsAfter.uuid, credentialsBefore.uuid);
+  assert.equal(credentialsAfter.token, credentialsBefore.token);
+  assert.equal(
+    (await one("SELECT COUNT(*) AS n FROM sessions WHERE user_id=11")).n,
+    0,
+  );
+  await api("/api/v1/user/info", 11, undefined, 401);
+  await api("/api/v1/passport/auth/login", 0, {
+    email: "user11@example.test",
+    password,
+  });
+  const audit = await one(
+    "SELECT detail FROM audit_log WHERE action='user.reset_password' AND target='11'",
+  );
+  assert.deepEqual(JSON.parse(audit.detail), {});
+  await run("UPDATE v2_user SET archived_at=unixepoch(),banned=1 WHERE id=11");
+  await api(resetPath, 1, { id: 11, password }, 409);
+  console.log(
+    "✓ Administrator password reset validates authorization and byte limits, revokes sessions, preserves subscription credentials and rolls back with its audit record",
+  );
+  await run(
+    "WITH RECURSIVE ids(id) AS (SELECT 100 UNION ALL SELECT id+1 FROM ids WHERE id<159) INSERT INTO v2_user(id,email,password,uuid,token,banned) SELECT id,'paging-'||id||'@example.test','unused',lower(hex(randomblob(16))),lower(hex(randomblob(32))),id%2 FROM ids",
+  );
+  const firstPage = await api(
+    A + "/user/fetch?search=paging-&sort=id&direction=asc&page=1",
+    1,
+  );
+  const secondPage = await api(
+    A + "/user/fetch?search=paging-&sort=id&direction=asc&page=2",
+    1,
+  );
+  assert.deepEqual(
+    firstPage.items.map((user) => user.id),
+    Array.from({ length: 20 }, (_, i) => i + 100),
+  );
+  assert.deepEqual(
+    secondPage.items.map((user) => user.id),
+    Array.from({ length: 20 }, (_, i) => i + 120),
+  );
+  assert.equal(firstPage.total, 60);
+  assert.equal(firstPage.per_page, 20);
+  const largePage = await api(A + "/user/fetch?search=paging-&per_page=100", 1);
+  assert.equal(largePage.items.length, 60);
+  const lastPage = await api(
+    A + "/user/fetch?search=paging-&per_page=50&page=2&sort=id&direction=asc",
+    1,
+  );
+  assert.equal(lastPage.items.length, 10);
+  assert.equal(lastPage.items[0].id, 150);
+  const emptyPage = await api(A + "/user/fetch?search=paging-&page=5", 1);
+  assert.equal(emptyPage.items.length, 0);
+  assert.equal(emptyPage.total, 60);
+  for (const invalid of [
+    "page=0",
+    "page=-1",
+    "page=1.5",
+    "per_page=1000000",
+    "per_page=NaN",
+  ])
+    await api(A + "/user/fetch?" + invalid, 1, undefined, 422);
+  const descending = await api(
+    A + "/user/fetch?search=paging-&sort=id&direction=desc",
+    1,
+  );
+  assert.equal(descending.items[0].id, 159);
+  const banned = await api(
+    filterPath(
+      [{ field: "banned", operator: "eq", value: 1 }],
+      "&search=paging-",
+    ),
+    1,
+  );
+  assert.equal(banned.total, 30);
+  assert.equal(banned.items.length, 20);
+  assert.ok(banned.items.every((user) => user.banned === 1));
+  const administrators = await api(
+    filterPath([{ field: "is_admin", operator: "eq", value: 1 }]),
+    1,
+  );
+  assert.deepEqual(
+    administrators.items.map((user) => user.id),
+    [12, 1],
+  );
+  const combined = await api(
+    filterPath(
+      [
+        { field: "id", operator: "gt", value: 109 },
+        { field: "id", operator: "lt", value: 151 },
+        { field: "banned", operator: "eq", value: 0 },
+      ],
+      "&search=paging-&sort=id&direction=asc&page=2",
+    ),
+    1,
+  );
+  assert.equal(combined.total, 21);
+  assert.deepEqual(
+    combined.items.map((user) => user.id),
+    [150],
+  );
+  const exact = await api(
+    filterPath([
+      { field: "email", operator: "eq", value: "PAGING-100@EXAMPLE.TEST" },
+    ]),
+    1,
+  );
+  assert.deepEqual(
+    exact.items.map((user) => user.id),
+    [100],
+  );
+  const partial = await api(
+    filterPath([{ field: "email", operator: "contains", value: "PAGING-10" }]),
+    1,
+  );
+  assert.equal(partial.total, 10);
+  assert.equal(
+    (
+      await api(
+        filterPath([{ field: "email", operator: "contains", value: "%" }]),
+        1,
+      )
+    ).total,
+    0,
+  );
+  assert.equal(
+    (
+      await api(
+        filterPath([{ field: "email", operator: "eq", value: "' OR 1=1 --" }]),
+        1,
+      )
+    ).total,
+    0,
+  );
+  const credentials = await one("SELECT uuid,token FROM v2_user WHERE id=100");
+  for (const field of ["uuid", "token"]) {
+    const found = await api(
+      filterPath([{ field, operator: "eq", value: credentials[field] }]),
+      1,
+    );
+    assert.equal(found.total, 1);
+    assert.equal(found.items[0].id, 100);
+    assert.equal("uuid" in found.items[0], false);
+    assert.equal("token" in found.items[0], false);
+  }
+  for (const filters of [
+    {},
+    null,
+    [{ field: "password", operator: "eq", value: "unused" }],
+    [{ field: "id", operator: "eq OR 1=1", value: 100 }],
+    [{ field: "id", operator: "contains", value: 100 }],
+    [{ field: "id", operator: "eq", value: "100" }],
+    [{ field: "banned", operator: "eq", value: 2 }],
+    [{ field: "expired_at", operator: "gt", value: 253402300800 }],
+    [{ field: "total_used", operator: "gt", value: 0.5 }],
+    [
+      {
+        field: "transfer_enable",
+        operator: "gt",
+        value: Number.MAX_SAFE_INTEGER + 1,
+      },
+    ],
+    [{ field: "token", operator: "eq", value: "a", ignored: true }],
+    Array.from({ length: 11 }, () => ({
+      field: "id",
+      operator: "gt",
+      value: 1,
+    })),
+  ])
+    await api(filterPath(filters), 1, undefined, 422);
+  await api(A + "/user/fetch?filters=%7B", 1, undefined, 422);
+  await api(
+    filterPath([{ field: "id", operator: "eq", value: 100 }]),
+    2,
+    undefined,
+    403,
+  );
+  await api(
+    filterPath([{ field: "id", operator: "eq", value: 100 }]),
+    0,
+    undefined,
+    401,
+  );
+  await api(A + "/user/fetch?sort=password", 1, undefined, 422);
+  await api(
+    A + "/user/fetch?sort=id%20DESC%3BDROP%20TABLE%20v2_user",
+    1,
+    undefined,
+    422,
+  );
+  console.log(
+    "✓ User list applies validated combined filters before pagination, counts the same results, preserves secret projection and rejects invalid operators/types/SQL fields",
   );
 } finally {
   await h.dispose();

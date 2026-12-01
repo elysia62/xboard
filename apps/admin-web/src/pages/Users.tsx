@@ -1,9 +1,15 @@
+import { adminBytes, adminDate } from "./format";
 import "./ResponsiveTable.css";
+import { TableColumnOptions, SortHeading } from "./TableColumns";
+import { DataTablePager } from "./DataTablePager";
 import { RowActions } from "./RowActions";
 import { useEffect, useState } from "react";
 import { UserOperations, type OperationalUser } from "./UserOperations";
 import { UserTraffic } from "./UserTraffic";
 import { UserService } from "./UserService";
+import { UserFilters } from "./UserFilters";
+import type { UserFilter } from "@xboard/contracts";
+import { UserPassword } from "./UserPassword";
 import { api, ADMIN, type AdminUser } from "@xboard/api-client";
 import {
   useQuery,
@@ -14,12 +20,9 @@ import {
   Badge,
   QueryState,
   Empty,
-  Pager,
   Modal,
   Alert,
   Input,
-  bytes,
-  date,
   messageOf,
 } from "@xboard/ui";
 
@@ -27,21 +30,56 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
   const [search, setSearch] = useState(""),
     [keyword, setKeyword] = useState(""),
     [page, setPage] = useState(1),
+    [perPage, setPerPage] = useState(20),
+    [filtersOpen, setFiltersOpen] = useState(false),
     [ban, setBan] = useState<AdminUser | null>(null),
     [traffic, setTraffic] = useState<AdminUser | null>(null),
     [service, setService] = useState<AdminUser | null>(null),
+    [password, setPassword] = useState<AdminUser | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [sort, setSort] = useState("id"),
+    [direction, setDirection] = useState<"asc" | "desc">("desc"),
+    [filters, setFilters] = useState<UserFilter[]>([]),
+    [hidden, setHidden] = useState<string[]>([]);
+  const columns = [
+    { key: "online_count", label: "在线设备" },
+    { key: "banned", label: "状态" },
+    { key: "plan_id", label: "订阅" },
+    { key: "group_id", label: "权限组" },
+    { key: "total_used", label: "已用流量" },
+    { key: "transfer_enable", label: "总流量" },
+    { key: "expired_at", label: "到期时间" },
+    { key: "created_at", label: "注册时间" },
+  ];
+  const changeSort = (column: string, order: "asc" | "desc") => {
+    setSort(column);
+    setDirection(order);
+    setPage(1);
+  };
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
-  const query = useQuery<OperationalUser[]>(
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      setKeyword(search);
+      setPage(1);
+    }, 250);
+    return () => window.clearTimeout(timeout);
+  }, [search]);
+  const query = useQuery<{
+    items: OperationalUser[];
+    total: number;
+    page: number;
+    per_page: number;
+  }>(
     ADMIN +
       "/user/fetch?page=" +
       page +
       "&search=" +
-      encodeURIComponent(keyword),
+      encodeURIComponent(keyword) +
+      `&per_page=${perPage}&sort=${sort}&direction=${direction}&filters=${encodeURIComponent(JSON.stringify(filters))}`,
   );
   useEffect(() => setSelectedIds([]), [query.data]);
-  const selectableUsers = (query.data ?? []).filter(
+  const selectableUsers = (query.data?.items ?? []).filter(
     (user) => !user.is_admin && user.archived_at === null,
   );
   const toggle = async () => {
@@ -65,46 +103,74 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
     <>
       <PageHeader
         title="用户管理"
-        description="为用户分配套餐、调整有效期和使用额度，变更均记录原因与历史。"
+        description="在这里可以管理用户，包括增加、删除、编辑、查询等操作。"
       />
-      <Panel>
-        <form
-          className="filter-bar"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setKeyword(search);
-            setPage(1);
-          }}
-        >
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="按邮箱搜索用户"
-            maxLength={100}
-            aria-label="用户邮箱"
-          />
-          <Button type="submit" variant="secondary">
-            <Icon name="search" size={15} />
-            搜索
-          </Button>
-          <Button variant="ghost" type="button" onClick={query.reload}>
-            <Icon name="refresh" size={15} />
-            刷新
-          </Button>
-        </form>
+      <Panel className="admin-list-panel">
         <UserOperations
-          selected={(query.data ?? []).filter((user) =>
+          selected={(query.data?.items ?? []).filter((user) =>
             selectedIds.includes(user.id),
           )}
           search={keyword}
+          filters={filters}
           onSaved={query.reload}
+          searchControl={
+            <form
+              className="admin-user-search"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setKeyword(search);
+                setPage(1);
+              }}
+            >
+              <Input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="搜索用户邮箱..."
+                maxLength={100}
+                aria-label="用户邮箱"
+              />
+            </form>
+          }
+          filterControl={
+            <>
+              <Button variant="secondary" onClick={() => setFiltersOpen(true)}>
+                <Icon name="settings" size={16} />
+                高级筛选
+                {filters.length > 0 && (
+                  <span className="admin-user-filter-count">
+                    {filters.length}
+                  </span>
+                )}
+              </Button>
+              {(keyword || filters.length > 0) && (
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    setSearch("");
+                    setKeyword("");
+                    setFilters([]);
+                    setPage(1);
+                  }}
+                >
+                  重置
+                </Button>
+              )}
+            </>
+          }
+          columnOptions={
+            <TableColumnOptions
+              columns={columns}
+              hidden={hidden}
+              onChange={setHidden}
+            />
+          }
         />
         <QueryState
           loading={query.loading}
           error={query.error}
           retry={query.reload}
         >
-          {query.data?.length ? (
+          {query.data?.items.length ? (
             <>
               <div className="table-scroll">
                 <table
@@ -144,25 +210,62 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
                         />
                         <span className="admin-card-select-all">选择本页</span>
                       </th>
-                      <th role="columnheader" scope="col">
-                        用户
+                      <th
+                        role="columnheader"
+                        scope="col"
+                        aria-sort={
+                          sort === "id"
+                            ? direction === "asc"
+                              ? "ascending"
+                              : "descending"
+                            : "none"
+                        }
+                      >
+                        <SortHeading
+                          label="ID"
+                          column="id"
+                          sort={sort}
+                          direction={direction}
+                          onChange={changeSort}
+                        />
                       </th>
                       <th role="columnheader" scope="col">
-                        套餐 / 有效期
+                        邮箱
                       </th>
-                      <th role="columnheader" scope="col">
-                        用量
-                      </th>
-                      <th role="columnheader" scope="col">
-                        状态
-                      </th>
+                      {columns.map((column) => (
+                        <th
+                          role="columnheader"
+                          scope="col"
+                          key={column.key}
+                          hidden={hidden.includes(column.key)}
+                          aria-sort={
+                            sort === column.key
+                              ? direction === "asc"
+                                ? "ascending"
+                                : "descending"
+                              : "none"
+                          }
+                        >
+                          {["plan_id", "group_id"].includes(column.key) ? (
+                            column.label
+                          ) : (
+                            <SortHeading
+                              label={column.label}
+                              column={column.key}
+                              sort={sort}
+                              direction={direction}
+                              onChange={changeSort}
+                            />
+                          )}
+                        </th>
+                      ))}
                       <th role="columnheader" scope="col">
                         操作
                       </th>
                     </tr>
                   </thead>
                   <tbody role="rowgroup">
-                    {query.data.map((u) => (
+                    {query.data.items.map((u) => (
                       <tr
                         role="row"
                         key={u.id}
@@ -187,38 +290,149 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
                             }
                           />
                         </td>
+                        <td role="cell" data-label="ID">
+                          <div className="admin-card-value">
+                            <span className="admin-id">{u.id}</span>
+                          </div>
+                        </td>
                         <td
                           role="cell"
-                          data-label="用户"
+                          data-label="邮箱"
                           className="admin-card-primary"
                         >
-                          <div className="table-main">{u.email}</div>
-                          <div className="table-secondary">
-                            #{u.id} {u.is_admin ? "· 管理员" : ""}
+                          <div className="admin-card-value">
+                            <div className="table-main">{u.email}</div>
+                            {!!u.is_admin && <Badge>管理员</Badge>}
                           </div>
                         </td>
-                        <td role="cell" data-label="套餐 / 有效期">
-                          <div>
-                            {u.plan_id ? `套餐 #${u.plan_id}` : "未订阅"}
-                          </div>
-                          <div className="table-secondary">
-                            {u.plan_id ? date(u.expired_at) : "—"}
+                        <td
+                          role="cell"
+                          data-label="在线设备"
+                          className="admin-card-grid"
+                          hidden={hidden.includes("online_count")}
+                        >
+                          <div className="admin-card-value">
+                            <span
+                              className="admin-user-device-count"
+                              data-limit={
+                                u.device_limit > 0 &&
+                                u.online_count >= u.device_limit
+                              }
+                            >
+                              {u.online_count} / {u.device_limit || "∞"}
+                            </span>
                           </div>
                         </td>
-                        <td role="cell" data-label="用量">
-                          {bytes(u.u + u.d)}
-                          <div className="table-secondary">
-                            总量 {bytes(u.transfer_enable)}
+                        <td
+                          role="cell"
+                          data-label="状态"
+                          hidden={hidden.includes("banned")}
+                        >
+                          <div className="admin-card-value">
+                            <span
+                              className="admin-user-state"
+                              data-banned={!!u.banned}
+                              data-archived={u.archived_at !== null}
+                            >
+                              {u.archived_at !== null
+                                ? "已归档"
+                                : u.banned
+                                  ? "已封禁"
+                                  : "正常"}
+                            </span>
                           </div>
                         </td>
-                        <td role="cell" data-label="状态">
-                          <Badge tone={u.banned ? "red" : "green"}>
-                            {u.archived_at !== null
-                              ? "已归档"
-                              : u.banned
-                                ? "已封禁"
-                                : "正常"}
-                          </Badge>
+                        <td
+                          role="cell"
+                          data-label="订阅"
+                          hidden={hidden.includes("plan_id")}
+                        >
+                          <div className="admin-card-value">
+                            {u.plan_name ?? "—"}
+                          </div>
+                        </td>
+                        <td
+                          role="cell"
+                          data-label="权限组"
+                          hidden={hidden.includes("group_id")}
+                        >
+                          <div className="admin-card-value">
+                            <span className="admin-user-group">
+                              {u.group_name ?? "—"}
+                            </span>
+                          </div>
+                        </td>
+                        <td
+                          role="cell"
+                          data-label="已用流量"
+                          hidden={hidden.includes("total_used")}
+                        >
+                          <div className="admin-card-value">
+                            <div className="admin-user-usage">
+                              <span>{adminBytes(u.u + u.d)}</span>
+                              <small>
+                                {(u.transfer_enable
+                                  ? ((u.u + u.d) / u.transfer_enable) * 100
+                                  : 0
+                                ).toFixed(1)}
+                                %
+                              </small>
+                            </div>
+                            <div
+                              className="admin-table-progress"
+                              data-exhausted={
+                                u.transfer_enable > 0 &&
+                                u.u >= u.transfer_enable - u.d
+                              }
+                            >
+                              <span
+                                style={{
+                                  width: `${u.transfer_enable ? Math.min(100, ((u.u + u.d) / u.transfer_enable) * 100) : 0}%`,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </td>
+                        <td
+                          role="cell"
+                          data-label="总流量"
+                          className="admin-card-grid"
+                          hidden={hidden.includes("transfer_enable")}
+                        >
+                          <div className="admin-card-value">
+                            {adminBytes(u.transfer_enable)}
+                          </div>
+                        </td>
+                        <td
+                          role="cell"
+                          data-label="到期时间"
+                          className="admin-card-grid"
+                          hidden={hidden.includes("expired_at")}
+                        >
+                          <div className="admin-card-value">
+                            <span
+                              className="admin-user-expiry"
+                              data-expired={
+                                u.expired_at !== null &&
+                                u.expired_at < Date.now() / 1000
+                              }
+                            >
+                              {u.plan_id
+                                ? u.expired_at === null
+                                  ? "长期有效"
+                                  : adminDate(u.expired_at)
+                                : "—"}
+                            </span>
+                          </div>
+                        </td>
+                        <td
+                          role="cell"
+                          data-label="注册时间"
+                          hidden={hidden.includes("created_at")}
+                        >
+                          <div className="admin-card-value">
+                            {adminDate(u.created_at, true)}
+                          </div>
                         </td>
                         <td
                           role="cell"
@@ -239,6 +453,13 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
                               onClick={() => setTraffic(u)}
                             >
                               流量管理
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              disabled={!!u.is_admin || u.archived_at !== null}
+                              onClick={() => setPassword(u)}
+                            >
+                              重置密码
                             </Button>
 
                             <Button
@@ -271,13 +492,29 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
               }
             />
           )}
-          <Pager
+          <DataTablePager
             page={page}
-            count={query.data?.length ?? 0}
-            onChange={setPage}
+            pageSize={perPage}
+            total={query.data?.total ?? 0}
+            onPageChange={setPage}
+            onPageSizeChange={(value) => {
+              setPerPage(value);
+              setPage(1);
+            }}
+            selected={selectedIds.length}
           />
         </QueryState>
       </Panel>
+      {filtersOpen && (
+        <UserFilters
+          value={filters}
+          onClose={() => setFiltersOpen(false)}
+          onApply={(value) => {
+            setFilters(value);
+            setPage(1);
+          }}
+        />
+      )}
       {service && (
         <UserService
           user={service}
@@ -326,6 +563,13 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
             </div>
           </div>
         </Modal>
+      )}
+      {password && (
+        <UserPassword
+          user={password}
+          onClose={() => setPassword(null)}
+          onSaved={query.reload}
+        />
       )}
     </>
   );

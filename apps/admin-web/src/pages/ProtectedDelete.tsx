@@ -16,7 +16,7 @@ export function ProtectedDelete({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const request = useRequestId(),
-    noun = kind === "plan" ? "套餐" : "权限分组";
+    noun = kind === "plan" ? "套餐" : "权限组";
   const remove = async () => {
     const payload = { id: item.id, name: item.name };
     setBusy(true);

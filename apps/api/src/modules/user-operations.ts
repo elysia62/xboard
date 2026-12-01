@@ -8,7 +8,7 @@ import {
 } from "@xboard/contracts";
 import type { AppEnv } from "../env";
 import { ApiError, body, db, digest, randomToken } from "../lib";
-import { adminUserFields } from "./user-admin";
+import { adminUserFields, adminUserFilterWhere } from "./user-admin";
 
 export const userOperationsAdminRoutes = new Hono<AppEnv>();
 function operationError(error: unknown): never {
@@ -214,9 +214,15 @@ userOperationsAdminRoutes.get("/user/export", async (c) => {
   const after = Number(c.req.query("after_id") ?? 0);
   if (!Number.isSafeInteger(after) || after < 0)
     throw new ApiError(422, "after_id 必须是非负整数");
+  const serialized = c.req.query("filters") ?? "[]";
+  if (serialized.length > 8192) throw new ApiError(422, "筛选条件过长");
+  const { where, bindings } = adminUserFilterWhere(
+    (c.req.query("search") ?? "").slice(0, 100),
+    serialized,
+  );
   const rows = await db(c.env).all<Record<string, string | number | null>>(
-    `SELECT ${adminUserFields} FROM v2_user u WHERE u.id>? AND instr(lower(u.email),lower(?))>0 ORDER BY u.id LIMIT 1001`,
-    [after, (c.req.query("search") ?? "").slice(0, 100)],
+    `SELECT ${adminUserFields} ${where} AND u.id>? ORDER BY u.id LIMIT 1001`,
+    [...bindings, after],
   );
   const more = rows.length > 1000;
   if (more) rows.pop();

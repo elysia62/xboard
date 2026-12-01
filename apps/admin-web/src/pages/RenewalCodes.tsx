@@ -378,28 +378,36 @@ function UsageRecords({
               <tbody role="rowgroup">
                 {query.data.map((item) => (
                   <tr role="row" key={item.id}>
-                    <td
-                      role="cell"
-                      data-label="用户"
-                      className="admin-card-primary"
-                    >
-                      {item.email}
-                      <div className="table-secondary">
-                        #{item.user_id} · {item.code_hint}
+                    <td role="cell" data-label="用户">
+                      <div className="admin-card-value">
+                        {item.email}
+                        <div className="table-secondary">
+                          #{item.user_id} · {item.code_hint}
+                        </div>
                       </div>
                     </td>
                     <td role="cell" data-label="套餐 / 天数">
-                      {item.plan_name}
-                      <div className="table-secondary">延长 {item.days} 天</div>
+                      <div className="admin-card-value">
+                        {item.plan_name}
+                        <div className="table-secondary">
+                          延长 {item.days} 天
+                        </div>
+                      </div>
                     </td>
                     <td role="cell" data-label="续费后到期（UTC）">
-                      {dateUtc(item.new_expired_at)}
+                      <div className="admin-card-value">
+                        {dateUtc(item.new_expired_at)}
+                      </div>
                     </td>
                     <td role="cell" data-label="流量处理">
-                      {item.reset_traffic ? "已清零" : "保留用量"}
+                      <div className="admin-card-value">
+                        {item.reset_traffic ? "已清零" : "保留用量"}
+                      </div>
                     </td>
                     <td role="cell" data-label="兑换时间（UTC）">
-                      {dateUtc(item.created_at)}
+                      <div className="admin-card-value">
+                        {dateUtc(item.created_at)}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -464,27 +472,29 @@ function BatchRecords({
               <tbody role="rowgroup">
                 {query.data.map((batch) => (
                   <tr role="row" key={batch.batch_id}>
-                    <td
-                      role="cell"
-                      data-label="批次名称"
-                      className="admin-card-primary"
-                    >
-                      <strong>{batch.name}</strong>
-                      <div className="table-secondary break-word">
-                        {batch.batch_id}
-                      </div>
-                      <div className="table-secondary">
-                        管理员 #{batch.actor_id}
+                    <td role="cell" data-label="批次名称">
+                      <div className="admin-card-value">
+                        <strong>{batch.name}</strong>
+                        <div className="table-secondary break-word">
+                          {batch.batch_id}
+                        </div>
+                        <div className="table-secondary">
+                          管理员 #{batch.actor_id}
+                        </div>
                       </div>
                     </td>
                     <td role="cell" data-label="数量 / 可用">
-                      {batch.quantity} / {batch.enabled_count}
+                      <div className="admin-card-value">
+                        {batch.quantity} / {batch.enabled_count}
+                      </div>
                     </td>
                     <td role="cell" data-label="已兑换">
-                      {batch.used_count}
+                      <div className="admin-card-value">{batch.used_count}</div>
                     </td>
                     <td role="cell" data-label="创建时间（UTC）">
-                      {dateUtc(batch.created_at)}
+                      <div className="admin-card-value">
+                        {dateUtc(batch.created_at)}
+                      </div>
                     </td>
                     <td
                       role="cell"
@@ -584,7 +594,7 @@ export function RenewalCodesPage() {
         </div>
       )}
       {error && !toggle && !disableBatch && <Alert>{error}</Alert>}
-      <Panel>
+      <Panel className="admin-list-panel">
         <form
           className="filter-bar"
           onSubmit={(event) => {
@@ -660,73 +670,79 @@ export function RenewalCodesPage() {
                 <tbody role="rowgroup">
                   {query.data.map((item) => (
                     <tr role="row" key={item.id}>
-                      <td
-                        role="cell"
-                        data-label="名称 / 标识"
-                        className="admin-card-primary"
-                      >
-                        <strong className="table-main">{item.name}</strong>
-                        <div className="table-secondary mono">
-                          {item.code_hint}
+                      <td role="cell" data-label="名称 / 标识">
+                        <div className="admin-card-value">
+                          <strong className="table-main">{item.name}</strong>
+                          <div className="table-secondary mono">
+                            {item.code_hint}
+                          </div>
+                          <details className="tiny muted">
+                            <summary>批次编号</summary>
+                            <span className="break-word">{item.batch_id}</span>
+                            <CopyButton
+                              value={item.batch_id}
+                              label="复制批次编号"
+                            />
+                          </details>
                         </div>
-                        <details className="tiny muted">
-                          <summary>批次编号</summary>
-                          <span className="break-word">{item.batch_id}</span>
-                          <CopyButton
-                            value={item.batch_id}
-                            label="复制批次编号"
-                          />
-                        </details>
                       </td>
                       <td role="cell" data-label="套餐 / 期限">
-                        {item.plan_name}
-                        <div className="table-secondary">
-                          延长 {item.days} 天 ·{" "}
-                          {item.reset_traffic ? "重置用量" : "保留用量"}
+                        <div className="admin-card-value">
+                          {item.plan_name}
+                          <div className="table-secondary">
+                            延长 {item.days} 天 ·{" "}
+                            {item.reset_traffic ? "重置用量" : "保留用量"}
+                          </div>
                         </div>
                       </td>
                       <td role="cell" data-label="使用次数">
-                        {item.used_count} / {item.max_uses}
-                        <div className="table-secondary">
-                          每人最多 {item.per_user_limit} 次
+                        <div className="admin-card-value">
+                          {item.used_count} / {item.max_uses}
+                          <div className="table-secondary">
+                            每人最多 {item.per_user_limit} 次
+                          </div>
                         </div>
                       </td>
                       <td role="cell" data-label="适用范围">
-                        {item.bound_user_id
-                          ? `用户 #${item.bound_user_id}`
-                          : "同套餐用户"}
-                        <div className="table-secondary">
-                          起：
-                          {item.starts_at ? dateUtc(item.starts_at) : "立即"}
-                        </div>
-                        <div className="table-secondary">
-                          止：{item.ends_at ? dateUtc(item.ends_at) : "不限"}
+                        <div className="admin-card-value">
+                          {item.bound_user_id
+                            ? `用户 #${item.bound_user_id}`
+                            : "同套餐用户"}
+                          <div className="table-secondary">
+                            起：
+                            {item.starts_at ? dateUtc(item.starts_at) : "立即"}
+                          </div>
+                          <div className="table-secondary">
+                            止：{item.ends_at ? dateUtc(item.ends_at) : "不限"}
+                          </div>
                         </div>
                       </td>
                       <td role="cell" data-label="状态">
-                        <Badge
-                          tone={
-                            !item.enabled
-                              ? "neutral"
-                              : item.used_count >= item.max_uses ||
-                                  (!!item.ends_at &&
-                                    item.ends_at <= Date.now() / 1000)
-                                ? "amber"
-                                : "green"
-                          }
-                        >
-                          {!item.enabled
-                            ? "已停用"
-                            : item.used_count >= item.max_uses
-                              ? "已用完"
-                              : item.ends_at &&
-                                  item.ends_at <= Date.now() / 1000
-                                ? "已过期"
-                                : item.starts_at &&
-                                    item.starts_at > Date.now() / 1000
-                                  ? "待生效"
-                                  : "可使用"}
-                        </Badge>
+                        <div className="admin-card-value">
+                          <Badge
+                            tone={
+                              !item.enabled
+                                ? "neutral"
+                                : item.used_count >= item.max_uses ||
+                                    (!!item.ends_at &&
+                                      item.ends_at <= Date.now() / 1000)
+                                  ? "amber"
+                                  : "green"
+                            }
+                          >
+                            {!item.enabled
+                              ? "已停用"
+                              : item.used_count >= item.max_uses
+                                ? "已用完"
+                                : item.ends_at &&
+                                    item.ends_at <= Date.now() / 1000
+                                  ? "已过期"
+                                  : item.starts_at &&
+                                      item.starts_at > Date.now() / 1000
+                                    ? "待生效"
+                                    : "可使用"}
+                          </Badge>
+                        </div>
                       </td>
                       <td
                         role="cell"

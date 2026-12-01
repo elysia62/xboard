@@ -12,6 +12,8 @@ import {
   serverPushInterval,
   serverPullInterval,
   siteSettingsInput,
+  siteBrandingFields,
+  siteBrandingInput,
 } from "@xboard/contracts";
 import type { ServerRow } from "@xboard/database";
 import type { AppEnv } from "../env";
@@ -112,11 +114,43 @@ adminRoutes.post("/server/group/save", async (c) => {
   return c.json({ data: true });
 });
 adminRoutes.get("/server/manage/getNodes", async (c) => {
+  const input = z
+    .object({
+      search: z.string().max(100).default(""),
+      type: z.string().max(32).default(""),
+      machine: z
+        .string()
+        .regex(/^(?:|standalone|[1-9]\d*)$/)
+        .default(""),
+      group: z
+        .string()
+        .regex(/^(?:|[1-9]\d*)$/)
+        .default(""),
+      sort: z.enum(["sort", "id", "online"]).default("sort"),
+      direction: z.enum(["asc", "desc"]).default("asc"),
+    })
+    .parse(c.req.query());
+  const order = input.sort === "online" ? "online" : `s.${input.sort}`;
   const rows = await db(c.env).all<
     ServerRow & { last_seen_at: number | null; status_json: string | null }
   >(
-    "SELECT s.*,n.last_seen_at,n.status_json,COALESCE(t.u,0) AS u,COALESCE(t.d,0) AS d,COALESCE(t.revision,1) AS traffic_revision,t.reset_at AS traffic_reset_at FROM v2_server s LEFT JOIN node_status n ON n.node_id=COALESCE(s.parent_id,s.id) LEFT JOIN node_traffic t ON t.node_id=COALESCE(s.parent_id,s.id) WHERE s.deleted_at IS NULL ORDER BY sort,s.id LIMIT ? OFFSET ?",
+    `SELECT s.*,n.last_seen_at,n.status_json,(SELECT COUNT(DISTINCT o.user_id) FROM online_device o JOIN v2_user u ON u.id=o.user_id JOIN server_group_members g ON g.server_id=o.node_id AND g.group_id=u.group_id WHERE o.node_id=COALESCE(s.parent_id,s.id) AND s.enabled=1 AND EXISTS(SELECT 1 FROM v2_server source WHERE source.id=o.node_id AND source.enabled=1 AND source.deleted_at IS NULL) AND o.seen_at>unixepoch()-180 AND o.seen_at<=unixepoch() AND u.banned=0 AND u.plan_id IS NOT NULL AND (u.expired_at IS NULL OR u.expired_at>unixepoch()) AND u.u<u.transfer_enable-u.d) AS online,COALESCE(t.u,0) AS u,COALESCE(t.d,0) AS d,COALESCE(t.revision,1) AS traffic_revision,t.reset_at AS traffic_reset_at FROM v2_server s LEFT JOIN node_status n ON n.node_id=COALESCE(s.parent_id,s.id) LEFT JOIN node_traffic t ON t.node_id=COALESCE(s.parent_id,s.id) WHERE s.deleted_at IS NULL
+      AND (instr(lower(s.name),lower(?))>0 OR instr(lower(s.host),lower(?))>0)
+      AND (?='' OR s.type=?) AND (?='' OR (?='standalone' AND s.machine_id IS NULL) OR s.machine_id=?)
+      AND (?='' OR EXISTS(SELECT 1 FROM server_group_members g WHERE g.server_id=s.id AND g.group_id=?))
+      ORDER BY ${order} ${input.direction},s.id LIMIT ? OFFSET ?`,
     [
+      input.search,
+      input.search,
+      input.type,
+      input.type,
+      input.machine,
+      input.machine,
+      input.machine && input.machine !== "standalone"
+        ? Number(input.machine)
+        : null,
+      input.group,
+      input.group ? Number(input.group) : null,
       c.req.query("all") === "1" ? 2001 : 50,
       c.req.query("all") === "1" ? 0 : page(c),
     ],
@@ -217,6 +251,7 @@ adminRoutes.get("/config/fetch", async (c) => {
   return c.json({
     data: {
       site_name: value.site_name ?? "Xboard Edge",
+      ...siteBrandingInput.parse(value),
       site: siteSettingsInput.parse(value.site ?? {}),
       reset_traffic_method: value.reset_traffic_method ?? "monthly",
       ...registration,
@@ -230,6 +265,7 @@ adminRoutes.post("/config/save", async (c) => {
     c,
     z.strictObject({
       site_name: z.string().min(1).max(100),
+      ...siteBrandingFields,
       site: siteSettingsInput.optional(),
       registration_open: z.boolean(),
       email_verify_required: z.boolean().optional(),

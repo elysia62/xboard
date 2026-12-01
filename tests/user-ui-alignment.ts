@@ -1,0 +1,759 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { chromium, expect, type Page } from "@playwright/test";
+import jsQR from "jsqr";
+import { harness, A, U, now } from "./harness.mjs";
+import { browserOptions, serveWorker } from "./worker-server.mjs";
+
+// Real compiled Worker + D1/KV/WASM/assets. Only the optional upstream reference
+// uses mock API data: it renders the unmodified pinned upstream bundle locally.
+const artifacts = join(import.meta.dirname, "../build/ui-alignment");
+await mkdir(artifacts, { recursive: true });
+const h = await harness(
+  3,
+  {},
+  { assets: true, site: { subscribe_path: "feed-custom" } },
+);
+const failures: string[] = [];
+let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+let server: Awaited<ReturnType<typeof serveWorker>> | undefined;
+const measurements: Record<string, unknown> = {};
+const notices = [
+  {
+    title: "服务更新",
+    content: "## 服务更新\n\n请在使用文档中查看客户端配置方法。",
+    sort: 0,
+  },
+  {
+    title: "节点维护安排",
+    content: "## 节点维护安排\n\n维护完成后请更新订阅。",
+    sort: 1,
+  },
+];
+const tg = "https://t.me/xboard_fixture_group";
+async function noOverflow(page: Page) {
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    )
+    .toBe(true);
+  const main = page.locator(".main-content");
+  if (await main.count())
+    assert.ok(
+      await main.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth,
+      ),
+      "Main content must not overflow horizontally",
+    );
+  for (const dialog of await page.getByRole("dialog").all()) {
+    if (await dialog.isVisible())
+      assert.ok(
+        await dialog.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth,
+        ),
+        "Dialog must fit its own content",
+      );
+  }
+}
+async function screenshot(page: Page, name: string) {
+  await expect(page.locator(".loading")).toHaveCount(0);
+  const sidebar = page.locator(".sidebar");
+  if (
+    (await sidebar.count()) &&
+    (await sidebar.evaluate((element) => (element as HTMLElement).inert))
+  )
+    await expect
+      .poll(() =>
+        sidebar.evaluate((element) => element.getBoundingClientRect().right),
+      )
+      .toBeLessThanOrEqual(0);
+  await noOverflow(page);
+  await page.screenshot({
+    path: join(artifacts, name + ".png"),
+    fullPage: true,
+  });
+}
+async function nav(page: Page, name: string) {
+  const sidebar = page.locator(".sidebar");
+  if (await sidebar.evaluate((element) => (element as HTMLElement).inert))
+    await page.getByRole("button", { name: "打开菜单", exact: true }).click();
+  const link = sidebar.getByRole("link", {
+    name,
+    exact: true,
+    includeHidden: true,
+  });
+  const group = sidebar.locator(".nav-group").filter({ has: link });
+  const toggle = group.locator(":scope > .nav-group-toggle");
+  if (
+    (await toggle.count()) &&
+    (await toggle.getAttribute("aria-expanded")) === "false"
+  )
+    await toggle.click();
+  await link.click();
+}
+async function decodedCanvas(page: Page) {
+  const canvas = page.getByRole("img", { name: "订阅二维码" });
+  await expect(canvas).toBeVisible();
+  const box = (await canvas.boundingBox())!;
+  const raster = await page.screenshot({
+    clip: {
+      x: box.x - 20,
+      y: box.y - 20,
+      width: box.width + 40,
+      height: box.height + 40,
+    },
+  });
+  // Decode screenshot pixels, including actual CSS padding and the surrounding
+  // dialog background. getImageData(canvas) alone cannot catch a missing quiet zone.
+  const pixels = await page.evaluate(async (bytes) => {
+    const bitmap = await createImageBitmap(
+      new Blob([new Uint8Array(bytes)], { type: "image/png" }),
+    );
+    const copy = document.createElement("canvas");
+    copy.width = bitmap.width;
+    copy.height = bitmap.height;
+    const ctx = copy.getContext("2d")!;
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    return {
+      data: Array.from(ctx.getImageData(0, 0, copy.width, copy.height).data),
+      width: copy.width,
+      height: copy.height,
+    };
+  }, Array.from(raster));
+  return (
+    jsQR(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height)
+      ?.data ?? null
+  );
+}
+try {
+  await h.grant(2, { transfer_enable: 100 * 1024 ** 3 });
+  await h.run("UPDATE v2_plan SET name='标准订阅' WHERE id=1");
+  await h.run(
+    "UPDATE v2_user SET u=?,d=? WHERE id=2",
+    1024 ** 3,
+    4 * 1024 ** 3,
+  );
+  await h.run(
+    "INSERT INTO v2_settings(key,value) VALUES('telegram_url',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    JSON.stringify(tg),
+  );
+  for (const notice of notices)
+    await h.api(A + "/notice/save", 1, { ...notice, show: true });
+  await h.run(
+    "INSERT INTO v2_knowledge(title,category,content) VALUES('客户端使用说明','使用文档','## 开始使用\n\n打开一键订阅，选择支持的客户端。')",
+  );
+  await h.api(A + "/server/manage/save", 1, {
+    name: "香港 01",
+    type: "vless",
+    host: "hk.example.test",
+    port: 443,
+    server_port: 443,
+    group_ids: [1],
+    tags: ["香港", "低延迟"],
+    rate_bps: 10000,
+    protocol_settings: { tls: { enabled: true } },
+  });
+  await h.api(A + "/server/manage/save", 1, {
+    name: "日本 02",
+    type: "hysteria2",
+    host: "jp.example.test",
+    port: 443,
+    server_port: 443,
+    group_ids: [1],
+    tags: ["日本"],
+    rate_bps: 15000,
+    protocol_settings: { tls: { enabled: true } },
+  });
+  await h.run(
+    "INSERT INTO node_status(node_id,last_seen_at) VALUES(1,?),(2,?)",
+    now(),
+    now() - 1000,
+  );
+  server = await serveWorker({
+    worker: () => h.mf,
+    onError: (error?: unknown) => {
+      failures.push(String(error));
+    },
+  });
+  browser = await chromium.launch(browserOptions);
+  let context = await browser.newContext({
+    viewport: { width: 1440, height: 1100 },
+    userAgent:
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
+    permissions: ["clipboard-read", "clipboard-write"],
+  });
+  await context.route("**/*", (route) => {
+    if (new URL(route.request().url()).origin === server!.origin)
+      return route.continue();
+    failures.push(
+      "Unexpected external browser request: " +
+        new URL(route.request().url()).origin,
+    );
+    return route.abort();
+  });
+  await context.addCookies([
+    {
+      name: "xboard_session",
+      value: h.tokens[1],
+      url: server.origin,
+      httpOnly: true,
+      sameSite: "Strict",
+    },
+  ]);
+  let page = await context.newPage();
+  page.on("pageerror", (error) => failures.push(error.message));
+  await page.goto(server.origin);
+  await expect(page.getByText("标准订阅", { exact: true })).toBeVisible();
+  const sidebar = page.locator(".sidebar");
+  assert.equal(
+    await sidebar
+      .getByRole("link", { name: "公告", exact: true, includeHidden: true })
+      .count(),
+    0,
+  );
+  assert.equal(
+    await sidebar
+      .getByRole("link", { name: "我的订阅", exact: true, includeHidden: true })
+      .count(),
+    0,
+  );
+  assert.equal(await sidebar.locator('a[href="/subscription"]').count(), 0);
+  assert.equal(await sidebar.locator('a[href="/notices"]').count(), 0);
+  await screenshot(page, "local-dashboard-desktop");
+  measurements.local = await page.evaluate(() => {
+    const style = (selector: string) => {
+      const e = document.querySelector(selector)!;
+      const s = getComputedStyle(e),
+        r = e.getBoundingClientRect();
+      return {
+        x: r.x,
+        y: r.y,
+        width: r.width,
+        height: r.height,
+        fontSize: s.fontSize,
+        lineHeight: s.lineHeight,
+        padding: s.padding,
+        color: s.color,
+        border: s.border,
+        borderRadius: s.borderRadius,
+        fontWeight: s.fontWeight,
+      };
+    };
+    return {
+      body: style("body"),
+      sidebar: style(".sidebar"),
+      header: style(".topbar"),
+      carousel: style(".user-announcement"),
+      announcementBadge: style(
+        '.user-announcement-slide[aria-hidden="false"] .user-announcement-label',
+      ),
+      progressTrack: style(".user-usage-progress .progress"),
+      progressLabel: style(".user-usage-progress > span"),
+      subscription: style(".user-dashboard-subscription"),
+      cardTitle: style(".user-dashboard-subscription h2"),
+      planName: style(".user-plan-name"),
+      shortcut: style(".user-shortcut"),
+      firstNavigationItem: style(".nav-item"),
+      navigationLabel: style(".nav-item .nav-label"),
+      navigationGroup: style(".nav-caption"),
+      menuControl: style(".menu-toggle"),
+    };
+  });
+  const localDetails = measurements.local as Record<
+    string,
+    Record<string, string | number>
+  >;
+  assert.equal(localDetails.announcementBadge!.height, 28);
+  assert.equal(localDetails.announcementBadge!.lineHeight, "16px");
+  assert.equal(localDetails.announcementBadge!.borderRadius, "2px");
+  assert.equal(localDetails.progressLabel!.width, 40);
+  assert.equal(localDetails.progressLabel!.padding, "0px 0px 0px 4px");
+  assert.ok(
+    Math.abs(
+      Number(localDetails.progressTrack!.x) +
+        Number(localDetails.progressTrack!.width) -
+        Number(localDetails.progressLabel!.x),
+    ) < 0.1,
+    "Progress label reserves exactly 40px next to the rail",
+  );
+  const dots = page.locator(".user-announcement-dots button");
+  await expect(dots.nth(0)).toHaveAttribute("aria-current", "true");
+  // Real timers prove production autoplay; hover and keyboard focus each pause it.
+  await page.mouse.move(5, 5);
+  await expect(dots.nth(1)).toHaveAttribute("aria-current", "true", {
+    timeout: 7000,
+  });
+  await page.locator(".user-announcement").hover();
+  await page.waitForTimeout(5400);
+  await expect(dots.nth(1)).toHaveAttribute("aria-current", "true");
+  await dots.nth(0).click();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(5400);
+  await expect(dots.nth(0)).toHaveAttribute("aria-current", "true");
+  await page
+    .locator('.user-announcement-slide[aria-hidden="false"] button')
+    .click();
+  await expect(page.getByRole("dialog")).toContainText(
+    "请在使用文档中查看客户端配置方法",
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  const issued = await page.evaluate(
+    async () =>
+      (await (await fetch("/api/v1/user/getSubscribe")).json()).data
+        .subscribe_url as string,
+  );
+  assert.equal(new URL(issued).pathname.split("/")[1], "feed-custom");
+  const quick = () =>
+    page.getByRole("button", {
+      name: "一键订阅 快速将节点导入对应客户端进行使用",
+      exact: true,
+    });
+  await quick().click();
+  await expect(
+    page.getByRole("dialog", { name: "一键订阅", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "复制订阅地址", exact: true }).click();
+  assert.equal(
+    await page.evaluate(() => navigator.clipboard.readText()),
+    issued,
+  );
+  await page
+    .getByRole("button", { name: "扫描二维码订阅", exact: true })
+    .click();
+  await expect.poll(() => decodedCanvas(page)).toBe(issued);
+  await screenshot(page, "local-qr-desktop");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "切换深色模式", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await quick().click();
+  await page
+    .getByRole("button", { name: "扫描二维码订阅", exact: true })
+    .click();
+  await expect.poll(() => decodedCanvas(page)).toBe(issued);
+  await screenshot(page, "local-qr-dark-desktop");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "切换浅色模式", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await quick().click();
+  await page
+    .getByRole("button", { name: "扫描二维码订阅", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Hy2", exact: true }).click();
+  const hy2 = new URL(issued);
+  hy2.searchParams.set("types", "hysteria2");
+  await expect.poll(() => decodedCanvas(page)).toBe(hy2.toString());
+  await page.keyboard.press("Escape");
+  await quick().click();
+  await page
+    .getByRole("button", { name: "复制HY2订阅地址", exact: true })
+    .click();
+  assert.equal(
+    await page.evaluate(() => navigator.clipboard.readText()),
+    hy2.toString(),
+  );
+  await page.keyboard.press("Escape");
+
+  await nav(page, "节点状态");
+  const table = page.getByRole("table", { name: "节点状态" });
+  await expect(table).toBeVisible();
+  assert.deepEqual(
+    (await table.getByRole("columnheader").allTextContents()).map((v) =>
+      v.trim().replace(/ ⓘ$/, ""),
+    ),
+    ["名称", "状态", "倍率", "标签"],
+  );
+  const hk = table.getByRole("row").filter({ hasText: "香港 01" });
+  await expect(
+    hk.getByRole("cell", { name: "在线", exact: true }),
+  ).toBeVisible();
+  await expect(hk).toContainText("1 x");
+  const jp = table.getByRole("row").filter({ hasText: "日本 02" });
+  await expect(
+    jp.getByRole("cell", { name: "离线", exact: true }),
+  ).toBeVisible();
+  await expect(jp).toContainText("1.5 x");
+  await screenshot(page, "local-nodes-desktop");
+  await nav(page, "个人中心");
+  await expect(
+    page.getByRole("heading", { name: "修改密码", exact: true }),
+  ).toBeVisible();
+  assert.deepEqual(
+    await page.locator(".user-profile-form label").allTextContents(),
+    ["旧密码", "新密码", "确认新密码"],
+  );
+  assert.equal(await page.getByRole("switch").count(), 0);
+  await expect(
+    page.getByRole("link", { name: "立即加入", exact: true }),
+  ).toHaveAttribute("href", tg);
+  assert.equal(
+    await page
+      .getByRole("link", { name: "立即加入", exact: true })
+      .getAttribute("target"),
+    null,
+  );
+  assert.equal(
+    await page.locator(".user-account-security").getAttribute("open"),
+    null,
+  );
+  await screenshot(page, "local-profile-desktop");
+  await page.getByRole("button", { name: "重置", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("确定要重置订阅信息？");
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  await nav(page, "使用文档");
+  await page
+    .getByRole("button", { name: "阅读指南：客户端使用说明", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toContainText("开始使用");
+  await screenshot(page, "local-knowledge-desktop");
+  await page.keyboard.press("Escape");
+  await nav(page, "流量明细");
+  await screenshot(page, "local-traffic-desktop");
+
+  await context.close();
+  context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+    permissions: ["clipboard-read", "clipboard-write"],
+  });
+  await context.route("**/*", (route) => {
+    if (new URL(route.request().url()).origin === server!.origin)
+      return route.continue();
+    failures.push("Unexpected mobile request");
+    return route.abort();
+  });
+  await context.addCookies([
+    {
+      name: "xboard_session",
+      value: h.tokens[1],
+      url: server.origin,
+      httpOnly: true,
+      sameSite: "Strict",
+    },
+  ]);
+  page = await context.newPage();
+  page.on("pageerror", (error) => failures.push(error.message));
+  await page.goto(server.origin);
+  await expect(page.getByText("标准订阅", { exact: true })).toBeVisible();
+  for (const [name, file] of [
+    ["仪表盘", "dashboard"],
+    ["节点状态", "nodes"],
+    ["个人中心", "profile"],
+    ["使用文档", "knowledge"],
+    ["流量明细", "traffic"],
+  ]) {
+    await nav(page, name!);
+    await expect(page.locator(".sidebar")).toHaveAttribute("inert", "");
+    await screenshot(page, `local-${file}-mobile`);
+  }
+  await nav(page, "仪表盘");
+  await expect(page.locator(".user-announcement")).toBeVisible();
+  const touchDots = page.locator(".user-announcement-dots button");
+  const beforeSwipe =
+    (await touchDots.nth(0).getAttribute("aria-current")) === "true" ? 0 : 1;
+  const box = (await page.locator(".user-announcement").boundingBox())!;
+  const touch = await context.newCDPSession(page);
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: box.x + box.width * 0.85, y: box.y + 80 }],
+  });
+  for (const fraction of [0.7, 0.5, 0.3, 0.1])
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: box.x + box.width * fraction, y: box.y + 80 }],
+    });
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await touch.detach();
+  await expect(touchDots.nth(1 - beforeSwipe)).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await quick().click();
+  await expect(
+    page.getByRole("link", { name: "导入到 Shadowrocket", exact: true }),
+  ).toBeVisible();
+  const surgeLink = page.getByRole("link", {
+    name: "导入到 Surge",
+    exact: true,
+  });
+  const surge = new URL((await surgeLink.getAttribute("href"))!);
+  const surgeSource = new URL(surge.searchParams.get("url")!);
+  assert.equal(surgeSource.pathname, new URL(issued).pathname);
+  assert.equal(surgeSource.searchParams.get("flag"), "surge");
+  await screenshot(page, "local-quick-subscription-mobile");
+  await page
+    .getByRole("button", { name: "扫描二维码订阅", exact: true })
+    .click();
+  await expect.poll(() => decodedCanvas(page)).toBe(issued);
+  await screenshot(page, "local-qr-mobile");
+  await page.keyboard.press("Escape");
+  await h.run("UPDATE v2_notice SET show=0");
+  await page.reload();
+  await expect(page.getByText("标准订阅", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "站点公告" })).toHaveCount(0);
+  await screenshot(page, "local-dashboard-no-notices-mobile");
+  await context.close();
+
+  const upstreamPath = process.env.XBOARD_UPSTREAM_BUNDLE;
+  if (upstreamPath) {
+    const source = await readFile(upstreamPath, "utf8");
+    const background = await readFile(
+      new URL(
+        "../apps/user-web/src/pages/notice-background.svg",
+        import.meta.url,
+      ),
+    );
+    const iconData = process.env.XBOARD_UPSTREAM_ICONS
+      ? await readFile(process.env.XBOARD_UPSTREAM_ICONS, "utf8")
+      : null;
+    const unavailableAssets: string[] = [];
+    const upstream = await browser.newContext({
+      viewport: { width: 1440, height: 1100 },
+    });
+    const user = await h.api(U + "/info", 2);
+    const subscription = await h.api(U + "/getSubscribe", 2);
+    const upstreamNotices = notices.map((n, i) => ({
+      ...n,
+      id: i + 1,
+      tags: [],
+      img_url: "",
+      created_at: now(),
+    }));
+    const referenceNodes = [
+      {
+        id: 1,
+        name: "香港 01",
+        is_online: 1,
+        rate: 1,
+        tags: ["香港", "低延迟"],
+        type: "vless",
+      },
+      {
+        id: 2,
+        name: "日本 02",
+        is_online: 0,
+        rate: 1.5,
+        tags: ["日本"],
+        type: "hysteria",
+        version: 2,
+      },
+    ];
+    const mockedPaths: string[] = [];
+    await upstream.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== "http://upstream.test") {
+        if (
+          iconData &&
+          [
+            "https://api.iconify.design",
+            "https://api.simplesvg.com",
+            "https://api.unisvg.com",
+          ].includes(url.origin) &&
+          url.pathname === "/mdi.json"
+        )
+          return route.fulfill({
+            contentType: "application/json",
+            body: iconData,
+            headers: { "access-control-allow-origin": "*" },
+          });
+        unavailableAssets.push(url.origin + url.pathname);
+        return route.abort();
+      }
+      if (url.pathname === "/assets/umi.js")
+        return route.fulfill({ contentType: "text/javascript", body: source });
+      if (url.pathname.endsWith("background.svg"))
+        return route.fulfill({
+          contentType: "image/svg+xml",
+          body: background,
+        });
+      if (url.pathname.startsWith("/api/")) {
+        mockedPaths.push(url.pathname);
+        let data: unknown = {};
+        if (url.pathname.endsWith("/user/info"))
+          data = {
+            ...user,
+            uuid: "00000000-0000-4000-8000-000000000002",
+            balance: 0,
+            commission_balance: 0,
+          };
+        else if (url.pathname.endsWith("/user/getSubscribe"))
+          data = {
+            ...subscription,
+            ...user,
+            plan: { name: "标准订阅" },
+            subscribe_url:
+              "http://upstream.test/feed-custom/disposable-reference-token",
+          };
+        else if (url.pathname.endsWith("/user/notice/fetch"))
+          data = upstreamNotices;
+        else if (url.pathname.endsWith("/user/getStat")) data = [0, 0, 0];
+        else if (url.pathname.endsWith("/user/server/fetch"))
+          data = referenceNodes;
+        else if (url.pathname.endsWith("/comm/config"))
+          data = { telegram_discuss_link: tg, is_telegram: 0 };
+        return route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({ data }),
+        });
+      }
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><script>window.settings={title:"Xboard Edge",assets_path:"/assets",logo:"",theme:{color:"default"}};localStorage.setItem("VUE_NAIVE_ACCESS_TOKEN",JSON.stringify({value:"reference-token",time:Date.now(),expire:null}));</script><script type="module" src="/assets/umi.js"></script></body></html>`,
+      });
+    });
+    const reference = await upstream.newPage();
+    const upstreamErrors: string[] = [];
+    reference.on("pageerror", (e) => upstreamErrors.push(e.message));
+    await reference.goto("http://upstream.test/#/dashboard");
+    await expect(reference.getByText("标准订阅", { exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+    await reference.waitForTimeout(500);
+    await screenshot(reference, "upstream-dashboard-desktop");
+    measurements.upstream = await reference.evaluate(() => {
+      const carousel = document.querySelector(".n-carousel")!,
+        card = Array.from(document.querySelectorAll(".n-card")).find((e) =>
+          e.textContent?.includes("我的订阅"),
+        )!;
+      const dimensions = (e: Element) => {
+        const r = e.getBoundingClientRect(),
+          s = getComputedStyle(e);
+        return {
+          x: r.x,
+          y: r.y,
+          width: r.width,
+          height: r.height,
+          fontSize: s.fontSize,
+          lineHeight: s.lineHeight,
+          padding: s.padding,
+          border: s.border,
+          borderRadius: s.borderRadius,
+          fontWeight: s.fontWeight,
+        };
+      };
+      return {
+        body: dimensions(document.body),
+        carousel: dimensions(carousel),
+        announcementBadge: dimensions(
+          Array.from(carousel.querySelectorAll(".n-tag")).find((element) => {
+            const rect = element.getBoundingClientRect();
+            const parent = carousel.getBoundingClientRect();
+            return rect.x >= parent.x && rect.right <= parent.right;
+          })!,
+        ),
+        progressTrack: dimensions(
+          card.querySelector(".n-progress-graph-line-rail")!,
+        ),
+        progressLabel: dimensions(
+          card.querySelector(".n-progress-icon--as-text")!,
+        ),
+        subscription: dimensions(card),
+        cardTitle: dimensions(card.querySelector(".n-card-header__main")!),
+        planName: dimensions(card.querySelector(".font-semibold")!),
+        shortcut: dimensions(document.querySelector(".n-list-item")!),
+        firstNavigationItem: dimensions(
+          document.querySelector(".n-menu-item")!,
+        ),
+        navigationLabel: dimensions(
+          document.querySelector(".n-menu-item-content-header")!,
+        ),
+        navigationGroup: dimensions(
+          document.querySelector(".n-menu-item-group-title")!,
+        ),
+        menuControl: dimensions(document.querySelector("header .n-icon")!),
+      };
+    });
+    await reference.goto("http://upstream.test/#/node");
+    await expect(reference.getByText("香港 01", { exact: true })).toBeVisible();
+    await reference.waitForTimeout(400);
+    await screenshot(reference, "upstream-nodes-desktop");
+    await reference.setViewportSize({ width: 390, height: 844 });
+    await reference.reload();
+    await expect(reference.getByText("香港 01", { exact: true })).toBeVisible();
+    await reference.waitForTimeout(400);
+    await screenshot(reference, "upstream-nodes-mobile");
+    await reference.goto("http://upstream.test/#/dashboard");
+    await expect(
+      reference.getByText("标准订阅", { exact: true }),
+    ).toBeVisible();
+    await reference.waitForTimeout(400);
+    await screenshot(reference, "upstream-dashboard-mobile");
+    for (const name of [
+      "carousel",
+      "announcementBadge",
+      "progressTrack",
+      "progressLabel",
+      "subscription",
+      "cardTitle",
+      "planName",
+      "shortcut",
+      "firstNavigationItem",
+      "navigationLabel",
+      "navigationGroup",
+      "menuControl",
+    ]) {
+      const local = (
+        measurements.local as Record<string, Record<string, string | number>>
+      )[name]!;
+      const original = (
+        measurements.upstream as Record<string, Record<string, string | number>>
+      )[name]!;
+      for (const key of ["x", "y", "height"])
+        assert.ok(
+          Math.abs(Number(local[key]) - Number(original[key])) < 0.1,
+          `${name}.${key} must match rendered upstream dimensions: ${local[key]} / ${original[key]}`,
+        );
+      if (name !== "menuControl")
+        assert.equal(local.fontSize, original.fontSize, `${name} font size`);
+      if (
+        ["announcementBadge", "progressTrack", "progressLabel"].includes(name)
+      ) {
+        assert.ok(
+          Math.abs(Number(local.width) - Number(original.width)) < 0.1,
+          `${name} width matches rendered upstream`,
+        );
+        assert.equal(
+          local.padding,
+          original.padding,
+          `${name} padding matches rendered upstream`,
+        );
+      }
+    }
+    measurements.reference = {
+      sha256: createHash("sha256").update(source).digest("hex"),
+      mockedPaths: [...new Set(mockedPaths)],
+      errors: upstreamErrors,
+      unavailableAssets: [...new Set(unavailableAssets)],
+      note: "Unmodified pinned upstream bundle; local fixture API only. Commercial navigation intentionally remains in reference screenshots.",
+    };
+    assert.deepEqual(upstreamErrors, []);
+    await upstream.close();
+  }
+  await writeFile(
+    join(artifacts, "measurements.json"),
+    JSON.stringify(measurements, null, 2) + "\n",
+  );
+  assert.deepEqual(failures, []);
+  console.log(
+    "✓ Real Chromium: carousel autoplay/hover/focus/read/touch swipe, light/dark QR screenshot pixel decoding/copy/custom prefix, four node columns/live state, profile/Telegram, desktop + 390px, no horizontal overflow",
+  );
+  if (upstreamPath)
+    console.log(
+      "✓ Unmodified upstream theme rendered with controlled API data; desktop/mobile dashboard and node reference screenshots saved",
+    );
+} finally {
+  await browser?.close();
+  await server?.close();
+  await h.dispose();
+}

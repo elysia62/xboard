@@ -5,9 +5,6 @@ export async function seedSite(db, site = {}) {
     )
     .bind(
       JSON.stringify({
-        app_url: "https://panel.test",
-        api_url: "https://api.test",
-        allowed_origins: ["https://panel.test", "https://admin.test"],
         subscribe_path: "s",
         ...site,
       }),

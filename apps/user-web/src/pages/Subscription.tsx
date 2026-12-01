@@ -16,7 +16,6 @@ import type {
 import { protocol } from "@xboard/contracts";
 import {
   useQuery,
-  PageHeader,
   Panel,
   Button,
   Icon,
@@ -211,17 +210,7 @@ export function Subscription({
     }
   };
   return (
-    <div className="user-page">
-      <PageHeader
-        title="我的订阅"
-        description="复制订阅地址、筛选节点或下载客户端配置。"
-        action={
-          <Button variant="secondary" disabled={resetting} onClick={refresh}>
-            <Icon name="refresh" size={16} />
-            刷新
-          </Button>
-        }
-      />
+    <div className="user-page user-subscription">
       {!active && (
         <Alert kind="info">
           当前订阅不可用。请核对套餐有效期与剩余流量；使用续费码延长套餐，或联系管理员分配权益。
@@ -230,7 +219,11 @@ export function Subscription({
       <Panel
         title="获取订阅"
         description="订阅链接包含你的访问凭据，请妥善保管。"
-        className="section-gap"
+        action={
+          <Button variant="secondary" disabled={resetting} onClick={refresh}>
+            刷新
+          </Button>
+        }
       >
         <QueryState
           loading={info.loading}
@@ -331,7 +324,7 @@ export function Subscription({
           title="可用线路"
           action={
             <Button variant="secondary" onClick={() => navigate("/node")}>
-              查看节点列表
+              查看节点状态
             </Button>
           }
         >

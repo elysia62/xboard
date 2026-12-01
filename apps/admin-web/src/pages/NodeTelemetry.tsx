@@ -1,4 +1,3 @@
-import "./ResponsiveTable.css";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ADMIN } from "@xboard/api-client";
 import type {
@@ -481,10 +480,7 @@ function NodeDetails({ id, onBack }: { id: number; onBack: () => void }) {
               >
                 {rows.length ? (
                   <div className="table-scroll">
-                    <table
-                      role="table"
-                      className="data-table admin-responsive-table"
-                    >
+                    <table role="table" className="data-table">
                       <thead role="rowgroup">
                         <tr role="row">
                           <th role="columnheader" scope="col">
@@ -504,25 +500,15 @@ function NodeDetails({ id, onBack }: { id: number; onBack: () => void }) {
                       <tbody role="rowgroup">
                         {rows.map((item) => (
                           <tr role="row" key={item.user_id}>
-                            <td
-                              role="cell"
-                              data-label="用户"
-                              className="admin-card-primary"
-                            >
+                            <td role="cell">
                               <strong>{item.email}</strong>
                               <div className="table-secondary">
                                 #{item.user_id}
                               </div>
                             </td>
-                            <td role="cell" data-label="连接数">
-                              {value(item.connections)}
-                            </td>
-                            <td role="cell" data-label="上报时间（UTC）">
-                              {dateUtc(item.seen_at)}
-                            </td>
-                            <td role="cell" data-label="过期时间（UTC）">
-                              {dateUtc(item.expires_at)}
-                            </td>
+                            <td role="cell">{value(item.connections)}</td>
+                            <td role="cell">{dateUtc(item.seen_at)}</td>
+                            <td role="cell">{dateUtc(item.expires_at)}</td>
                           </tr>
                         ))}
                       </tbody>

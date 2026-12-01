@@ -4,9 +4,9 @@
 
 当前核心业务已有较广覆盖；已增加可配置短订阅地址，见 [短订阅](short-subscriptions.md)。Surge INI/JSON 与 Stash YAML/JSON 自定义模板已接通，仍仅支持明确字段子集且待终端验收，见 [订阅模板](subscription-templates.md)。节点自定义出站、原生路由与证书配置已接通受约束的参数链路，内核原生参数和证书生命周期仍需节点验收，见 [节点高级配置](node-custom-config.md)。通用 multiplex/Brutal 已覆盖 VMess、VLESS、Trojan 的 Mihomo/Sing-box 链路，见 [多路复用边界](multiplex.md)。SS2022 ChaCha20 因现有多用户身份链不支持而继续拒绝，见 [实现依据](ss2022-chacha20.md)。详见 [2026-12-01 源码对齐复核](alignment-audit-2026-12-01.md)。节点总流量配额已补齐：后台设置上限、父子共享、原始用量过滤、重置恢复和缓存边界失效贯通，见 [节点运营](node-operations.md)。SIP008 已补齐持久 UUID、经典 AEAD 与 SIP003、实时用量和 ETag，见 [SIP008](sip008.md)。Hy2 公网端口范围和跳跃间隔也已贯通表单、导入和支持格式的订阅，见 [Hy2 跳跃](hysteria2-hopping.md)。下文的历史业务与客户端测试记录没有在当前产物完整重跑。
 
-当前协议仅保留 VLESS、VMess、Shadowsocks（含 SS2022 AES）、Trojan、AnyTLS、Hysteria2、SOCKS5、TUIC 5、Naive、HTTP/HTTPS；Mieru 与 HY1 暂不实现。用户指定不实现邀请、购买、订单、钱包和支付；快捷邮件登录、Captcha、Telegram、面板插件与主题管理、工单及可编辑邮件模板暂不实现。现有注册邮箱验证、密码找回和固定提醒保留。项目尚未发布、没有现存用户，数据库已整理为两份首次安装基线，不再创建被排除业务的表、字段和冻结触发器，也不维护内部开发版本的升级链。
+当前协议仅保留 VLESS、VMess、Shadowsocks（含 SS2022 AES）、Trojan、AnyTLS、Hysteria2、SOCKS5、TUIC 5、Naive、HTTP/HTTPS；Mieru 与 HY1 暂不实现。用户指定不实现邀请、购买、订单、钱包和支付；快捷邮件登录、Captcha、Telegram Bot、面板插件与主题管理、工单及可编辑邮件模板暂不实现。事务验证码 API 与邮箱验证保留；按要求移除登录页注册/找回入口、自动邮件提醒和管理员群发。Telegram 群链接与站点 Logo 可在系统配置保存到 D1。项目尚未发布、没有现存用户，数据库已整理为两份首次安装基线，不再创建被排除业务的表、字段和冻结触发器，也不维护内部开发版本的升级链。
 
-UI 按固定的默认用户主题与管理端产物继续对齐：独立节点列表、公告轮播、知识库详情抽屉和 Markdown 编辑/阅读、个人中心纵向表单、管理端紧凑操作与手机字段卡片。当前仍不等同逐像素复刻：用户节点在线状态/倍率尚未投影到列表，管理表格的拖拽排序、列显隐等交互也未全部实现；本轮类型检查、前端构建与无浏览器 UI 测试通过，实际浏览器视觉验收受运行环境限制。
+UI 按固定的默认用户主题与管理端产物逐项核对：用户首页自动轮播（5 秒/300ms滑动）、节点状态四列、原位一键订阅/二维码、知识库详情抽屉、个人中心纵向表单；管理端拆分列表工具栏、显示开关、编辑弹窗和手机字段卡片。节点状态读取当前心跳与 Rust 时段倍率，采用上游用户页五分钟在线窗口；后台运维状态仍使用三分钟窗口。没有单独公告页，订阅高级工具从一键订阅弹窗进入。具体本轮验证与保留差异见 [UI 核查](ui-alignment.md)。
 
 ## 已实现范围
 
@@ -19,7 +19,6 @@ UI 按固定的默认用户主题与管理端产物继续对齐：独立节点�
 | 订阅       | Clash/Mihomo、Sing-box、Surge、Quantumult X、URI、Loon、Stash、Surfboard、Shadowrocket、Shadowsocks SIP008；过滤和能力判断；Clash/Stash YAML/JSON、Surge INI/JSON、Sing-box JSON 模板，及各自 DNS、策略组和规则子集 |
 | 节点通信   | V1 UniProxy、V2 HTTP、机器鉴权、合并上报、ETag、流量报告去重、WebSocket 配置/用户/设备同步；Tidalab SS/Trojan 基础适配                                                                                              |
 | 统计监控   | 每日流量、用户/节点日期区间排名、节点状态与在线连接、机器分钟负载历史                                                                                                                                               |
-| 通知       | 到期 24 小时提醒、流量 80% 至未耗尽提醒、用户偏好；经同意的公告邮件队列与取消；身份邮件和提醒使用固定文案，复核权益和偏好后发送                                                                                     |
 | 内容       | 公告、多语言知识库、语言/分类筛选、内容权限、编辑冲突保护                                                                                                                                                           |
 | 客户端应用 | 应用信息与 HTTPS 下载地址管理，`/api/v2/client/app/getConfig` 与 `getVersion`                                                                                                                                       |
 | 工程运维   | 单 Worker + Static Assets + Cron + D1/KV，`bun run build`/`bun run deploy`，构建摘要、初始管理员、导入、本地备份恢复                                                                                                |
@@ -52,7 +51,7 @@ Hy2 新增公网端口跳跃和间隔配置，监听端口保持独立，详见 
 
 ## 合同差异与仍未实现项
 
-- 按当前用户要求排除的功能没有运行路由、界面或数据库历史结构。基础身份邮件、固定到期/流量提醒与公告邮件保留。
+- 按当前用户要求排除的功能没有运行路由、界面或数据库历史结构。仅保留基础身份验证邮件。
 
 - 用户续费码只延长管理员已分配的同套餐权益，与上游折扣券/余额业务不同；新注册不自动分配套餐。
 - 父子节点采用一层线路别名：协议、组、路由与倍率继承父节点，子节点只改展示和连接入口，不独立鉴权/上报。上游任意父子拓扑与高级中转不能直接照搬。时段使用 UTC 半开区间，不跨午夜，最多 24 段。
@@ -61,14 +60,14 @@ Hy2 新增公网端口跳跃和间隔配置，监听端口保持独立，详见 
 - 所有授权与流量计算均在节点端实际限速/设备控制之前；在线 IP 和连接数不能识别同 NAT 下的物理设备。无持久报告编号时网络重试仍可能重复计流量。
 - SOCKS5/HTTP 不支持额外传输、UDP-over-TCP 或自定义认证字段。SIP003 其它插件/QUIC/任意参数，XHTTP 自定义会话/序号/填充位置、嵌套下载、Reality 下载与其它传输类型仍未实现；`extra` 只接受已验证的字段，不支持任意透传。Reality 主连接支持 VLESS/Trojan 的 TCP/XHTTP，Vision 仍限 VLESS/TCP；Sing-box 的 XHTTP 线路与其它不能表达参数的客户端组合会跳过，不能声称所有协议 × 客户端组合均支持。
 - Clash/Stash 可输入受校验的 YAML/JSON，Surge 可输入受校验的 INI/JSON，保存为规范 JSON；不保留注释、锚点、别名或任意扩展字段。DNS/TUN 支持明确的现代字段子集，Surge/Stash 已有原生模板子集；服务端远程规则抓取、第三方代理提供器仍未实现。旧版 Sing-box 降级不属于兼容目标。知识库和公告支持 Markdown 编辑/预览与排版，不执行原始 HTML/插件内容。
-- 默认 `/s/{token}` 短地址与长 API 入口复用鉴权/缓存/模板，前缀通过部署变量配置，详见 [短订阅](short-subscriptions.md)。
+- 默认 `/s/{token}` 短地址与长 API 入口复用鉴权/缓存/模板，前缀在后台配置并保存到 D1，详见 [短订阅](short-subscriptions.md)。
 - 管理接口固定 `/api/v2/admin`，不复刻动态 secure_path；用户 `resetSecurity` 使用 POST；机器 token 仅创建/轮换时显示。错误包含 HTTP 状态与 request_id。
 - V2 alive/online 为完整快照，空对象清空，不是逐用户增量；导入仍使用显式 JSON 合同，已支持有序路由、同配置的单层父子关系、UTC 时段语义转换与 AnyTLS/Naive；非 UTC 时段或更复杂拓扑仍需人工整理，不能假定任意上游数据库可直接导入。
-- 邮件提醒只向已验证邮箱发送，群发需用户同意；已开始的外部发送不能撤回。事件去重、有限队列与失败重试已实现，真实邮件域配置和送达仍需实际验收。
+- 自动到期/流量邮件提醒与管理员群发邮件不实现。事务验证码和邮箱验证保留；真实邮件域配置和送达仍需实际验收。
 
 ## 验证边界
 
-真实 workerd/D1/KV 测试覆盖权益、并发变更、续费、流量、节点运营、用户运营、通知队列及 WebSocket。浏览器验证统一 Worker 的实际两端产物、节点操作、用户运营和客户端配置；邮件测试完全使用模拟 provider。
+真实 workerd/D1/KV 测试覆盖权益、并发变更、续费、流量、节点运营、用户运营、身份邮件及 WebSocket。浏览器验证统一 Worker 的实际两端产物、节点操作、用户运营和客户端配置；邮件测试完全使用模拟 provider。
 
 以下为此前的历史测试结果；本轮验收另见 [单一 WASM](shared-wasm.md)。Rust 及官方客户端配置检查覆盖协议组装；43 组本机通信验证覆盖 SS2022 AES、Hy2 Salamander、TUIC、AnyTLS、Naive，以及新增 HTTPUpgrade、WebSocket Early Data 和四种 XHTTP 模式的 TLS / 无 TLS 组合（Naive 仅 TCP，其余包含 TCP/UDP）。其中 39 组完整回归与 4 组明文 XHTTP 分别执行通过。此前另完成 19 组 ECH / VLESS Encryption 本机 TCP/UDP 通信和 2 项 ECH 拒绝不降级验证，详见高级 TLS 文档；原 43 组的历史证据保留。本轮 XHTTP 高级参数另用官方 Xray/Mihomo 完成 16 组 TCP/UDP 与 2 组下载证书拒绝验证，包含实际请求头、填充、HTTP 版本、SNI、POST 限制与第二次会话；见 [XHTTP 高级配置](xhttp-advanced.md)。这些历史结果不涵盖所有协议与传输组合；本轮新增 Reality 数据通路验证见 [XHTTP 协议组合](xhttp-protocols.md)。Surge/QX/Loon/Stash/Surfboard/Shadowrocket 的新增输出尚未在对应终端应用实际运行。
 

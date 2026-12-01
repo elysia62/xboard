@@ -1,0 +1,74 @@
+.node-status-list {
+  background: var(--card);
+  border-radius: 3px;
+  font-size: 14px;
+}
+.node-status-heading,
+.node-status-row {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) repeat(3, minmax(0, 2fr));
+  align-items: center;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--list-border);
+}
+.node-status-heading > span:not(:first-child),
+.node-status-row > span:not(:first-child) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.node-status-heading > span {
+  white-space: nowrap;
+}
+.node-status-row > span:first-child {
+  overflow-wrap: anywhere;
+}
+.node-status-row {
+  position: relative;
+  border-bottom: 0;
+  cursor: pointer;
+}
+.node-status-row:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  height: 1px;
+  background: var(--list-border);
+  bottom: 0;
+  left: 20px;
+  right: 20px;
+}
+.node-status-row:hover {
+  background: var(--surface);
+}
+.node-help {
+  display: inline-flex;
+  align-items: center;
+  font-size: 16px;
+  margin-left: 4px;
+  cursor: help;
+}
+.node-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.node-status-dot.online {
+  background: #3b82f6;
+}
+.node-status-dot.offline {
+  background: #ef4444;
+}
+.node-status-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  min-height: 22px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.node-status-tags {
+  flex-wrap: wrap;
+}

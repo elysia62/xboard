@@ -1,6 +1,5 @@
 import { z } from "zod";
 import type { Env } from "../env";
-import { notificationCanSend } from "./notifications";
 import { ApiError, constantEqual, db, digest, now, setting } from "../lib";
 
 export type EmailPurpose = "register" | "reset_password" | "verify_email";
@@ -26,12 +25,6 @@ function validSender(from: string | undefined): boolean {
   if (!from || from.length > 320 || /[\r\n]/.test(from)) return false;
   const address = from.match(/<([^<>]+)>$/)?.[1] ?? from;
   return z.email().safeParse(address).success;
-}
-
-export function notificationSender(env: Env): string {
-  return validSender(env.MAIL_FROM)
-    ? env.MAIL_FROM!
-    : "Xboard Local <local@example.test>";
 }
 
 function verificationCode(): string {
@@ -232,7 +225,6 @@ export function clearClaimMail(
 
 interface OutboxRow {
   id: string;
-  notification_id: string | null;
   from_email: string | null;
   to_email: string | null;
   subject: string | null;
@@ -282,20 +274,10 @@ export async function flushOutbox(env: Env): Promise<void> {
     WHERE id IN (SELECT id FROM mail_outbox WHERE expires_at>? AND attempts<5 AND body IS NOT NULL
       AND ((status IN ('pending','retry') AND available_at<=?) OR (status='sending' AND lease_until<=?))
       ORDER BY available_at,created_at LIMIT 3)
-    RETURNING id,notification_id,from_email,to_email,subject,body,attempts,expires_at`,
+    RETURNING id,from_email,to_email,subject,body,attempts,expires_at`,
     [owner, time + 60, time, time, time],
   );
   for (const row of rows) {
-    if (
-      row.notification_id &&
-      !(await notificationCanSend(env, row.notification_id))
-    ) {
-      await d.run(
-        "UPDATE mail_outbox SET status='expired',from_email=NULL,to_email=NULL,subject=NULL,body=NULL,lease_owner=NULL,lease_until=NULL WHERE id=? AND lease_owner=?",
-        [row.id, owner],
-      );
-      continue;
-    }
     let error = "network_error",
       retryable = true;
     try {

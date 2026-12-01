@@ -54,9 +54,6 @@ const backlogQueries = {
   pending_mail:
     "SELECT id FROM mail_outbox WHERE status IN ('pending','retry','sending')",
   failed_mail: "SELECT id FROM mail_outbox WHERE status='failed'",
-  pending_notifications:
-    "SELECT id FROM notification_event WHERE status='queued' AND mail_id IS NULL",
-  pending_campaigns: "SELECT id FROM mail_campaign WHERE state='queued'",
 } as const;
 type BacklogName = keyof typeof backlogQueries;
 const jobQueue: Partial<Record<JobName, BacklogName>> = {

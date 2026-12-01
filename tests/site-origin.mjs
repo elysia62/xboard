@@ -67,52 +67,9 @@ try {
   await h.dispose();
 }
 
-const configured = "https://canonical.valid-domain.dev";
-const custom = await harness(
-  2,
-  {
-    ENVIRONMENT: "production",
-  },
-  {
-    site: {
-      app_url: configured,
-      api_url: configured,
-      allowed_origins: [],
-      subscribe_path: "s",
-    },
-  },
-);
-try {
-  const response = await custom.request(U + "/getSubscribe", 2, undefined, {
-    origin: configured,
-  });
-  assert.equal(response.headers.get("access-control-allow-origin"), configured);
-  assert.equal(
-    new URL((await response.json()).data.subscribe_url).origin,
-    configured,
-  );
-  const sameOrigin = await custom.request(
-    U + "/logout",
-    2,
-    {},
-    {
-      origin: "https://api.test",
-    },
-  );
-  assert.equal(sameOrigin.status, 200);
-  console.log(
-    "✓ D1 controls generated URLs while same-origin administration remains usable",
-  );
-} finally {
-  await custom.dispose();
-}
-
 const editable = await harness(3, {}, { assets: true, site: null });
 try {
   const defaults = {
-    app_url: "",
-    api_url: "",
-    allowed_origins: [],
     subscribe_path: "s",
   };
   assert.deepEqual((await editable.api(A + "/config/fetch", 1)).site, defaults);
@@ -123,9 +80,6 @@ try {
   });
   await editable.api(A + "/config/save", 2, setting(defaults), 403);
   const chosen = {
-    app_url: "https://panel.example.test",
-    api_url: "https://subscribe.example.test",
-    allowed_origins: ["https://client.example.test"],
     subscribe_path: "feed",
   };
   for (const invalid of [
@@ -153,6 +107,42 @@ try {
     await editable.api(A + "/config/save", 1, setting(invalid), 422);
   assert.deepEqual((await editable.api(A + "/config/fetch", 1)).site, defaults);
   await editable.api(A + "/config/save", 1, setting(chosen));
+  const branding = {
+    logo: "https://static.example.test/logo.png",
+    telegram_url: "https://t.me/xboard_test",
+  };
+  await editable.api(A + "/config/save", 1, {
+    ...setting(chosen),
+    ...branding,
+  });
+  const guest = await editable.api("/api/v1/guest/comm/config", 0);
+  assert.equal(guest.logo, branding.logo);
+  assert.equal(guest.telegram_url, branding.telegram_url);
+  assert.equal(
+    JSON.parse(
+      (await editable.one("SELECT value FROM v2_settings WHERE key='logo'"))
+        .value,
+    ),
+    branding.logo,
+  );
+  for (const invalid of [
+    { logo: "javascript:alert(1)" },
+    { telegram_url: "https://untrusted.test/room" },
+  ])
+    await editable.api(
+      A + "/config/save",
+      1,
+      { ...setting(chosen), ...invalid },
+      422,
+    );
+  const app = await editable.api(A + "/app/fetch", 1);
+  await editable.api(
+    A + "/app/save",
+    1,
+    { ...app, app_url: "https://untrusted.test" },
+    422,
+  );
+
   assert.deepEqual(
     JSON.parse(
       (await editable.one("SELECT value FROM v2_settings WHERE key='site'"))
@@ -163,18 +153,15 @@ try {
   assert.deepEqual((await editable.api(A + "/config/fetch", 1)).site, chosen);
   assert.equal(
     (await editable.api(A + "/app/fetch", 1)).app_url,
-    chosen.app_url,
+    "https://api.test",
   );
   const subscription = await editable.api(U + "/getSubscribe", 2);
-  assert.equal(new URL(subscription.subscribe_url).origin, chosen.api_url);
+  assert.equal(new URL(subscription.subscribe_url).origin, "https://api.test");
   assert.ok(new URL(subscription.subscribe_url).pathname.startsWith("/feed/"));
   const allowed = await editable.request(U + "/info", 2, undefined, {
-    origin: chosen.allowed_origins[0],
+    origin: "https://client.example.test",
   });
-  assert.equal(
-    allowed.headers.get("access-control-allow-origin"),
-    chosen.allowed_origins[0],
-  );
+  assert.equal(allowed.headers.get("access-control-allow-origin"), null);
   // Dynamic short paths must take precedence even if a matching asset exists.
   const short = await editable.request("/feed/index.html", 0);
   assert.equal(short.status, 403);
@@ -190,7 +177,7 @@ try {
     U + "/logout",
     3,
     {},
-    { origin: chosen.allowed_origins[0] },
+    { origin: "https://client.example.test" },
   );
   assert.equal(removed.status, 403);
   const restored = await editable.request("/s/invalid", 0);
@@ -211,14 +198,17 @@ try {
     "/index.html",
     "/admin/settings",
   ]) {
-    const response = await editable.request(path, 0);
+    const response = await editable.mf.dispatchFetch(
+      "https://api.test" + path,
+      { redirect: "manual" },
+    );
     assert.equal(response.status, path === "/admin" ? 308 : 200);
   }
   const failedApi = await editable.request(U + "/info", 2);
   assert.equal(failedApi.status, 500);
   assert.equal((await failedApi.json()).error.code, "internal_error");
   console.log(
-    "✓ admin-only D1 changes immediately control URLs, CORS and subscription routing; invalid values are atomic; frontends survive a missing database",
+    "✓ admin-only D1 subscription-path updates are atomic; URLs always use the request origin, cross-origin cookies are rejected, and static assets remain independent",
   );
 } finally {
   await editable.dispose();

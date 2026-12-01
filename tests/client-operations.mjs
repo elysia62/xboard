@@ -6,7 +6,8 @@ import { serveWorker, browserOptions } from "./worker-server.mjs";
 const h = await harness(6, {}, { assets: process.argv.includes("--browser") });
 let browser, server;
 try {
-  const current = await h.api(A + "/app/fetch", 1);
+  const { app_url, ...current } = await h.api(A + "/app/fetch", 1);
+  assert.equal(app_url, "https://api.test");
   await h.api(A + "/app/fetch", 2, undefined, 403);
   const config = {
     ...current,
@@ -37,7 +38,8 @@ try {
   );
   const app = (await response.json()).data;
   assert.equal(app.app_info.app_name, "Client regression");
-  assert.equal(app.business_rules.subscription_reminder_days[0], 1);
+  assert.ok(!Object.hasOwn(app.business_rules, "subscription_reminder_days"));
+  assert.equal(app.app_info.app_url, "https://api.test");
   assert.equal(app.business_rules.max_login_attempts, 10);
   assert.ok(!JSON.stringify(app).includes(user.uuid));
   assert.ok(!Object.hasOwn(app.features, "enable_invite_system"));

@@ -1,4 +1,3 @@
-import "./ResponsiveTable.css";
 import "./Settings.css";
 import { DEFAULT_NODE_INTERVAL_SECONDS } from "@xboard/contracts";
 import { TrafficRanking } from "./TrafficRanking";
@@ -85,12 +84,9 @@ function SettingsForm({
     try {
       await api.post(ADMIN + "/config/save", {
         site_name: String(form.get("site_name")).trim(),
+        logo: String(form.get("logo") ?? "").trim(),
+        telegram_url: String(form.get("telegram_url") ?? "").trim(),
         site: {
-          app_url: String(form.get("app_url") ?? "").trim(),
-          api_url: String(form.get("api_url") ?? "").trim(),
-          allowed_origins: String(form.get("allowed_origins") ?? "")
-            .split(/[\s,，]+/)
-            .filter(Boolean),
           subscribe_path: String(form.get("subscribe_path") ?? "").trim(),
         },
         registration_open: form.get("registration_open") === "on",
@@ -113,20 +109,34 @@ function SettingsForm({
   };
   return (
     <div className="admin-settings-layout">
-      <nav className="admin-settings-nav" aria-label="系统设置分类">
-        {sections.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            aria-pressed={section === item.id}
-            aria-controls={`settings-${item.id}`}
-            onClick={() => setSection(item.id)}
-          >
-            <Icon name={item.icon} size={18} />
-            {item.title}
-          </button>
-        ))}
-      </nav>
+      <aside className="admin-settings-sidebar">
+        <select
+          className="admin-settings-select"
+          aria-label="系统设置分类"
+          value={section}
+          onChange={(event) => setSection(event.target.value)}
+        >
+          {sections.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.title}
+            </option>
+          ))}
+        </select>
+        <nav className="admin-settings-nav" aria-label="系统设置分类">
+          {sections.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={section === item.id}
+              aria-controls={`settings-${item.id}`}
+              onClick={() => setSection(item.id)}
+            >
+              <Icon name={item.icon} size={18} />
+              {item.title}
+            </button>
+          ))}
+        </nav>
+      </aside>
       <form
         className="admin-settings-form"
         onSubmit={(event) => {
@@ -142,7 +152,7 @@ function SettingsForm({
         >
           <Panel
             title="站点设置"
-            description="配置站点名称、访问地址和跨域来源。"
+            description="配置站点名称、Logo 和 Telegram 讨论组。"
           >
             <div className="stack">
               <Field label="站点名称">
@@ -155,37 +165,27 @@ function SettingsForm({
                 />
               </Field>
               <Field
-                label="站点地址"
-                hint="留空使用当前访问域名。填写时使用完整 HTTPS 域名，不含路径。"
+                label="站点 Logo"
+                hint="填写 HTTPS 图片地址，用于登录页和侧栏。"
               >
                 <Input
                   type="url"
-                  name="app_url"
+                  name="logo"
                   maxLength={2048}
-                  defaultValue={config.site.app_url}
-                  placeholder="https://panel.example.com"
+                  defaultValue={config.logo}
+                  placeholder="https://example.com/logo.png"
                 />
               </Field>
               <Field
-                label="API 与订阅地址"
-                hint="留空使用当前访问域名。填写的域名需要绑定到本项目。"
+                label="Telegram 讨论组"
+                hint="填写群组链接，用户可从首页加入。留空隐藏入口。"
               >
                 <Input
                   type="url"
-                  name="api_url"
+                  name="telegram_url"
                   maxLength={2048}
-                  defaultValue={config.site.api_url}
-                  placeholder="https://panel.example.com"
-                />
-              </Field>
-              <Field
-                label="额外跨域来源"
-                hint="通常留空。需要从其他站点调用 API 时，每行填写一个受信任的 HTTPS 域名；当前访问域名和上方站点地址自动允许。"
-              >
-                <textarea
-                  name="allowed_origins"
-                  rows={3}
-                  defaultValue={config.site.allowed_origins.join("\n")}
+                  defaultValue={config.telegram_url}
+                  placeholder="https://t.me/your_group"
                 />
               </Field>
             </div>
@@ -397,10 +397,7 @@ export function AuditPage() {
           {query.data?.length ? (
             <>
               <div className="table-scroll">
-                <table
-                  role="table"
-                  className="data-table admin-responsive-table"
-                >
+                <table role="table" className="data-table">
                   <thead role="rowgroup">
                     <tr role="row">
                       <th role="columnheader" scope="col">
@@ -423,27 +420,15 @@ export function AuditPage() {
                   <tbody role="rowgroup">
                     {query.data.map((a) => (
                       <tr role="row" key={a.id}>
-                        <td
-                          role="cell"
-                          data-label="时间"
-                          className="admin-card-primary"
-                        >
-                          {date(a.created_at, true)}
-                        </td>
-                        <td role="cell" data-label="操作者">
+                        <td role="cell">{date(a.created_at, true)}</td>
+                        <td role="cell">
                           {a.actor_id ? "#" + a.actor_id : "系统"}
                         </td>
-                        <td role="cell" data-label="操作">
+                        <td role="cell">
                           <code>{a.action}</code>
                         </td>
-                        <td role="cell" data-label="目标">
-                          {a.target}
-                        </td>
-                        <td
-                          role="cell"
-                          data-label="操作"
-                          className="admin-card-actions"
-                        >
+                        <td role="cell">{a.target}</td>
+                        <td role="cell">
                           <Button
                             variant="ghost"
                             onClick={() => setSelected(a)}

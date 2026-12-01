@@ -5,7 +5,6 @@ import {
   TRAFFIC_DETAIL_CLEANUP_LIMIT,
 } from "../lib/traffic-retention";
 import { flushOutbox } from "../modules/mail";
-import { prepareNotifications } from "../modules/notifications";
 import { resetDueTraffic } from "../modules/traffic-reset";
 import {
   jobName,
@@ -56,9 +55,8 @@ export async function runScheduledJob(
       case "cleanup":
         return cleanupExpired(env);
       case "mail":
-        const counts = await prepareNotifications(env);
         await flushOutbox(env);
-        return counts;
+        return {};
     }
   });
 }

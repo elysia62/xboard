@@ -1,3 +1,4 @@
+import { EditorDialog } from "./EditorDialog";
 import "./ResponsiveTable.css";
 import { TableAction } from "./TableAction";
 import { useState, type FormEvent } from "react";
@@ -71,8 +72,8 @@ function RouteEditor({
     }
   };
   return (
-    <Modal
-      title={route ? "编辑服务端路由" : "创建服务端路由"}
+    <EditorDialog
+      title={route ? "编辑路由" : "创建路由"}
       onClose={() => {
         if (!busy) close();
       }}
@@ -84,7 +85,7 @@ function RouteEditor({
         }}
       >
         {error && <Alert>{error}</Alert>}
-        <Field label="路由备注">
+        <Field label="备注">
           <Input
             name="remarks"
             required
@@ -93,7 +94,7 @@ function RouteEditor({
           />
         </Field>
         <Field
-          label="匹配条件"
+          label="匹配规则"
           hint="每行一条，最多 100 条。保留节点端支持的 Xboard / XrayR 匹配语法，例如 geosite:category-ads-all；请按实际节点内核确认规则。"
         >
           <textarea
@@ -103,7 +104,7 @@ function RouteEditor({
             defaultValue={route?.match.join("\n") ?? ""}
           />
         </Field>
-        <Field label="路由动作">
+        <Field label="动作">
           <select
             value={action}
             onChange={(e) => setAction(e.target.value as NodeRoute["action"])}
@@ -117,7 +118,7 @@ function RouteEditor({
         </Field>
         {(action === "dns" || action === "proxy") && (
           <Field
-            label={action === "dns" ? "DNS 目标" : "代理目标"}
+            label={action === "dns" ? "DNS服务器" : "转发标签 (Outbound Tag)"}
             hint="按节点端的 action_value 格式填写。面板会原样下发，不会请求此地址。"
           >
             <Input
@@ -136,11 +137,11 @@ function RouteEditor({
             取消
           </Button>
           <Button type="submit" loading={busy}>
-            保存路由
+            提交
           </Button>
         </div>
       </form>
-    </Modal>
+    </EditorDialog>
   );
 }
 export function NodeRoutesPage() {
@@ -172,11 +173,15 @@ export function NodeRoutesPage() {
   return (
     <>
       <PageHeader
-        title="服务端路由"
-        description="统一管理阻断、直连、DNS 和代理规则，在节点编辑页按顺序绑定。"
-        action={<Button onClick={() => setEdit(null)}>创建路由</Button>}
+        title="路由管理"
+        description="管理所有路由组，包括添加、删除、编辑等操作。"
       />
-      <Panel>
+      <div className="admin-list-toolbar">
+        <Button variant="secondary" onClick={() => setEdit(null)}>
+          添加路由
+        </Button>
+      </div>
+      <Panel className="admin-list-panel">
         <QueryState
           loading={query.loading}
           error={query.error}
@@ -216,31 +221,43 @@ export function NodeRoutesPage() {
                         data-label="规则"
                         className="admin-card-primary"
                       >
-                        <strong>{route.remarks}</strong>
-                        <div className="table-secondary">
-                          #{route.id} · 版本 {route.revision}
+                        <div className="admin-card-value">
+                          <strong>{route.remarks}</strong>
+                          <div className="table-secondary">
+                            #{route.id} · 版本 {route.revision}
+                          </div>
                         </div>
                       </td>
-                      <td role="cell" data-label="匹配条件">
-                        {route.match.slice(0, 3).map((v) => (
-                          <div key={v} className="mono text-small">
-                            {v}
-                          </div>
-                        ))}
-                        {route.match.length > 3 && (
-                          <span className="tiny muted">
-                            另有 {route.match.length - 3} 条
-                          </span>
-                        )}
+                      <td role="cell" data-label="匹配规则">
+                        <div className="admin-card-value">
+                          {route.match.slice(0, 3).map((v) => (
+                            <div key={v} className="mono text-small">
+                              {v}
+                            </div>
+                          ))}
+                          {route.match.length > 3 && (
+                            <span className="tiny muted">
+                              另有 {route.match.length - 3} 条
+                            </span>
+                          )}
+                        </div>
                       </td>
-                      <td role="cell" data-label="动作">
-                        <Badge>{actions[route.action]}</Badge>
-                        <div className="table-secondary">
-                          {route.action_value}
+                      <td
+                        role="cell"
+                        data-label="动作"
+                        className="admin-card-grid"
+                      >
+                        <div className="admin-card-value">
+                          <Badge>{actions[route.action]}</Badge>
+                          <div className="table-secondary">
+                            {route.action_value}
+                          </div>
                         </div>
                       </td>
                       <td role="cell" data-label="绑定节点">
-                        {route.nodes_count}
+                        <div className="admin-card-value">
+                          {route.nodes_count}
+                        </div>
                       </td>
                       <td
                         role="cell"

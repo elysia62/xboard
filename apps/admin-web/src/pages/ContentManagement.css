@@ -1,18 +1,7 @@
-.admin-content-filters {
-  display: grid;
-  grid-template-columns: minmax(140px, 200px) minmax(140px, 200px) auto;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 16px;
-}
 .admin-content-metadata {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
-}
-.admin-content-publish {
-  align-self: end;
-  min-height: 36px;
 }
 :root[data-ui="admin"] .modal:has(.admin-content-editor) {
   width: min(896px, calc(100vw - 32px));
@@ -30,10 +19,50 @@
   margin-bottom: 0;
   border-bottom: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface) 20%, var(--card));
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.modal:has(.admin-content-editor) .modal-title h2 {
+  font-size: 18px;
+  line-height: 28px;
+  letter-spacing: -0.45px;
 }
 .admin-content-editor {
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 16px;
+}
+.admin-content-editor .field > label {
+  font-size: 11px;
+  line-height: 16.5px;
+  letter-spacing: 0.55px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.admin-content-editor .input,
+.admin-content-editor select {
+  height: 36px;
+  min-height: 36px;
+  font: inherit;
+}
+.admin-content-editor .markdown-editor {
+  display: flex;
+  flex-direction: column;
+  height: 400px;
+}
+.admin-content-editor .markdown-editor-toolbar {
+  flex-shrink: 0;
+}
+.admin-content-editor .markdown-editor [role="tabpanel"] {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  max-height: none;
+}
+.admin-content-editor .markdown-editor textarea {
+  height: 100%;
   min-height: 0;
 }
 .admin-content-editor > .alert {
@@ -53,9 +82,27 @@
   margin-top: 0;
   border-top: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface) 20%, var(--card));
+  gap: 12px;
 }
-@media (max-width: 640px) {
-  .admin-content-filters,
+.admin-content-editor > .modal-actions .button {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 16px;
+  font: inherit;
+  font-weight: 700;
+}
+.admin-content-editor > .modal-actions .button[type="submit"] {
+  padding: 0 32px;
+}
+@media (max-width: 767px) {
+  :root[data-ui="admin"] .modal:has(.admin-content-editor) {
+    inset: auto 0 0;
+    margin: 0;
+    width: 100%;
+    max-width: none;
+    max-height: 90dvh;
+    border-radius: 10px 10px 0 0;
+  }
   .admin-content-metadata {
     grid-template-columns: minmax(0, 1fr);
   }

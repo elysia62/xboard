@@ -8,17 +8,16 @@ import { verificationRequired } from "./mail";
 export async function appConfiguration(
   env: Env,
   appUrl: string,
-): Promise<AppConfig> {
+): Promise<AppConfig & { app_url: string }> {
   const row = await db(env).first<{ value: string }>(
     "SELECT value FROM v2_settings WHERE key='client_app'",
   );
-  return row
+  const config = row
     ? appConfigInput.parse(JSON.parse(row.value))
     : {
         revision: 1,
         app_name: "Xboard Edge",
         app_description: "",
-        app_url: appUrl.startsWith("https://") ? appUrl : "",
         logo: "",
         tos_url: "",
         privacy_policy_url: "",
@@ -26,6 +25,7 @@ export async function appConfiguration(
         macos: { version: "", download_url: "" },
         android: { version: "", download_url: "" },
       };
+  return { ...config, app_url: appUrl };
 }
 export const appConfigAdminRoutes = new Hono<AppEnv>();
 appConfigAdminRoutes.get("/app/fetch", async (c) =>
@@ -85,8 +85,6 @@ appClientRoutes.get("/app/getConfig", async (c) => {
     business_rules: {
       min_password_length: 12,
       max_login_attempts: 10,
-      traffic_warning_threshold: 0.8,
-      subscription_reminder_days: [1],
     },
     security_config: {
       tos_url: config.tos_url,

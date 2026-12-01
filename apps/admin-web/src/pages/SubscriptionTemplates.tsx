@@ -1,4 +1,3 @@
-import "./ResponsiveTable.css";
 import { TableAction } from "./TableAction";
 import { useState, type FormEvent } from "react";
 import { api, ADMIN } from "@xboard/api-client";
@@ -383,9 +382,13 @@ export function SubscriptionTemplatesPage() {
       <PageHeader
         title="订阅模板"
         description="按客户端格式配置策略组和分流规则。每种格式可启用一个模板，未启用时使用系统默认配置。"
-        action={<Button onClick={() => begin(null)}>创建模板</Button>}
       />
-      <Panel>
+      <div className="admin-list-toolbar">
+        <Button variant="secondary" onClick={() => begin(null)}>
+          创建模板
+        </Button>
+      </div>
+      <Panel className="admin-list-panel">
         <QueryState
           loading={query.loading}
           error={query.error}
@@ -393,7 +396,7 @@ export function SubscriptionTemplatesPage() {
         >
           {query.data?.length ? (
             <div className="table-scroll">
-              <table role="table" className="data-table admin-responsive-table">
+              <table role="table" className="data-table">
                 <thead role="rowgroup">
                   <tr role="row">
                     <th role="columnheader" scope="col">
@@ -423,32 +426,18 @@ export function SubscriptionTemplatesPage() {
                 <tbody role="rowgroup">
                   {query.data.map((row) => (
                     <tr role="row" key={row.id}>
-                      <td
-                        role="cell"
-                        data-label="模板"
-                        className="admin-card-primary"
-                      >
+                      <td role="cell">
                         <strong>{row.name}</strong>
                       </td>
-                      <td role="cell" data-label="格式">
-                        {formatLabels[row.format]}
-                      </td>
-                      <td role="cell" data-label="状态">
+                      <td role="cell">{formatLabels[row.format]}</td>
+                      <td role="cell">
                         <Badge tone={row.enabled ? "green" : "neutral"}>
                           {row.enabled ? "已启用" : "草稿"}
                         </Badge>
                       </td>
-                      <td role="cell" data-label="版本">
-                        {row.revision}
-                      </td>
-                      <td role="cell" data-label="更新于">
-                        {date(row.updated_at, true)}
-                      </td>
-                      <td
-                        role="cell"
-                        data-label="操作"
-                        className="admin-card-actions"
-                      >
+                      <td role="cell">{row.revision}</td>
+                      <td role="cell">{date(row.updated_at, true)}</td>
+                      <td role="cell">
                         <div className="admin-table-actions">
                           <TableAction
                             icon="edit"

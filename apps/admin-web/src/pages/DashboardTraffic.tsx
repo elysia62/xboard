@@ -28,10 +28,11 @@ export function DashboardTraffic({
     }
   }, [refreshKey, query.reload]);
   const title = kind === "node" ? "节点流量排行" : "用户流量排行";
-  const rows = query.data?.rows.slice(0, 5) ?? [];
+  const rows = query.data?.rows ?? [];
   const max = Math.max(...rows.map((row) => row.total), 1);
   return (
     <Panel
+      className="dashboard-ranking-panel"
       title={title}
       description="折算流量 · UTC"
       action={
@@ -54,19 +55,20 @@ export function DashboardTraffic({
       >
         {rows.length ? (
           <ol className="dashboard-ranking">
-            {rows.map((row, index) => (
+            {rows.map((row) => (
               <li key={row.id}>
-                <span className="dashboard-rank-number">{index + 1}</span>
                 <div>
                   <div className="dashboard-rank-label">
                     <span title={row.name}>{row.name}</span>
-                    <strong>{bytes(row.total)}</strong>
                   </div>
-                  <progress
-                    max={max}
-                    value={row.total}
-                    aria-label={`${row.name}：${bytes(row.total)}`}
-                  />
+                  <div className="dashboard-rank-value">
+                    <progress
+                      max={max}
+                      value={row.total}
+                      aria-label={`${row.name}：${bytes(row.total)}`}
+                    />
+                    <span>{bytes(row.total)}</span>
+                  </div>
                 </div>
               </li>
             ))}

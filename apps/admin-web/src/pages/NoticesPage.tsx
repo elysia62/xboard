@@ -1,3 +1,4 @@
+import { StatusSwitch } from "./StatusSwitch";
 import "./ResponsiveTable.css";
 import { TableAction } from "./TableAction";
 import "./ContentManagement.css";
@@ -8,7 +9,6 @@ import {
   PageHeader,
   Panel,
   Button,
-  Badge,
   QueryState,
   Empty,
   Pager,
@@ -17,10 +17,8 @@ import {
   Alert,
   Input,
   Field,
-  date,
   messageOf,
 } from "@xboard/ui";
-import { MailCampaigns } from "./MailCampaigns";
 
 export function NoticesPage() {
   const [page, setPage] = useState(1),
@@ -97,33 +95,34 @@ export function NoticesPage() {
     <>
       <PageHeader
         title="公告管理"
-        description="发布服务通知，调整显示顺序，管理已发布和隐藏的公告。"
-        action={
-          <div className="row-wrap">
-            <Button
-              variant="secondary"
-              disabled={busy}
-              onClick={() => {
-                setError("");
-                query.reload();
-              }}
-            >
-              刷新公告
-            </Button>
-            <Button
-              disabled={busy}
-              onClick={() => {
-                setEdit(null);
-                setError("");
-              }}
-            >
-              发布公告
-            </Button>
-          </div>
-        }
+        description="在这里可以配置公告，包括添加、删除、编辑等操作。"
       />
+      <div className="admin-list-toolbar">
+        <div className="row-wrap">
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={() => {
+              setError("");
+              query.reload();
+            }}
+          >
+            刷新公告
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={() => {
+              setEdit(null);
+              setError("");
+            }}
+          >
+            添加公告
+          </Button>
+        </div>
+      </div>
       {error && edit === undefined && !drop && <Alert>{error}</Alert>}
-      <Panel>
+      <Panel className="admin-list-panel">
         <QueryState
           loading={query.loading}
           error={query.error}
@@ -135,22 +134,15 @@ export function NoticesPage() {
                 <thead role="rowgroup">
                   <tr role="row">
                     <th role="columnheader" scope="col">
+                      ID
+                    </th>
+                    <th role="columnheader" scope="col">
+                      显示状态
+                    </th>
+                    <th role="columnheader" scope="col">
                       标题
                     </th>
                     <th role="columnheader" scope="col">
-                      排序
-                    </th>
-                    <th role="columnheader" scope="col">
-                      状态
-                    </th>
-                    <th role="columnheader" scope="col">
-                      发布时间
-                    </th>
-                    <th
-                      role="columnheader"
-                      scope="col"
-                      className="admin-actions-column"
-                    >
                       操作
                     </th>
                   </tr>
@@ -158,31 +150,34 @@ export function NoticesPage() {
                 <tbody role="rowgroup">
                   {query.data.map((notice) => (
                     <tr role="row" key={notice.id}>
+                      <td role="cell" data-label="ID">
+                        <div className="admin-card-value">
+                          <span className="admin-id">{notice.id}</span>
+                        </div>
+                      </td>
+                      <td role="cell" data-label="显示状态" className="">
+                        <div className="admin-card-value">
+                          <StatusSwitch
+                            aria-label={`显示 ${notice.title}`}
+                            checked={!!notice.show}
+                            disabled={busy}
+                            onChange={() => void show(notice)}
+                          />
+                        </div>
+                      </td>
                       <td
                         role="cell"
                         data-label="标题"
                         className="table-main admin-card-primary"
                       >
-                        {notice.title}
-                        {notice.tags.length > 0 && (
-                          <div className="tiny muted">
-                            {notice.tags.join(" · ")}
-                          </div>
-                        )}
-                      </td>
-                      <td role="cell" data-label="排序">
-                        {notice.sort}
-                      </td>
-                      <td role="cell" data-label="状态">
-                        <Badge tone={notice.show ? "green" : "neutral"}>
-                          {notice.show ? "已发布" : "已隐藏"}
-                        </Badge>
-                        {notice.popup && (
-                          <span className="tiny muted"> · 弹窗</span>
-                        )}
-                      </td>
-                      <td role="cell" data-label="发布时间">
-                        {date(notice.created_at, true)}
+                        <div className="admin-card-value">
+                          {notice.title}
+                          {notice.tags.length > 0 && (
+                            <div className="tiny muted">
+                              {notice.tags.join(" · ")}
+                            </div>
+                          )}
+                        </div>
                       </td>
                       <td
                         role="cell"
@@ -199,14 +194,7 @@ export function NoticesPage() {
                               setError("");
                             }}
                           />
-                          <TableAction
-                            icon={notice.show ? "hide" : "show"}
-                            label={notice.show ? "隐藏" : "显示"}
-                            disabled={busy}
-                            onClick={() => {
-                              void show(notice);
-                            }}
-                          />
+
                           <TableAction
                             icon="delete"
                             label="删除"
@@ -238,7 +226,7 @@ export function NoticesPage() {
       </Panel>
       {edit !== undefined && (
         <Modal
-          title={edit ? "编辑公告" : "发布公告"}
+          title={edit ? "编辑公告" : "添加公告"}
           wide
           onClose={() => {
             if (!busy) setEdit(undefined);
@@ -252,16 +240,17 @@ export function NoticesPage() {
           >
             {error && <Alert>{error}</Alert>}
             <fieldset className="protocol-fields stack" disabled={busy}>
-              <Field label="公告标题">
+              <Field label="标题">
                 <Input
                   name="title"
                   required
                   maxLength={120}
+                  placeholder="请输入公告标题"
                   defaultValue={edit?.title ?? ""}
                 />
               </Field>
               <Field
-                label="公告正文"
+                label="公告内容"
                 hint="支持 Markdown，可切换预览查看排版。"
               >
                 <MarkdownEditor
@@ -288,7 +277,7 @@ export function NoticesPage() {
                   />
                 </Field>
                 <Field
-                  label="公告图片地址"
+                  label="公告背景"
                   hint="可留空。只接受 HTTPS 图片地址，用户浏览器直接加载，图片加载失败时仍显示正文。"
                 >
                   <Input
@@ -300,7 +289,7 @@ export function NoticesPage() {
                   />
                 </Field>
                 <Field
-                  label="公告标签"
+                  label="节点标签"
                   hint="使用逗号或换行分隔，最多 10 个，每个最多 32 字；重复标签会合并。"
                 >
                   <textarea
@@ -310,14 +299,12 @@ export function NoticesPage() {
                     defaultValue={edit?.tags.join(", ") ?? ""}
                   />
                 </Field>
-                <label className="checkbox">
-                  <input
+                <Field label="显示">
+                  <StatusSwitch
                     name="show"
-                    type="checkbox"
                     defaultChecked={edit ? !!edit.show : true}
                   />
-                  在用户前台显示
-                </label>
+                </Field>
                 <label className="checkbox">
                   <input
                     name="popup"
@@ -328,7 +315,7 @@ export function NoticesPage() {
                 </label>
               </div>
               <p className="tiny muted">
-                仅已发布公告会弹窗。同一用户关闭后不再提示当前版本；编辑公告后会再次提醒。
+                仅已添加公告会弹窗。同一用户关闭后不再提示当前版本；编辑公告后会再次提醒。
               </p>
             </fieldset>
             <div className="modal-actions">
@@ -340,7 +327,7 @@ export function NoticesPage() {
                 取消
               </Button>
               <Button type="submit" loading={busy}>
-                保存公告
+                提交
               </Button>
             </div>
           </form>
@@ -380,7 +367,6 @@ export function NoticesPage() {
           </div>
         </Modal>
       )}
-      <MailCampaigns />
     </>
   );
 }

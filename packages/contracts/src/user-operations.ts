@@ -33,43 +33,6 @@ export const singleUserOperationInput = z.strictObject({
   ...target.shape,
   note,
 });
-export const notificationPreferencesInput = z.strictObject({
-  revision,
-  remind_expire: z.boolean(),
-  remind_traffic: z.boolean(),
-  announcements: z.boolean(),
-});
-export interface NotificationPreferences {
-  revision: number;
-  remind_expire: boolean;
-  remind_traffic: boolean;
-  announcements: boolean;
-  email_verified: boolean;
-  mail_available: boolean;
-}
-export const mailCampaignInput = z
-  .strictObject({
-    request_id: requestId,
-    subject: z
-      .string()
-      .trim()
-      .min(1)
-      .max(150)
-      .refine((value) => !/[\r\n\p{Cc}]/u.test(value)),
-    content: z.string().trim().min(1).max(8000),
-    audience: z.enum(["all", "active", "selected"]),
-    user_ids: z.array(userId).max(200).default([]),
-  })
-  .superRefine((value, context) => {
-    if (
-      (value.audience === "selected") !== value.user_ids.length > 0 ||
-      new Set(value.user_ids).size !== value.user_ids.length
-    )
-      context.addIssue({
-        code: "custom",
-        message: "指定用户时需要 1–200 个唯一用户编号；其它范围不能指定编号",
-      });
-  });
 export interface CreatedUser {
   id: number;
   email: string;
@@ -83,20 +46,6 @@ export interface BatchCreateUsersResult {
 export interface UserOperationResult {
   user_ids: number[];
   replayed: boolean;
-}
-export interface MailCampaign {
-  id: string;
-  subject: string;
-  audience: "all" | "active" | "selected";
-  state: "queued" | "completed" | "cancelled";
-  created_at: number;
-  completed_at: number | null;
-  cursor: number;
-  recipient_count: number;
-  pending: number;
-  sent: number;
-  failed: number;
-  expired: number;
 }
 export interface TrafficRank {
   id: number;

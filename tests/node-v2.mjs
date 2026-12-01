@@ -123,7 +123,7 @@ try {
         d.prepare(sql),
       ),
     );
-  await seedSite(d, { allowed_origins: ["https://panel.test"] });
+  await seedSite(d);
   await run(
     "INSERT INTO v2_server_group(id,name) VALUES(1,'Nodes'),(2,'Outside')",
   );

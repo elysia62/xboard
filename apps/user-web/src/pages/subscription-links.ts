@@ -6,6 +6,7 @@ import type { SubscriptionInput } from "@xboard/contracts";
 export function clientImportUrl(
   subscription: string,
   format: SubscriptionInput["format"],
+  title = "Xboard",
 ): string | null {
   if (!subscription) return null;
   let source: URL;
@@ -18,7 +19,7 @@ export function clientImportUrl(
   source.searchParams.set("flag", format);
   const url = source.toString();
   const encoded = encodeURIComponent(url);
-  const name = encodeURIComponent("Xboard");
+  const name = encodeURIComponent(title);
   switch (format) {
     case "clash":
       return `clash://install-config?url=${encoded}&name=${name}`;
@@ -38,8 +39,19 @@ export function clientImportUrl(
       return `shadowrocket://add/sub://${value}?remark=${name}`;
     }
     case "quantumult_x":
-      return `quantumult-x:///update-configuration?remote-resource=${encodeURIComponent(JSON.stringify({ server_remote: [url + ", tag=Xboard"] }))}`;
+      return `quantumult-x:///update-configuration?remote-resource=${encodeURIComponent(JSON.stringify({ server_remote: [url + ", tag=" + title.replace(/[\r\n,]/g, " ")] }))}`;
     default:
       return null;
   }
+}
+
+/** Keep the server-issued token/path and unrelated query parameters when choosing QR protocols. */
+export function subscriptionQrUrl(
+  subscription: string,
+  types: readonly string[] = [],
+): string {
+  if (!subscription) return "";
+  const url = new URL(subscription);
+  if (types.length) url.searchParams.set("types", types.join(","));
+  return url.toString();
 }

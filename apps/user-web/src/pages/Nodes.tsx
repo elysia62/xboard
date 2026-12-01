@@ -1,137 +1,90 @@
-import { useMemo, useState } from "react";
-import { USER, type SubscriptionNode } from "@xboard/api-client";
-import {
-  Badge,
-  Button,
-  Empty,
-  Field,
-  Input,
-  PageHeader,
-  Panel,
-  QueryState,
-  useQuery,
-} from "@xboard/ui";
-import "./UserPages.css";
+import { useEffect } from "react";
+import { USER, type UserNodeStatus } from "@xboard/api-client";
+import { Alert, QueryState, useQuery } from "@xboard/ui";
+import "./Nodes.css";
 
-export function nodeProtocol(node: SubscriptionNode): string {
-  const protocol =
-    node.protocol === "shadowsocks" && node.cipher.startsWith("2022-")
-      ? "SS2022"
-      : node.protocol === "socks"
-        ? "SOCKS5"
-        : node.protocol === "http"
-          ? node.tls.enabled
-            ? "HTTPS"
-            : "HTTP"
-          : node.protocol.toUpperCase();
-  return protocol + (node.tls.reality_public_key ? " / Reality" : "");
+function NodeHelp({ text }: { text: string }) {
+  return (
+    <span tabIndex={0} className="node-help" aria-label={text} title={text}>
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="currentColor"
+        aria-hidden="true"
+      >
+        <path d="M11 18h2v-2h-2zm1-16A10 10 0 0 0 2 12a10 10 0 0 0 10 10a10 10 0 0 0 10-10A10 10 0 0 0 12 2m0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8s8 3.59 8 8s-3.59 8-8 8m0-14a4 4 0 0 0-4 4h2a2 2 0 0 1 2-2a2 2 0 0 1 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5a4 4 0 0 0-4-4" />
+      </svg>
+    </span>
+  );
+}
+
+export function NodeStatusList({ nodes }: { nodes: UserNodeStatus[] }) {
+  return (
+    <div className="node-status-list" role="table" aria-label="节点状态">
+      <div className="node-status-heading" role="row">
+        <span role="columnheader">名称</span>
+        <span role="columnheader">
+          状态 <NodeHelp text="五分钟内节点在线情况" />
+        </span>
+        <span role="columnheader">
+          倍率 <NodeHelp text="使用的流量将乘以倍率进行扣除" />
+        </span>
+        <span role="columnheader">标签</span>
+      </div>
+      {nodes.map((node) => (
+        <div className="node-status-row" role="row" key={node.id}>
+          <span role="cell">{node.name}</span>
+          <span role="cell" aria-label={node.online ? "在线" : "离线"}>
+            <span
+              className={`node-status-dot ${node.online ? "online" : "offline"}`}
+              title={node.online ? "在线" : "离线"}
+            />
+          </span>
+          <span role="cell">
+            <span className="node-status-tag">{node.rate_bps / 10000} x</span>
+          </span>
+          <span className="node-status-tags" role="cell">
+            {node.tags.length
+              ? node.tags.map((tag, index) => (
+                  <span className="node-status-tag" key={index}>
+                    {tag}
+                  </span>
+                ))
+              : "-"}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function Nodes() {
-  const query = useQuery<SubscriptionNode[]>(USER + "/server/fetch");
-  const [search, setSearch] = useState("");
-  const [protocol, setProtocol] = useState("");
-  const protocols = [...new Set(query.data?.map(nodeProtocol) ?? [])];
-  const items = useMemo(() => {
-    const keyword = search.trim().toLowerCase();
-    return (query.data ?? []).filter(
-      (node) =>
-        (!protocol || nodeProtocol(node) === protocol) &&
-        (!keyword ||
-          [node.name, ...node.tags].some((value) =>
-            value.toLowerCase().includes(keyword),
-          )),
-    );
-  }, [query.data, protocol, search]);
+  const query = useQuery<UserNodeStatus[]>(USER + "/server/status");
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible") query.reload();
+    };
+    const timer = setInterval(refresh, 60000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [query.reload]);
   return (
     <div className="user-page">
-      <PageHeader
-        title="节点列表"
-        description="查看当前套餐可用的节点与标签。"
-        action={
-          <Button variant="secondary" onClick={query.reload}>
-            刷新节点
-          </Button>
-        }
-      />
-      <Panel>
-        <div className="user-node-filters">
-          <Field label="搜索节点">
-            <Input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="节点名称或标签"
-              maxLength={255}
-            />
-          </Field>
-          <Field label="节点协议">
-            <select
-              value={protocol}
-              onChange={(event) => setProtocol(event.target.value)}
-            >
-              <option value="">全部协议</option>
-              {protocols.map((value) => (
-                <option key={value}>{value}</option>
-              ))}
-            </select>
-          </Field>
-          {(search || protocol) && (
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setSearch("");
-                setProtocol("");
-              }}
-            >
-              清除筛选
-            </Button>
-          )}
-        </div>
-        <QueryState
-          loading={query.loading}
-          error={query.error}
-          retry={query.reload}
-        >
-          {items.length ? (
-            <>
-              <p className="user-muted user-node-count" role="status">
-                显示 {items.length} / {query.data?.length ?? 0} 个节点
-              </p>
-              <div className="user-node-list">
-                <div className="user-node-heading" aria-hidden="true">
-                  <span>名称</span>
-                  <span>标签</span>
-                  <span>协议</span>
-                </div>
-                {items.map((node) => (
-                  <article key={node.id} className="user-node-row">
-                    <strong>{node.name}</strong>
-                    <div className="user-node-tags">
-                      {node.tags.length ? (
-                        node.tags.map((tag, index) => (
-                          <Badge key={index}>{tag}</Badge>
-                        ))
-                      ) : (
-                        <span>—</span>
-                      )}
-                    </div>
-                    <Badge>{nodeProtocol(node)}</Badge>
-                  </article>
-                ))}
-              </div>
-            </>
-          ) : (
-            <Empty
-              title={query.data?.length ? "没有匹配的节点" : "暂无可用线路"}
-              description={
-                query.data?.length
-                  ? "请调整节点名称、标签或协议筛选。"
-                  : "开通有效套餐后，将显示你可以使用的线路。"
-              }
-            />
-          )}
-        </QueryState>
-      </Panel>
+      <QueryState
+        loading={query.loading && !query.data}
+        error={query.error}
+        retry={query.reload}
+      >
+        {query.data?.length ? (
+          <NodeStatusList nodes={query.data} />
+        ) : (
+          <Alert kind="info">没有可用节点，如果您未订阅或已过期请续费。</Alert>
+        )}
+      </QueryState>
     </div>
   );
 }

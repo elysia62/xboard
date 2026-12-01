@@ -4,6 +4,7 @@ import { id, safeInt } from "@xboard/contracts";
 import type { SqlValue } from "@xboard/database";
 import type { AppEnv, Env, MachineIdentity, NodeContext } from "../env";
 import { nodeIntervals } from "../lib/node-intervals";
+import { machineInstallCommand } from "../lib/machine-install";
 import {
   ApiError,
   audit,
@@ -276,7 +277,17 @@ machineAdminRoutes.post(prefix + "/save", async (c) => {
     ),
   ]);
   const created = result[0]?.results[0] as { id: number };
-  return c.json({ data: { id: created.id, token } });
+  return c.json({
+    data: {
+      id: created.id,
+      token,
+      install_command: machineInstallCommand(
+        c.get("site").api_url,
+        token,
+        created.id,
+      ),
+    },
+  });
 });
 machineAdminRoutes.post(prefix + "/drop", async (c) => {
   const value = await body(c, z.object({ id }));
@@ -303,7 +314,17 @@ machineAdminRoutes.on(
       audit(c.env, c.get("user").id, "machine.rotate_token", String(value.id)),
     ]);
     if (!result[0]?.results.length) throw new ApiError(404, "机器不存在");
-    return c.json({ data: { id: value.id, token } });
+    return c.json({
+      data: {
+        id: value.id,
+        token,
+        install_command: machineInstallCommand(
+          c.get("site").api_url,
+          token,
+          value.id,
+        ),
+      },
+    });
   },
 );
 machineAdminRoutes.on(

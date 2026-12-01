@@ -1,3 +1,4 @@
+import { StatusSwitch } from "./StatusSwitch";
 import "./ResponsiveTable.css";
 import { TableAction } from "./TableAction";
 import "./ContentManagement.css";
@@ -8,7 +9,6 @@ import {
   PageHeader,
   Panel,
   Button,
-  Badge,
   Empty,
   QueryState,
   Pager,
@@ -17,7 +17,6 @@ import {
   Alert,
   Field,
   Input,
-  date,
   messageOf,
 } from "@xboard/ui";
 
@@ -71,6 +70,22 @@ export function KnowledgePage() {
       setBusy(false);
     }
   };
+  const show = async (article: KnowledgeArticle) => {
+    setBusy(true);
+    setError("");
+    try {
+      await api.post(ADMIN + "/knowledge/show", {
+        id: article.id,
+        revision: article.revision,
+        show: !article.show,
+      });
+      query.reload();
+    } catch (cause) {
+      setError(messageOf(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
   const remove = async () => {
     if (!drop) return;
     setBusy(true);
@@ -93,22 +108,13 @@ export function KnowledgePage() {
     <>
       <PageHeader
         title="知识库管理"
-        description="管理使用文档与常见问题，按语言和分类整理内容。"
-        action={
-          <Button
-            disabled={busy}
-            onClick={() => {
-              setEdit(null);
-              setError("");
-            }}
-          >
-            创建指南
-          </Button>
-        }
+        description="在这里可以配置知识库，包括添加、删除、编辑等操作。"
       />
-      <Panel>
+
+      {error && edit === undefined && !drop && <Alert>{error}</Alert>}
+      <Panel className="admin-list-panel">
         <form
-          className="admin-content-filters"
+          className="admin-list-toolbar"
           aria-label="知识库筛选"
           onSubmit={(event) => {
             event.preventDefault();
@@ -119,6 +125,16 @@ export function KnowledgePage() {
             });
           }}
         >
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={() => {
+              setEdit(null);
+              setError("");
+            }}
+          >
+            添加知识
+          </Button>
           <Input
             aria-label="筛选语言"
             maxLength={35}
@@ -170,25 +186,18 @@ export function KnowledgePage() {
                 <thead role="rowgroup">
                   <tr role="row">
                     <th role="columnheader" scope="col">
+                      ID
+                    </th>
+                    <th role="columnheader" scope="col">
+                      状态
+                    </th>
+                    <th role="columnheader" scope="col">
                       标题
                     </th>
                     <th role="columnheader" scope="col">
                       分类
                     </th>
                     <th role="columnheader" scope="col">
-                      语言
-                    </th>
-                    <th role="columnheader" scope="col">
-                      状态
-                    </th>
-                    <th role="columnheader" scope="col">
-                      更新于
-                    </th>
-                    <th
-                      role="columnheader"
-                      scope="col"
-                      className="admin-actions-column"
-                    >
                       操作
                     </th>
                   </tr>
@@ -196,26 +205,40 @@ export function KnowledgePage() {
                 <tbody role="rowgroup">
                   {query.data.map((a) => (
                     <tr role="row" key={a.id}>
+                      <td role="cell" data-label="ID">
+                        <div className="admin-card-value">
+                          <span className="admin-id">{a.id}</span>
+                        </div>
+                      </td>
+                      <td
+                        role="cell"
+                        data-label="状态"
+                        className="admin-card-grid"
+                      >
+                        <div className="admin-card-value">
+                          <StatusSwitch
+                            aria-label={`显示 ${a.title}`}
+                            checked={!!a.show}
+                            disabled={busy}
+                            onChange={() => void show(a)}
+                          />
+                        </div>
+                      </td>
                       <td
                         role="cell"
                         data-label="标题"
                         className="admin-card-primary"
                       >
-                        <strong>{a.title}</strong>
+                        <div className="admin-card-value">
+                          <strong>{a.title}</strong>
+                        </div>
                       </td>
-                      <td role="cell" data-label="分类">
-                        {a.category}
-                      </td>
-                      <td role="cell" data-label="语言">
-                        {a.language}
-                      </td>
-                      <td role="cell" data-label="状态">
-                        <Badge tone={a.show ? "green" : "neutral"}>
-                          {a.show ? "已发布" : "草稿"}
-                        </Badge>
-                      </td>
-                      <td role="cell" data-label="更新于">
-                        {date(a.updated_at, true)}
+                      <td
+                        role="cell"
+                        data-label="分类"
+                        className="admin-card-grid"
+                      >
+                        <div className="admin-card-value">{a.category}</div>
                       </td>
                       <td
                         role="cell"
@@ -265,7 +288,7 @@ export function KnowledgePage() {
       </Panel>
       {edit !== undefined && (
         <Modal
-          title={edit ? "编辑指南" : "创建指南"}
+          title={edit ? "编辑知识" : "添加知识"}
           wide
           onClose={() => {
             if (!busy) setEdit(undefined);
@@ -286,6 +309,7 @@ export function KnowledgePage() {
                     defaultValue={edit?.title}
                     required
                     maxLength={150}
+                    placeholder="请输入知识标题"
                   />
                 </Field>
                 <Field label="分类">
@@ -294,26 +318,30 @@ export function KnowledgePage() {
                     defaultValue={edit?.category ?? "使用入门"}
                     required
                     maxLength={60}
+                    placeholder="请输入分类，分类将会自动归类"
                   />
                 </Field>
-                <Field label="语言标签（如 zh-CN、en、ja）">
-                  <Input
+                <Field label="语言">
+                  <select
                     name="language"
                     defaultValue={edit?.language ?? "zh-CN"}
                     required
-                    minLength={2}
-                    maxLength={35}
-                    pattern="[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*"
-                  />
+                  >
+                    <option value="en-US">English</option>
+                    <option value="ja-JP">日本語</option>
+                    <option value="ko-KR">한국어</option>
+                    <option value="vi-VN">Tiếng Việt</option>
+                    <option value="zh-CN">简体中文</option>
+                    <option value="zh-TW">繁體中文</option>
+                    <option value="ru-RU">Русский</option>
+                  </select>
                 </Field>
-                <label className="check-row admin-content-publish">
-                  <input
-                    type="checkbox"
+                <Field label="显示">
+                  <StatusSwitch
                     name="show"
                     defaultChecked={edit ? Boolean(edit.show) : true}
                   />
-                  公开发布
-                </label>
+                </Field>
                 <Field label="排序">
                   <Input
                     name="sort"
@@ -325,10 +353,7 @@ export function KnowledgePage() {
                   />
                 </Field>
               </div>
-              <Field
-                label="指南正文"
-                hint="支持 Markdown，可切换预览查看排版。"
-              >
+              <Field label="内容" hint="支持 Markdown，可切换预览查看排版。">
                 <MarkdownEditor
                   name="content"
                   rows={12}
@@ -347,7 +372,7 @@ export function KnowledgePage() {
                 取消
               </Button>
               <Button type="submit" loading={busy}>
-                保存指南
+                提交
               </Button>
             </div>
           </form>
@@ -355,7 +380,7 @@ export function KnowledgePage() {
       )}
       {drop && (
         <Modal
-          title="删除指南"
+          title="删除知识"
           onClose={() => {
             if (!busy) setDrop(null);
           }}

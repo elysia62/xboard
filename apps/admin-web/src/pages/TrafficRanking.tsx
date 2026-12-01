@@ -1,4 +1,3 @@
-import "./ResponsiveTable.css";
 import { useState } from "react";
 import { ADMIN } from "@xboard/api-client";
 import type { TrafficStatistics } from "@xboard/contracts";
@@ -87,7 +86,7 @@ export function TrafficRanking() {
         >
           {query.data?.rows.length ? (
             <div className="table-scroll">
-              <table role="table" className="data-table admin-responsive-table">
+              <table role="table" className="data-table">
                 <thead role="rowgroup">
                   <tr role="row">
                     <th role="columnheader" scope="col">
@@ -113,29 +112,17 @@ export function TrafficRanking() {
                 <tbody role="rowgroup">
                   {query.data.rows.map((row, index) => (
                     <tr role="row" key={row.id}>
-                      <td role="cell" data-label="排名">
-                        {(page - 1) * 50 + index + 1}
-                      </td>
-                      <td
-                        role="cell"
-                        data-label={filter.kind === "user" ? "用户" : "节点"}
-                        className="admin-card-primary"
-                      >
+                      <td role="cell">{(page - 1) * 50 + index + 1}</td>
+                      <td role="cell">
                         {row.name}
                         <div className="table-secondary">#{row.id}</div>
                       </td>
-                      <td role="cell" data-label="折算上传">
-                        {bytes(row.u)}
-                      </td>
-                      <td role="cell" data-label="折算下载">
-                        {bytes(row.d)}
-                      </td>
-                      <td role="cell" data-label="折算合计">
+                      <td role="cell">{bytes(row.u)}</td>
+                      <td role="cell">{bytes(row.d)}</td>
+                      <td role="cell">
                         <strong>{bytes(row.total)}</strong>
                       </td>
-                      <td role="cell" data-label="原始合计">
-                        {bytes(row.raw_total)}
-                      </td>
+                      <td role="cell">{bytes(row.raw_total)}</td>
                     </tr>
                   ))}
                 </tbody>

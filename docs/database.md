@@ -8,7 +8,7 @@ bun run scripts/generate-schema.ts --check
 bun run db:migrate:local
 ```
 
-当前项目尚未发布，数据库按全新安装整理为两份基线：`0001_schema.sql` 定义表、索引、视图和初始设置，`0002_invariants.sql` 定义现行业务的事务保护。当前有 45 张业务表、2 个视图、48 个显式索引和 71 个触发器。订单、价格、钱包、支付、邀请、工单、附件、可编辑邮件模板及为它们保留的历史冻结结构均不存在。
+当前项目尚未发布，数据库按全新安装整理为两份基线：`0001_schema.sql` 定义表、索引、视图和初始设置，`0002_invariants.sql` 定义现行业务的事务保护。当前有 41 张业务表、2 个视图、42 个显式索引和 68 个触发器。订单、价格、钱包、支付、邀请、工单、附件、邮件通知、可编辑邮件模板及为它们保留的历史冻结结构均不存在。
 
 这不是对早期开发库的原地升级路径。已有 `.wrangler/state` 不会被脚本自动删除或转换；若保留过旧开发状态，应保留原目录，使用新的隔离目录验证新基线，例如 `bun run setup:local --persist-to /tmp/xboard-fresh-check`。全新云端部署使用空 D1。不要向旧开发库直接应用新基线或新 Schema。
 
@@ -23,35 +23,34 @@ bun run db:migrate:local
 
 ## 当前表对应
 
-| 表                                                                                     | 上游对应或扩展               | 当前职责                                                               |
-| -------------------------------------------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------- |
-| `v2_user`                                                                              | Xboard 用户                  | 身份、套餐、权限组、用量、有效期、限速与设备数；运行查询只选择现行字段 |
-| `sessions`                                                                             | Sanctum 会话                 | 只存随机 token 的 SHA-256 摘要，可逐会话撤销                           |
-| `login_attempts`                                                                       | 登录限频扩展                 | 原子统计 IP/账户摘要桶                                                 |
-| `email_challenge`, `email_send_cooldown`, `mail_outbox`                                | 邮件恢复扩展                 | 一次验证码、发送限频和持久邮件队列                                     |
-| `account_registration`                                                                 | 注册事件扩展                 | 配置版本、邮箱验证要求与时间，无自动权益授予                           |
-| `v2_plan`                                                                              | Xboard 套餐                  | 权限模板、续费开关、容量和重置策略                                     |
-| `plan_capacity_usage`                                                                  | 容量视图                     | 仅统计有效权益，与管理员分配和兑换事务共用                             |
-| `user_service_change`                                                                  | 管理员权益扩展               | 不可变请求、前后快照、操作者与原因                                     |
-| `renewal_batch`, `renewal_code`, `renewal_redemption`                                  | 续费码扩展                   | 只存码摘要，原子消费次数、延长同套餐、记录幂等结果                     |
-| `v2_server`, `v2_server_group`                                                         | 统一节点与权限组             | 十种协议、节点 token 摘要、协议配置和组授权                            |
-| `server_group_members`                                                                 | `group_ids` 关系投影         | 节点变更时在同事务同步，支持索引授权                                   |
-| `v2_server_machine`, `v2_server_machine_load_history`                                  | 机器实体                     | token 摘要、节点绑定、每分钟负载历史槽位                               |
-| `node_status`, `node_metrics`, `node_online_connection`                                | 节点状态扩展                 | 最近心跳、指标及连接数覆盖快照                                         |
-| `traffic_batch`, `node_report_batch`                                                   | 报告幂等扩展                 | 报告身份、内容摘要和首次写入所有权                                     |
-| `traffic_event`, `user_traffic_daily`                                                  | 用户/节点流量统计            | 原始和计入额度的用量、按日合并                                         |
-| `node_traffic`                                                                         | 节点累计流量                 | 原始上传/下载字节及独立重置版本，不改变用户额度或节点配置版本          |
-| `traffic_reset_log`, `traffic_reset_event`                                             | 重置记录扩展                 | 自动幂等边界、清零前用量和不可变事件                                   |
-| `online_device`                                                                        | 在线设备状态                 | 节点/用户/IP 快照，超时失效和跨节点 IP 去重                            |
-| `job_state`, `job_runs`                                                                | 任务运维扩展                 | 三类现行任务的租约、状态、固定错误类别和有界历史                       |
-| `v2_subscribe_templates`                                                               | Xboard 订阅模板              | Clash/Sing-box/Surge/Stash 规范 JSON、单格式启用、revision             |
-| `v2_settings`, `revisions`                                                             | 设置与缓存版本               | 非敏感现行设置和同事务递增的缓存版本                                   |
-| `v2_notice`, `v2_knowledge`                                                            | 公告与知识库                 | 文本内容、可见性；知识库按语言过滤且支持编辑版本                       |
-| `v2_server_route`, `server_route_binding`                                              | Xboard 服务端路由 / 关系扩展 | 有序规则、版本与引用保护                                               |
-| `node_admin_operation`                                                                 | 节点变更扩展                 | 请求幂等、事务版本断言与批量全有或全无                                 |
-| `admin_user_operation`, `admin_user_operation_item`                                    | 用户运营扩展                 | 批量/归档请求摘要、操作者及结果                                        |
-| `notification_preferences`, `notification_event`, `mail_campaign`, `notification_scan` | 提醒与通知扩展               | 用户同意、提醒去重、群发游标与投递状态                                 |
-| `audit_log`                                                                            | 管理审计                     | 操作、目标与安全摘要，不写密码/验证码/token                            |
+| 表                                                      | 上游对应或扩展               | 当前职责                                                               |
+| ------------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------- |
+| `v2_user`                                               | Xboard 用户                  | 身份、套餐、权限组、用量、有效期、限速与设备数；运行查询只选择现行字段 |
+| `sessions`                                              | Sanctum 会话                 | 只存随机 token 的 SHA-256 摘要，可逐会话撤销                           |
+| `login_attempts`                                        | 登录限频扩展                 | 原子统计 IP/账户摘要桶                                                 |
+| `email_challenge`, `email_send_cooldown`, `mail_outbox` | 邮件恢复扩展                 | 一次验证码、发送限频和持久邮件队列                                     |
+| `account_registration`                                  | 注册事件扩展                 | 配置版本、邮箱验证要求与时间，无自动权益授予                           |
+| `v2_plan`                                               | Xboard 套餐                  | 权限模板、续费开关、容量和重置策略                                     |
+| `plan_capacity_usage`                                   | 容量视图                     | 仅统计有效权益，与管理员分配和兑换事务共用                             |
+| `user_service_change`                                   | 管理员权益扩展               | 不可变请求、前后快照、操作者与原因                                     |
+| `renewal_batch`, `renewal_code`, `renewal_redemption`   | 续费码扩展                   | 只存码摘要，原子消费次数、延长同套餐、记录幂等结果                     |
+| `v2_server`, `v2_server_group`                          | 统一节点与权限组             | 十种协议、节点 token 摘要、协议配置和组授权                            |
+| `server_group_members`                                  | `group_ids` 关系投影         | 节点变更时在同事务同步，支持索引授权                                   |
+| `v2_server_machine`, `v2_server_machine_load_history`   | 机器实体                     | token 摘要、节点绑定、每分钟负载历史槽位                               |
+| `node_status`, `node_metrics`, `node_online_connection` | 节点状态扩展                 | 最近心跳、指标及连接数覆盖快照                                         |
+| `traffic_batch`, `node_report_batch`                    | 报告幂等扩展                 | 报告身份、内容摘要和首次写入所有权                                     |
+| `traffic_event`, `user_traffic_daily`                   | 用户/节点流量统计            | 原始和计入额度的用量、按日合并                                         |
+| `node_traffic`                                          | 节点累计流量                 | 原始上传/下载字节及独立重置版本，不改变用户额度或节点配置版本          |
+| `traffic_reset_log`, `traffic_reset_event`              | 重置记录扩展                 | 自动幂等边界、清零前用量和不可变事件                                   |
+| `online_device`                                         | 在线设备状态                 | 节点/用户/IP 快照，超时失效和跨节点 IP 去重                            |
+| `job_state`, `job_runs`                                 | 任务运维扩展                 | 三类现行任务的租约、状态、固定错误类别和有界历史                       |
+| `v2_subscribe_templates`                                | Xboard 订阅模板              | Clash/Sing-box/Surge/Stash 规范 JSON、单格式启用、revision             |
+| `v2_settings`, `revisions`                              | 设置与缓存版本               | 非敏感现行设置和同事务递增的缓存版本                                   |
+| `v2_notice`, `v2_knowledge`                             | 公告与知识库                 | 文本内容、可见性；知识库按语言过滤且支持编辑版本                       |
+| `v2_server_route`, `server_route_binding`               | Xboard 服务端路由 / 关系扩展 | 有序规则、版本与引用保护                                               |
+| `node_admin_operation`                                  | 节点变更扩展                 | 请求幂等、事务版本断言与批量全有或全无                                 |
+| `admin_user_operation`, `admin_user_operation_item`     | 用户运营扩展                 | 批量/归档请求摘要、操作者及结果                                        |
+| `audit_log`                                             | 管理审计                     | 操作、目标与安全摘要，不写密码/验证码/token                            |
 
 ## 事务保护
 
@@ -71,7 +70,7 @@ bun run db:migrate:local
 
 订阅模板 JSON 最大 64 KiB，总数最多 100 个；同格式只能启用一个模板，版本触发器使订阅缓存失效。节点的单层父子关系、权限组和有序路由引用由事务约束与同步触发器保护。机器负载采用每分钟覆盖槽位，每机器最多 1440 条。
 
-通知只接受到期、流量和用户选择订阅的公告邮件。`job_state` 只接受 `traffic_reset`、`cleanup`、`mail` 三类任务；没有付款任务或工单通知状态。固定身份与提醒邮件继续使用幂等 outbox。
+`job_state` 只接受 `traffic_reset`、`cleanup`、`mail` 三类任务。固定身份验证邮件使用幂等 outbox；不创建通知偏好、到期/流量提醒或公告群发状态。
 
 公告自创建即具有排序、版本、软删除、图片、标签和弹窗字段；知识库自创建即具有语言与版本，编号使用 AUTOINCREMENT 防止删除后复用；备份恢复须保留 sqlite_sequence，避免旧编辑请求命中新文章。管理更新核对版本，删除保留身份，详见 [公告](notices.md)。
 

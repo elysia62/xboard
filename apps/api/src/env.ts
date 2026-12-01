@@ -1,5 +1,5 @@
 import type { UserRow, ServerRow } from "@xboard/database";
-import type { SiteSettings } from "@xboard/contracts";
+import type { ResolvedSiteSettings } from "@xboard/contracts";
 export interface Env {
   ASSETS: Fetcher;
   DB: D1Database;
@@ -17,7 +17,7 @@ export type NodeContext = ServerRow & { machine_auth?: MachineIdentity };
 export type AppEnv = {
   Bindings: Env;
   Variables: {
-    site: SiteSettings;
+    site: ResolvedSiteSettings;
     user: UserRow;
     node: NodeContext;
     machine: MachineIdentity;

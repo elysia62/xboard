@@ -1,4 +1,3 @@
-import "./ResponsiveTable.css";
 import { useState, type FormEvent } from "react";
 import {
   api,
@@ -59,11 +58,10 @@ export function UserTraffic({
         reason: String(form.get("reason")).trim(),
       });
       try {
-        const updated = await api.get<AdminUser[]>(
-          ADMIN + "/user/fetch?search=" + encodeURIComponent(current.email),
+        const updated = await api.get<AdminUser>(
+          ADMIN + "/user/detail?id=" + current.id,
         );
-        const found = updated.find((value) => value.id === current.id);
-        if (found) setCurrent(found);
+        setCurrent(updated);
       } catch {
         setError(
           "重置已完成，暂时无法读取最新用量，请关闭弹窗后刷新用户列表。",
@@ -193,7 +191,7 @@ export function UserTraffic({
         >
           {history.data?.length ? (
             <div className="table-scroll">
-              <table role="table" className="data-table admin-responsive-table">
+              <table role="table" className="data-table">
                 <thead role="rowgroup">
                   <tr role="row">
                     <th role="columnheader" scope="col">
@@ -213,14 +211,8 @@ export function UserTraffic({
                 <tbody role="rowgroup">
                   {history.data.map((event) => (
                     <tr role="row" key={event.id}>
-                      <td
-                        role="cell"
-                        data-label="时间（UTC）"
-                        className="admin-card-primary"
-                      >
-                        {dateUtc(event.created_at)}
-                      </td>
-                      <td role="cell" data-label="来源 / 策略">
+                      <td role="cell">{dateUtc(event.created_at)}</td>
+                      <td role="cell">
                         <Badge
                           tone={event.source === "admin" ? "amber" : "neutral"}
                         >
@@ -230,15 +222,11 @@ export function UserTraffic({
                           {resetPolicyNames[event.reset_policy]}
                         </div>
                       </td>
-                      <td role="cell" data-label="重置前上传 / 下载">
+                      <td role="cell">
                         {bytes(event.used_upload)} /{" "}
                         {bytes(event.used_download)}
                       </td>
-                      <td
-                        role="cell"
-                        data-label="内部记录"
-                        className="break-word"
-                      >
+                      <td role="cell" className="break-word">
                         {event.note || "—"}
                         <div className="table-secondary">
                           {event.actor_id

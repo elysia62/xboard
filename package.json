@@ -48,7 +48,7 @@
     "test:registration": "bun run check:bundle && node tests/registration.mjs",
     "test:renewal": "bun run check:bundle && node tests/renewal.mjs",
     "test:extended-protocols": "bun run check:bundle && node tests/extended-protocols.mjs",
-    "test:integration": "node tests/shared-wasm.mjs && node tests/traffic-preparation.mjs && node tests/traffic-ingestion.mjs && node tests/traffic-retention.mjs && node tests/worker.mjs && node tests/identity.mjs && node tests/import.mjs && node tests/traffic-reset.mjs && node tests/operations.mjs && node tests/protocols.mjs && node tests/workflows.mjs && node tests/capacity.mjs && node tests/user-admin.mjs && node tests/xboard-compat.mjs && node tests/node-v2.mjs && node tests/machines.mjs && node tests/registration.mjs && node tests/renewal.mjs && node tests/extended-protocols.mjs && node tests/noncommercial.mjs && node tests/bootstrap-admin.mjs && node tests/templates.mjs && node tests/node-telemetry.mjs && node tests/node-operations.mjs && node tests/user-operations.mjs && node tests/node-websocket.mjs && node tests/client-operations.mjs && node tests/retired-support.mjs && node tests/template-native.mjs && node tests/transports.mjs && node tests/advanced-tls.mjs && node tests/xhttp-advanced.mjs && bun tests/xhttp-contracts.mjs && node tests/node-ingestion-budget.mjs && node tests/cache-budget.mjs && node tests/node-intervals.mjs && node tests/websocket-settings-budget.mjs && node tests/notices.mjs && node tests/sip003.mjs && node tests/sip008.mjs && bun tests/sip003-contracts.mjs && node tests/node-traffic.mjs && node tests/node-quota.mjs && node tests/xhttp-protocols.mjs && bun tests/xhttp-protocols-contracts.mjs && node tests/basic-proxies.mjs && bun tests/basic-proxies-contracts.mjs && node tests/hysteria2-hopping.mjs && bun tests/hysteria2-hopping-contracts.mjs && node tests/multiplex.mjs && bun tests/multiplex-contracts.mjs && node tests/node-config.mjs && bun tests/node-config-contracts.mjs && node tests/apple-templates.mjs && node tests/short-subscriptions.mjs && node tests/site-origin.mjs",
+    "test:integration": "bun run test:user-nodes && bun tests/user-node-status-integration.ts && bun tests/site-branding.ts && node tests/shared-wasm.mjs && node tests/traffic-preparation.mjs && node tests/traffic-ingestion.mjs && node tests/traffic-retention.mjs && node tests/worker.mjs && node tests/identity.mjs && node tests/import.mjs && node tests/traffic-reset.mjs && node tests/operations.mjs && node tests/protocols.mjs && node tests/workflows.mjs && node tests/capacity.mjs && node tests/user-admin.mjs && node tests/xboard-compat.mjs && node tests/node-v2.mjs && node tests/machines.mjs && node tests/registration.mjs && node tests/renewal.mjs && node tests/extended-protocols.mjs && node tests/noncommercial.mjs && node tests/bootstrap-admin.mjs && node tests/templates.mjs && node tests/node-telemetry.mjs && node tests/node-operations.mjs && node tests/user-operations.mjs && node tests/node-websocket.mjs && node tests/client-operations.mjs && node tests/retired-support.mjs && node tests/template-native.mjs && node tests/transports.mjs && node tests/advanced-tls.mjs && node tests/xhttp-advanced.mjs && bun tests/xhttp-contracts.mjs && node tests/node-ingestion-budget.mjs && node tests/cache-budget.mjs && node tests/node-intervals.mjs && node tests/websocket-settings-budget.mjs && node tests/notices.mjs && node tests/sip003.mjs && node tests/sip008.mjs && bun tests/sip003-contracts.mjs && node tests/node-traffic.mjs && node tests/node-quota.mjs && node tests/xhttp-protocols.mjs && bun tests/xhttp-protocols-contracts.mjs && node tests/basic-proxies.mjs && bun tests/basic-proxies-contracts.mjs && node tests/hysteria2-hopping.mjs && bun tests/hysteria2-hopping-contracts.mjs && node tests/multiplex.mjs && bun tests/multiplex-contracts.mjs && node tests/node-config.mjs && bun tests/node-config-contracts.mjs && node tests/apple-templates.mjs && node tests/short-subscriptions.mjs && node tests/site-origin.mjs",
     "test:noncommercial": "bun run check:bundle && node tests/noncommercial.mjs",
     "build:cloud": "bun run build",
     "deploy": "bun run scripts/deploy-cloud.ts",
@@ -107,7 +107,8 @@
     "test:node-config-browser": "node tests/node-config-browser.mjs",
     "test:apple-templates": "node tests/apple-templates.mjs",
     "test:short-subscriptions": "node tests/short-subscriptions.mjs",
-    "test:site-origin": "node tests/site-origin.mjs"
+    "test:site-origin": "node tests/site-origin.mjs",
+    "test:user-nodes": "bun test tests/user-node-status.test.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261128.1",
@@ -116,6 +117,7 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
+    "jsqr": "1.4.0",
     "miniflare": "4.20260730.0",
     "prettier": "3.10.1",
     "typescript": "7.0.2",

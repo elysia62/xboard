@@ -202,21 +202,12 @@ try {
   await button("关闭").click();
   await authenticate(2);
   await page.goto(server.origin + "/node");
-  await expect(
-    page.locator("article.user-node-row").filter({ hasText: "SOCKS plain" }),
-  ).toContainText("SOCKS5");
-  await expect(
-    page
-      .locator("article.user-node-row")
-      .filter({ hasText: "HTTPS" })
-      .locator(".badge"),
-  ).toHaveText("HTTPS");
-  await expect(
-    page
-      .locator("article.user-node-row")
-      .filter({ hasText: "HTTP plain" })
-      .locator(".badge"),
-  ).toHaveText("HTTP");
+  for (const name of ["SOCKS plain", "HTTPS", "HTTP plain"]) {
+    const row = page.locator(".node-status-row").filter({ hasText: name });
+    await expect(row).toBeVisible();
+    await expect(row.locator('[role="cell"]')).toHaveCount(4);
+    await expect(row).toContainText("1 x");
+  }
   await page.goto(server.origin + "/subscription");
   const user = await h.one("SELECT token,uuid FROM v2_user WHERE id=2");
   const previewMatchesWorker = async (type, format, expectedCount) => {

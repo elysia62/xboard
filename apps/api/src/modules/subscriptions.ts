@@ -6,6 +6,7 @@ import {
   subscriptionUrl,
   type SubscriptionNode,
   type SubscriptionOutput,
+  type UserNodeStatus,
 } from "@xboard/contracts";
 import type { ServerRow, UserRow } from "@xboard/database";
 import { generate_subscription } from "@xboard/wasm/worker";
@@ -13,12 +14,14 @@ import type { AppEnv, Env } from "../env";
 import { activeTemplates } from "./templates";
 import { readProtocolSettings } from "../lib/node-protocol";
 import { REVISION_CACHE_TTL } from "../lib/cache-policy";
+import { prepareTraffic } from "../lib/node-traffic";
 import {
   ApiError,
   available,
   db,
   digest,
   matchesEtag,
+  now,
   userColumns,
 } from "../lib";
 
@@ -50,6 +53,48 @@ export function publicNode(s: ServerRow): SubscriptionNode {
     ...(s.type === "tuic" ? { tuic: p.tuic } : {}),
   };
 }
+// Both subscription output and live status obey the same group and quota rules.
+const visibleNodeFilter = `g.group_id=? AND s.show=1 AND s.enabled=1 AND s.deleted_at IS NULL
+ AND (s.transfer_enable=0 OR NOT EXISTS(SELECT 1 FROM node_traffic t WHERE t.node_id=COALESCE(s.parent_id,s.id) AND t.u>=s.transfer_enable-t.d))
+ AND (s.parent_id IS NULL OR EXISTS(SELECT 1 FROM v2_server p WHERE p.id=s.parent_id AND p.enabled=1 AND p.deleted_at IS NULL))`;
+
+export async function visibleNodeStatus(
+  env: Env,
+  user: UserRow,
+): Promise<UserNodeStatus[]> {
+  if (!available(user)) return [];
+  const time = now();
+  const rows = await db(env).all<
+    Pick<
+      ServerRow,
+      | "id"
+      | "name"
+      | "tags"
+      | "rate_bps"
+      | "rate_time_enable"
+      | "rate_time_ranges"
+    > & { last_seen_at: number | null }
+  >(
+    `SELECT s.id,s.name,s.tags,s.rate_bps,s.rate_time_enable,s.rate_time_ranges,n.last_seen_at
+     FROM v2_server s JOIN server_group_members g ON g.server_id=s.id
+     LEFT JOIN node_status n ON n.node_id=COALESCE(s.parent_id,s.id)
+     WHERE ${visibleNodeFilter} ORDER BY s.sort,s.id LIMIT 2001`,
+    [user.group_id],
+  );
+  if (rows.length > 2000) throw new ApiError(413, "节点数量超过单次订阅上限");
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    tags: JSON.parse(row.tags) as string[],
+    online:
+      row.last_seen_at !== null &&
+      Number.isSafeInteger(row.last_seen_at) &&
+      row.last_seen_at > time - 300 &&
+      row.last_seen_at <= time,
+    rate_bps: prepareTraffic({}, row, time).rate_bps,
+  }));
+}
+
 export async function visibleNodes(
   env: Env,
   user: UserRow,
@@ -63,7 +108,7 @@ export async function visibleNodes(
     /* Cache outages must not hide authoritative data. */
   }
   const rows = await db(env).all<ServerRow>(
-    "SELECT s.* FROM v2_server s JOIN server_group_members g ON g.server_id=s.id WHERE g.group_id=? AND s.show=1 AND s.enabled=1 AND s.deleted_at IS NULL AND (s.transfer_enable=0 OR NOT EXISTS(SELECT 1 FROM node_traffic t WHERE t.node_id=COALESCE(s.parent_id,s.id) AND t.u>=s.transfer_enable-t.d)) AND (s.parent_id IS NULL OR EXISTS(SELECT 1 FROM v2_server p WHERE p.id=s.parent_id AND p.enabled=1 AND p.deleted_at IS NULL)) ORDER BY s.sort,s.id LIMIT 2001",
+    `SELECT s.* FROM v2_server s JOIN server_group_members g ON g.server_id=s.id WHERE ${visibleNodeFilter} ORDER BY s.sort,s.id LIMIT 2001`,
     [user.group_id],
   );
   if (rows.length > 2000) throw new ApiError(413, "节点数量超过单次订阅上限");
@@ -324,6 +369,10 @@ userSubscriptionRoutes.get("/server/fetch", async (c) => {
   return c.json({
     data: await visibleNodes(c.env, user, revision?.value ?? 0),
   });
+});
+userSubscriptionRoutes.get("/server/status", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  return c.json({ data: await visibleNodeStatus(c.env, c.get("user")) });
 });
 userSubscriptionRoutes.get("/stat/getTrafficLog", async (c) =>
   c.json({

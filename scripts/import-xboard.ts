@@ -1482,7 +1482,6 @@ async function main(): Promise<void> {
   names.delete("v2_settings");
   names.delete("revisions");
   names.delete("job_state");
-  names.delete("notification_scan");
   names.delete("job_runs");
   const empty = [...names]
     .map((name) => `NOT EXISTS(SELECT 1 FROM ${name})`)

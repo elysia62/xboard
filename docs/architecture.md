@@ -26,7 +26,7 @@ API 实际运行在 workerd，Bun 负责工具链。Rust 编译到 `wasm32-unkno
 | community / knowledge / knowledge-admin          | 公告、多语言知识库和编辑版本保护                       |
 | admin / operations-admin                         | 资源管理、配置、概览、任务恢复与审计                   |
 | node-admin / node-websocket / node-legacy        | 节点运营、心跳同步、旧 Tidalab 适配                    |
-| user-operations / notifications / app-config     | 账户运营、通知队列、客户端元数据                       |
+| user-operations / app-config                     | 账户运营、客户端元数据                                 |
 | jobs                                             | traffic_reset、cleanup、mail，租约、失败隔离和执行记录 |
 
 没有邀请、购买、支付及商业模式模块。单个模块化 API Worker 减少 Worker 间调用。D1 参数化 SQL 和事务触发器保持跨请求状态转换一致。

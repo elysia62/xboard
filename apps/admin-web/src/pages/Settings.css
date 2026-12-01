@@ -1,39 +1,52 @@
+/* System settings: lg:w-1/5, lg:space-x-12, space-y-8; qGt mobile select. */
 .admin-settings-layout {
-  display: grid;
-  grid-template-columns: 180px minmax(0, 720px);
-  gap: 32px;
-  border-top: 1px solid var(--border);
-  padding-top: 24px;
-}
-.admin-settings-nav {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  align-self: start;
+  gap: 32px;
+  border-top: 1px solid var(--border);
+  margin-top: 24px;
+  padding-top: 24px;
+}
+.admin-settings-sidebar {
+  min-width: 0;
+}
+.admin-settings-select {
+  height: 48px;
+  margin: 4px;
+  width: calc(100% - 8px);
+}
+.admin-settings-nav {
+  display: none;
 }
 .admin-settings-nav button {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 8px 16px;
+  height: 36px;
+  flex-shrink: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--ink);
   font: inherit;
   font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
 }
-.admin-settings-nav button:hover,
+.admin-settings-nav button:hover {
+  text-decoration: underline;
+}
 .admin-settings-nav button[aria-pressed="true"] {
   background: var(--surface);
-}
-.admin-settings-nav button[aria-pressed="true"] {
-  font-weight: 600;
+  text-decoration: none;
 }
 .admin-settings-form {
+  flex: 1;
   min-width: 0;
+  padding: 4px 16px 64px 4px;
 }
 .admin-settings-form .panel {
   border: 0;
@@ -43,22 +56,66 @@
 }
 .admin-settings-form .panel-heading {
   border-bottom: 1px solid var(--border);
-  padding-bottom: 20px;
+  padding-bottom: 24px;
   margin-bottom: 24px;
 }
+.admin-settings-form .panel-heading h2 {
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 28px;
+}
+.admin-settings-form .panel-heading p {
+  font-size: 14px;
+  line-height: 20px;
+  margin-top: 0;
+}
 .admin-settings-form .stack {
-  gap: 24px;
+  gap: 16px;
+}
+.admin-settings-form .field {
+  gap: 8px;
+}
+.admin-settings-form .field > label {
+  font-size: 16px;
+  line-height: 24px;
+}
+.admin-settings-form .field small {
+  font-size: 14px;
+  line-height: 20px;
 }
 .admin-settings-actions {
   padding-top: 24px;
 }
-@media (max-width: 800px) {
-  .admin-settings-layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
+@media (min-width: 640px) {
+  .admin-settings-select {
+    width: 192px;
+  }
+}
+@media (min-width: 768px) {
+  .admin-settings-select {
+    display: none;
   }
   .admin-settings-nav {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 8px 4px;
+  }
+}
+@media (min-width: 1024px) {
+  .admin-settings-layout {
     flex-direction: row;
-    flex-wrap: wrap;
+    gap: 48px;
+  }
+  .admin-settings-sidebar {
+    width: 20%;
+    flex-shrink: 0;
+    align-self: start;
+    position: sticky;
+    top: 0;
+  }
+  .admin-settings-nav {
+    flex-direction: column;
+    gap: 4px;
   }
 }

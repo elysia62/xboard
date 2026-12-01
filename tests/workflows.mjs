@@ -130,7 +130,7 @@ try {
         d.prepare(sql),
       ),
     );
-  await seedSite(d, { allowed_origins: ["https://panel.test"] });
+  await seedSite(d);
 
   for (let i = 0; i < 25; i++)
     await run(

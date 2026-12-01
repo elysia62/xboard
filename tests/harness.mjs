@@ -17,9 +17,6 @@ export async function harness(
     assets = false,
     outboundService,
     site = {
-      app_url: "https://panel.test",
-      api_url: "https://api.test",
-      allowed_origins: ["https://panel.test", "https://admin.test"],
       subscribe_path: "s",
     },
   } = {},

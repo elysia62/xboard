@@ -12,10 +12,21 @@ export function RowActions({
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
+  const anchor = useRef<DOMRect | null>(null);
   useEffect(() => {
     const close = (event: Event) => {
       if (event.target instanceof Node && popup.current?.contains(event.target))
         return;
+      if (event.type === "scroll" && anchor.current && trigger.current) {
+        const rect = trigger.current.getBoundingClientRect();
+        // Opening a control can queue a scroll event for movement that already
+        // happened before the click. Keep its freshly positioned menu open.
+        if (
+          Math.abs(rect.top - anchor.current.top) < 1 &&
+          Math.abs(rect.left - anchor.current.left) < 1
+        )
+          return;
+      }
       popup.current?.hidePopover();
     };
     window.addEventListener("resize", close);
@@ -30,6 +41,7 @@ export function RowActions({
     const content = popup.current;
     if (!button || !content) return;
     const rect = button.getBoundingClientRect();
+    anchor.current = rect;
     const width = Math.min(192, window.innerWidth - 16);
     content.style.width = `${width}px`;
     content.style.left = `${Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))}px`;

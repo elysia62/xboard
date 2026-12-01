@@ -1,6 +1,6 @@
 # API 合同
 
-成功响应通常为 `{data: ...}`，错误为 `{error:{code,message,request_id}}`，并携带对应 HTTP 状态与 X-Request-Id。写操作使用 POST JSON，完整请求最大 256 KiB。时间为 UTC Unix 秒，流量为字节。常规列表每页 50 条，特殊目录和节点下发另有边界。
+成功响应通常为 `{data: ...}`，错误为 `{error:{code,message,request_id}}`，并携带对应 HTTP 状态与 X-Request-Id。写操作使用 POST JSON，完整请求最大 256 KiB。时间为 UTC Unix 秒，流量为字节。常规列表每页 50 条；用户管理列表支持每页 20、50、100 条，特殊目录和节点下发另有边界。
 
 面板支持 HttpOnly Cookie 与 Bearer session。浏览器直接访问同一 Worker 的 `/api/*`，Cookie 写请求校验 Origin；管理路由要求管理员。订阅 token、面板 session、节点密钥和机器密钥彼此独立。
 
@@ -70,7 +70,7 @@
 | 方法     | 路径                                                       | 行为                                                               |
 | -------- | ---------------------------------------------------------- | ------------------------------------------------------------------ |
 | GET      | `/stat/overview`、`/stat/traffic`                          | 用户 / 有效服务 / 节点 / 在线 / 续费 / 流量统计                    |
-| GET      | `/user/fetch`、`/user/detail?id=`                          | 用户目录和权益，不返回旧财务列或凭据                               |
+| GET      | `/user/fetch`、`/user/detail?id=`                          | 用户目录返回 items/total/page/per_page，详情返回权益；不返回凭据   |
 | POST     | `/user/update`                                             | `{id,banned}`，或完整权益变更（下述合同）                          |
 | GET      | `/user/serviceHistory?id=`                                 | 不可变权益前后快照与审计                                           |
 | POST     | `/user/resetTraffic`                                       | `{id,request_id,reason}`；人工重置                                 |
@@ -109,7 +109,7 @@ V1 为 `/api/v1/server/UniProxy`；V2 为 `/api/v2/server`。支持 config/user/
 
 ## 新增运营与客户端接口
 
-节点路由、父子线路、时段倍率、批量编辑、复制和保留历史的归档接口见 [节点运营](node-operations.md)。用户批量创建/封禁、订阅重置、归档、CSV 导出、日期流量排名、通知偏好与公告邮件队列见 [用户运营](user-operations.md)。这些管理员写操作使用版本校验与请求编号保护并发和重试。
+节点路由、父子线路、时段倍率、批量编辑、复制和保留历史的归档接口见 [节点运营](node-operations.md)。用户批量创建/封禁、订阅重置、归档、CSV 导出、日期流量排名与管理员重置用户密码见 [用户运营](user-operations.md)。批量运营、权益修改及订阅重置使用版本校验与请求编号保护并发和重试；密码重置同事务更新密码、撤销会话并写入审计。
 
 `GET /server/manage/getNodes` 另返回节点原始累计 `u`、`d`、`traffic_revision` 和 `traffic_reset_at`。`POST /server/manage/resetTraffic` 接收 `{id,revision,traffic_revision,request_id}`，`batchResetTraffic` 接收 `{nodes:[{id,revision,traffic_revision}],request_id}`，最多 100 个物理节点。重置只改变节点累计，不改变用户额度、日统计或配置版本；去重重试不会清除后续新流量。
 
@@ -121,7 +121,7 @@ V1 为 `/api/v1/server/UniProxy`；V2 为 `/api/v2/server`。支持 config/user/
 
 ## 不实现的接口
 
-工单、附件及可编辑邮件模板路由已移除；已认证调用 `/ticket/*`、管理端 `/mail/template/*` 和用户 `/getStat` 返回 404。通知偏好不再接受 `ticket_reply`，后台统计与自有客户端配置也不再声明工单功能。所有 API 请求体上限统一为 256 KiB。首次安装不创建相关业务表，见 [功能范围](retired-support.md)。
+工单、附件及可编辑邮件模板路由已移除；已认证调用 `/ticket/*`、管理端 `/mail/template/*` 和用户 `/getStat` 返回 404。通知偏好、自动邮件提醒和管理员群发路由同样已移除，后台统计与自有客户端配置不声明这些功能。所有 API 请求体上限统一为 256 KiB。首次安装不创建相关业务表，见 [功能范围](retired-support.md)。
 
 ### ECH 与 VLESS 配置
 

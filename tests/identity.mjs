@@ -141,7 +141,7 @@ try {
     for (let i = 0; i < sql.length; i += 40)
       await db.batch(sql.slice(i, i + 40).map((value) => db.prepare(value)));
   }
-  await seedSite(db, { allowed_origins: ["https://panel.test"] });
+  await seedSite(db);
   const query = (sql, ...values) =>
     db
       .prepare(sql)

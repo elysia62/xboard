@@ -165,7 +165,7 @@ try {
     "--config",
     dbConfig,
     "--command",
-    `INSERT INTO v2_settings(key,value) VALUES('site','{"app_url":"","api_url":"","allowed_origins":[],"subscribe_path":"feed"}') ON CONFLICT(key) DO UPDATE SET value=excluded.value;`,
+    `INSERT INTO v2_settings(key,value) VALUES('site','{"subscribe_path":"feed"}') ON CONFLICT(key) DO UPDATE SET value=excluded.value;`,
   ]);
   // Local setup creates a dev override; this runtime deliberately exercises the default production environment.
   await rm(join(fixture, "apps/api/.dev.vars"));
