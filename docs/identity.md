@@ -75,18 +75,7 @@ Resend 请求使用固定 `Idempotency-Key: xboard-email/<outbox id>`，发件�
 
 响应日志不包含邮件正文、验证码、邮箱或 provider 原始错误体。终态任务清除正文和收发件人，保留不含正文的处理结果；失效挑战超过一天、终态 outbox 元数据超过七天后进入有界清理，每类单次最多 200 条。积压可能延迟物理删除，但过期验证码和邮件立即停止使用；批次及监控见 [后台任务](operations.md)。
 
-## 本地测试
-
-开发模式不需要 Resend key，不会调用外部邮件 API。发送请求后只可通过显式本地 CLI 查看未过期邮件：
-
-```sh
-bun run setup:local
-bun run dev
-# 在页面申请验证码后，在另一个终端执行：
-bun run scripts/mail-preview.ts --local
-```
-
-CLI 只接受 `--local`，不支持远程预览，也没有可公开访问的 HTTP 验证码页面。预览会显示邮件里的验证码，避免将终端输出贴到公开日志。
+## 验证
 
 集成测试独立打包到系统临时目录，创建真实 Miniflare D1 / KV，并通过 mock Resend 验证投递，不触碰开发者已有数据库或实际发送邮件：
 

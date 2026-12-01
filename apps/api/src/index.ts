@@ -244,15 +244,25 @@ app.onError((error, c) => {
 });
 export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext) {
-    const path = new URL(request.url).pathname;
+    const url = new URL(request.url);
+    const path = url.pathname;
+    // Resolve the deployed hostname per request; never mutate shared bindings or
+    // trust Origin/forwarded headers when deriving subscription URLs and CORS.
+    const origin = env.APP_URL || env.API_URL || url.origin;
+    const requestEnv = {
+      ...env,
+      APP_URL: env.APP_URL || origin,
+      API_URL: env.API_URL || origin,
+      ALLOWED_ORIGINS: env.ALLOWED_ORIGINS || origin,
+    };
     const shortPrefix = "/" + (env.SUBSCRIBE_PATH ?? "s");
     // API and Cron share this Worker with both frontends; no cross-Worker proxy.
     return path === "/api" ||
       path.startsWith("/api/") ||
       path === shortPrefix ||
       path.startsWith(shortPrefix + "/")
-      ? app.fetch(request, env, ctx)
-      : serveAssets(request, env);
+      ? app.fetch(request, requestEnv, ctx)
+      : serveAssets(request, requestEnv);
   },
   scheduled: (_event: ScheduledController, env: Env, ctx: ExecutionContext) =>
     ctx.waitUntil(scheduled(env)),

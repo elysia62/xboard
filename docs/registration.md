@@ -27,7 +27,7 @@ POST /api/v1/passport/auth/register
 
 验证码不强制时可以省略 `email_code`；主动提供时仍会验证。成功注册返回 HTTP 201、`{"data":true}`。密码至少 12 个字符且 UTF-8 不超过 128 字节。注册与验证码申请都使用严格 schema，不接受邀请码等已移除字段。
 
-开发环境邮件仅进入 D1 outbox，通过 `bun run mail:preview --local` 查看；HTTP 没有读取验证码的端点。邮件恢复和会话撤销详见 [身份与邮件](identity.md)。
+邮件恢复和会话撤销详见 [身份与邮件](identity.md)。
 
 ## 原子注册
 

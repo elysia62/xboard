@@ -212,12 +212,11 @@ if(args[0]==='d1' && args[1]==='export') fs.writeFileSync(at('--output'),process
   await put("node_modules/.bin/wrangler", fake);
 
   await check(
-    "sample configuration works locally; split deployment targets are rejected before commands",
+    "automatic bindings and origins pass production checks; split deployment targets are rejected",
     async () => {
       await run("preflight.ts");
-      await run("preflight.ts", ["--production"], {
-        error: /HTTPS production origins/,
-      });
+      await record();
+      await run("preflight.ts", ["--production"]);
       await run("preflight.ts", ["--target"], { error: /Usage/ });
       await run("setup-local.ts", ["--remote"], { error: /Only --local/ });
       for (const old of ["api", "worker", "web", "user", "admin"])

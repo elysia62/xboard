@@ -67,6 +67,7 @@ cargo fmt --all -- --check
 | template-native                | YAML 深度/重复键/锚点拒绝、DNS/TUN 引用、两端 WASM 和真实客户端检查                                 |
 | apple-templates                | Surge INI / Stash YAML、能力与权限过滤、空组回退、缓存、语法切换保留草稿及两端预览                  |
 | cloud-deploy                   | 无云副作用的 dry run、资源复用、创建响应丢失、分支保护、部分失败重试                                |
+| site-origin                    | 自动站点地址、并发域名隔离、跨域 Cookie 拒绝、显式域名优先                                          |
 | import                         | 离线导入、单位、密码、有序路由、父子线路、UTC 时段与 AnyTLS / Naive / SOCKS5 / HTTP、空库及事务保护 |
 | noncommercial                  | 全新安装无商业表和废字段、输入不能启用商业业务、原路径404、人工分配与续费约束                       |
 | tooling / tooling-runtime      | 构建失败保留产物、冻结发布、单 Worker 与真实 Static Assets 路由、真实 D1 export/restore             |

@@ -2,10 +2,9 @@
   // Cloudflare Git integration discovery. Canonical build/deploy config lives in apps/api.
   // Build command: bun run build
   // Deploy command: bun run deploy
-  // Preview command: bun run deploy --dry-run (no production writes)
   // Keep this name equal to apps/api/wrangler.jsonc and the connected Worker name.
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "xboard-api",
+  "name": "xboard",
   "main": "build/worker/index.js",
   "assets": {
     "directory": "apps/web/dist",

@@ -199,37 +199,47 @@ export async function configurations(production = false): Promise<{
     const vars = api["vars"];
     if (
       vars["ENVIRONMENT"] !== "production" ||
-      !productionOrigin(vars["APP_URL"]) ||
-      !productionOrigin(vars["API_URL"]) ||
+      (vars["APP_URL"] !== "" && !productionOrigin(vars["APP_URL"])) ||
+      (vars["API_URL"] !== "" && !productionOrigin(vars["API_URL"])) ||
       typeof vars["ALLOWED_ORIGINS"] !== "string"
     )
       throw new Error(
-        "Configure real HTTPS production origins (without paths, ports, credentials or placeholders)",
+        "Configure real HTTPS production origins (without paths, ports, credentials or placeholders), or leave them empty for same-origin hosting",
       );
-    if (vars["APP_URL"] !== vars["API_URL"])
-      throw new Error("APP_URL and API_URL must use the same Worker origin");
-    const origins = vars["ALLOWED_ORIGINS"].split(",");
     if (
-      origins.length < 1 ||
+      vars["APP_URL"] &&
+      vars["API_URL"] &&
+      vars["APP_URL"] !== vars["API_URL"]
+    )
+      throw new Error("APP_URL and API_URL must use the same Worker origin");
+    const origins =
+      vars["ALLOWED_ORIGINS"] === "" ? [] : vars["ALLOWED_ORIGINS"].split(",");
+    const origin = vars["APP_URL"] || vars["API_URL"];
+    if (
       origins.some((origin) => !productionOrigin(origin)) ||
-      !origins.includes(vars["APP_URL"]) ||
+      (origins.length > 0 &&
+        typeof origin === "string" &&
+        origin !== "" &&
+        !origins.includes(origin)) ||
       new Set(origins).size !== origins.length
     )
       throw new Error(
         "ALLOWED_ORIGINS must list distinct, exact HTTPS origins including the shared Worker APP_URL",
       );
     if (
-      typeof db[0]["database_id"] !== "string" ||
-      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(
-        db[0]["database_id"],
-      ) ||
-      isPlaceholder(db[0]["database_id"])
+      db[0]["database_id"] !== undefined &&
+      (typeof db[0]["database_id"] !== "string" ||
+        !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(
+          db[0]["database_id"],
+        ) ||
+        isPlaceholder(db[0]["database_id"]))
     )
       throw new Error("Configure a real D1 database_id UUID");
     if (
-      typeof kv[0]?.["id"] !== "string" ||
-      !/^[0-9a-f]{32}$/i.test(kv[0]["id"]) ||
-      /^0+$/.test(kv[0]["id"])
+      kv[0]?.["id"] !== undefined &&
+      (typeof kv[0]?.["id"] !== "string" ||
+        !/^[0-9a-f]{32}$/i.test(kv[0]["id"]) ||
+        /^0+$/.test(kv[0]["id"]))
     )
       throw new Error("Configure a real 32-hex KV namespace id");
   }

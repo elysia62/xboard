@@ -1,6 +1,6 @@
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
-  "name": "xboard-api",
+  "name": "xboard",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-17",
   "preview_urls": false,
@@ -22,9 +22,9 @@
   "vars": {
     "ENVIRONMENT": "production",
     "SUBSCRIBE_PATH": "s",
-    "APP_URL": "https://panel.example.com",
-    "API_URL": "https://panel.example.com",
-    "ALLOWED_ORIGINS": "https://panel.example.com",
+    "APP_URL": "",
+    "API_URL": "",
+    "ALLOWED_ORIGINS": "",
   },
   "triggers": { "crons": ["*/5 * * * *"] },
   "observability": { "logs": { "enabled": true, "invocation_logs": false } },

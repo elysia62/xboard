@@ -10,8 +10,96 @@ import {
   verifyRelease,
 } from "./artifacts";
 import { configurations, productionOrigin } from "./preflight";
-import { CloudResources } from "./cloud-resources";
-import { isPlaceholder, root, run, writeJson } from "./common";
+import { root, run, writeJson } from "./common";
+
+// Use the repository's pinned Wrangler and its native authentication/account
+// selection. Captured discovery output is parsed, never printed on failure.
+async function captureWrangler(args: string[]) {
+  const child = Bun.spawn(
+    [resolve(root, "node_modules/.bin/wrangler"), ...args],
+    { cwd: root, stdin: "ignore", stdout: "pipe", stderr: "pipe" },
+  );
+  const [exit, stdout] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  return { exit, stdout };
+}
+async function databaseByName(name: string, configPath: string) {
+  const result = await captureWrangler([
+    "d1",
+    "list",
+    "--json",
+    "--config",
+    configPath,
+  ]);
+  if (result.exit !== 0)
+    throw new Error(
+      `Wrangler D1 discovery failed (exit ${result.exit}). Check the connected build's Cloudflare authentication and D1 permissions.`,
+    );
+  let rows: unknown;
+  try {
+    rows = JSON.parse(result.stdout);
+  } catch {
+    throw new Error(
+      "Wrangler D1 discovery returned invalid JSON; deployment stopped.",
+    );
+  }
+  if (
+    !Array.isArray(rows) ||
+    !rows.every(
+      (row) =>
+        row !== null &&
+        typeof row === "object" &&
+        !Array.isArray(row) &&
+        typeof row.name === "string" &&
+        row.name.length > 0 &&
+        typeof row.uuid === "string" &&
+        /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(row.uuid),
+    )
+  )
+    throw new Error(
+      "Wrangler D1 discovery returned an invalid database list; deployment stopped.",
+    );
+  const matches = rows.filter((row) => row.name === name);
+  if (matches.length > 1)
+    throw new Error(
+      "Ambiguous D1 database name; deployment stopped without choosing a database.",
+    );
+  return matches[0] as { uuid: string; name: string } | undefined;
+}
+async function ensureDatabase(
+  name: string,
+  id: string | undefined,
+  configPath: string,
+) {
+  const existing = await databaseByName(name, configPath);
+  if (id) {
+    if (!existing || existing.uuid !== id)
+      throw new Error(
+        "Configured D1 name and ID do not match the database selected by Wrangler.",
+      );
+    return id;
+  }
+  if (existing) return existing.uuid;
+  const created = await captureWrangler([
+    "d1",
+    "create",
+    name,
+    "--update-config=false",
+    "--config",
+    configPath,
+  ]);
+  // A concurrent create or lost CLI response is successful only if a fresh,
+  // valid list confirms exactly one matching database. Never parse error text.
+  const confirmed = await databaseByName(name, configPath);
+  if (!confirmed)
+    throw new Error(
+      `D1 creation could not be confirmed (Wrangler exit ${created.exit}). Check D1 permissions and retry; no migrations or Worker upload were attempted.`,
+    );
+  return confirmed.uuid;
+}
 
 const args = Bun.argv.slice(2);
 if (args.length > 1 || (args.length === 1 && args[0] !== "--dry-run"))
@@ -24,27 +112,34 @@ const db = config.api.d1_databases.find((row) => row.binding === "DB")!,
 if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(db.database_name))
   throw new Error("Invalid D1 database_name");
 const vars = config.api.vars;
-const hasOrigin = (value: unknown): value is string =>
-  typeof value === "string" && value.trim().length > 0 && !isPlaceholder(value);
+const hasOrigin = (value: unknown): boolean =>
+  value !== undefined && value !== "";
 for (const key of ["APP_URL", "API_URL"])
   if (hasOrigin(vars[key]) && !productionOrigin(vars[key]))
     throw new Error(`Invalid configured ${key}: use an exact HTTPS origin`);
 const suppliedOrigins =
   typeof vars["ALLOWED_ORIGINS"] === "string"
-    ? vars["ALLOWED_ORIGINS"].split(",")
+    ? vars["ALLOWED_ORIGINS"]
+      ? vars["ALLOWED_ORIGINS"].split(",")
+      : []
     : [];
-const customOrigins = suppliedOrigins.filter(hasOrigin);
+if (
+  vars["ALLOWED_ORIGINS"] !== undefined &&
+  typeof vars["ALLOWED_ORIGINS"] !== "string"
+)
+  throw new Error("Invalid configured ALLOWED_ORIGINS");
+const customOrigins = suppliedOrigins;
 if (customOrigins.some((v) => !productionOrigin(v)))
   throw new Error("Invalid configured ALLOWED_ORIGINS");
-const configuredApp = hasOrigin(vars["APP_URL"]) ? vars["APP_URL"] : undefined;
-const configuredApi = hasOrigin(vars["API_URL"]) ? vars["API_URL"] : undefined;
+const configuredApp = productionOrigin(vars["APP_URL"])
+  ? vars["APP_URL"]
+  : undefined;
+const configuredApi = productionOrigin(vars["API_URL"])
+  ? vars["API_URL"]
+  : undefined;
 if (configuredApp && configuredApi && configuredApp !== configuredApi)
   throw new Error("APP_URL and API_URL must use the same Worker origin");
 const configuredOrigin = configuredApp ?? configuredApi;
-if (!configuredOrigin && config.api["workers_dev"] === false)
-  throw new Error(
-    "Automatic API origin requires workers_dev; configure a custom API_URL or enable workers_dev.",
-  );
 if (
   db.database_id &&
   !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(db.database_id)
@@ -54,23 +149,12 @@ if (kv.id && !/^[a-f0-9]{32}$/i.test(kv.id))
   throw new Error("Invalid configured KV ID");
 const branch = process.env["WORKERS_CI_BRANCH"];
 if (!dryRun && branch && branch !== "main")
-  throw new Error(
-    "Deployment targets production only; use --dry-run for preview builds.",
-  );
+  throw new Error("Production deployment supports only the main branch.");
 const ciName = process.env["WRANGLER_CI_OVERRIDE_NAME"];
 if (ciName && ciName !== config.api.name)
   throw new Error(
     "Cloudflare connected Worker name must match apps/api/wrangler.jsonc name",
   );
-const account =
-  process.env["CLOUDFLARE_ACCOUNT_ID"] ??
-  (typeof config.api["account_id"] === "string"
-    ? config.api["account_id"]
-    : "");
-// Validate credentials before local staging, but never read cloud state during --dry-run.
-const cloud = dryRun
-  ? undefined
-  : new CloudResources(account, process.env["CLOUDFLARE_API_TOKEN"] ?? "");
 const staged = await mkdtemp(resolve(tmpdir(), "xboard-cloud-release-"));
 let phase = "local validation";
 try {
@@ -105,7 +189,18 @@ try {
     no_bundle: true,
     find_additional_modules: true,
     rules: [{ type: "CompiledWasm", globs: ["**/*.wasm"], fallthrough: false }],
-    vars: { ...vars },
+    vars: {
+      ...vars,
+      ENVIRONMENT: "production",
+      APP_URL: configuredOrigin ?? "",
+      API_URL: configuredOrigin ?? "",
+      ALLOWED_ORIGINS: [
+        ...new Set([
+          ...(configuredOrigin ? [configuredOrigin] : []),
+          ...customOrigins,
+        ]),
+      ].join(","),
+    },
     assets: { ...config.api.assets, directory: "assets" },
     d1_databases: [{ ...db, migrations_dir: "migrations" }],
     kv_namespaces: [{ ...kv }],
@@ -128,45 +223,24 @@ try {
   await verifyRelease(["worker", "assets"]);
   if (dryRun) {
     console.log(
-      `Cloud deployment dry run passed: D1 ${db.database_name}, KV ${config.api.name}-CACHE, Worker ${config.api.name} with unified static assets. No cloud requests or writes.`,
+      `Cloud deployment dry run passed: D1 ${db.database_name}, KV CACHE, Worker ${config.api.name} with unified static assets. No cloud requests or writes.`,
     );
   } else {
-    phase = "resource discovery";
-    // Resolve worker hostname before creating anything; an unconfigured account fails early.
-    const origin =
-      configuredOrigin ?? (await cloud!.workerOrigin(config.api.name));
-    phase = "resource provisioning";
-    const databaseId = await cloud!.database(db.database_name, db.database_id);
-    const namespaceId = await cloud!.namespace(
-      `${config.api.name}-CACHE`,
-      kv.id,
+    phase = "D1 discovery and creation";
+    const databaseId = await ensureDatabase(
+      db.database_name,
+      db.database_id,
+      configPath,
     );
     workerConfig.d1_databases[0]!.database_id = databaseId;
-    workerConfig.kv_namespaces[0]!.id = namespaceId;
-    Object.assign(workerConfig, {
-      account_id: account,
-      ...(configuredOrigin ? {} : { workers_dev: true }),
-    });
-    workerConfig.vars = {
-      ...vars,
-      ENVIRONMENT: "production",
-      APP_URL: origin,
-      API_URL: origin,
-      ALLOWED_ORIGINS: [...new Set([origin, ...customOrigins])].join(","),
-    };
     await saveConfig();
     await mkdir(resolve(root, "build"), { recursive: true });
     const state = {
       version: 1,
-      account_id: account,
       database_name: db.database_name,
       database_id: databaseId,
-      namespace_id: namespaceId,
-      worker: { name: config.api.name, url: origin },
-      api: origin,
-      user: origin,
-      admin: origin + "/admin/",
-      app_url: origin,
+      worker: { name: config.api.name },
+      ...(configuredOrigin ? { origin: configuredOrigin } : {}),
       release_sha256: createHash("sha256")
         .update(await readFile(resolve(root, "build/release.json")))
         .digest("hex"),
@@ -217,7 +291,7 @@ try {
       deployed_at: new Date().toISOString(),
     });
     console.log(
-      `Deployment complete. User: ${origin} Admin: ${origin}/admin/ API: ${origin}`,
+      "Deployment complete. Open the Worker URL printed by Wrangler above; the administrator page is /admin/.",
     );
     console.log(
       "First administrator: add runtime Secrets ADMIN_EMAIL and ADMIN_PASSWORD to the API Worker, then sign in once at the admin URL. Existing administrators are never overwritten.",
