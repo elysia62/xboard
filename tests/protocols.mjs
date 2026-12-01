@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Miniflare } from "miniflare";
 import { statements } from "./sql.mjs";
+import { seedSite } from "./site-fixture.mjs";
 import {
   initSync,
   ss2022_user_key,
@@ -50,9 +51,6 @@ const mf = new Miniflare({
   kvNamespaces: ["CACHE"],
   bindings: {
     ENVIRONMENT: "development",
-    APP_URL: "https://panel.test",
-    API_URL: "https://api.test",
-    ALLOWED_ORIGINS: "https://panel.test",
     NODE_TOKEN: nodeToken,
   },
   outboundService: () => {
@@ -97,6 +95,7 @@ try {
         d.prepare(q),
       ),
     );
+  await seedSite(d, { allowed_origins: ["https://panel.test"] });
   await run(
     "INSERT INTO v2_server_group(id,name) VALUES(1,'Authorized'),(2,'Other')",
   );

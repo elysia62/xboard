@@ -134,9 +134,6 @@ try {
     kvPersist: join(temp, "kv"),
     bindings: {
       ENVIRONMENT: "development",
-      APP_URL: userOrigin,
-      API_URL: userOrigin,
-      ALLOWED_ORIGINS: userOrigin,
     },
     outboundService: (request) => {
       external.push(request.url);

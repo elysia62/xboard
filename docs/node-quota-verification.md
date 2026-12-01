@@ -46,7 +46,7 @@ node tests/node-operations.mjs --browser
 bun run preflight --artifacts
 ```
 
-浏览器回归已加入 CI。生产 Cloudflare、指定节点发行版本和已下载客户端配置的实际行为仍未验收。
+浏览器回归脚本已提供。生产 Cloudflare、指定节点发行版本和已下载客户端配置的实际行为仍未验收。
 
 ## 本地提交状态
 

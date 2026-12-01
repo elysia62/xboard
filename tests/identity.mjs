@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { Miniflare } from "miniflare";
 import { statements } from "./sql.mjs";
+import { seedSite } from "./site-fixture.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const temporary = await mkdtemp(join(tmpdir(), "xboard-identity-"));
@@ -66,9 +67,6 @@ try {
   };
   const bindings = {
     ENVIRONMENT: "production",
-    APP_URL: "https://panel.test",
-    API_URL: "https://api.test",
-    ALLOWED_ORIGINS: "https://panel.test",
     EMAIL_VERIFY_REQUIRED: "true",
     MAIL_FROM: "Xboard <identity@example.test>",
     RESEND_API_KEY: "re_fixture_never_real",
@@ -143,6 +141,7 @@ try {
     for (let i = 0; i < sql.length; i += 40)
       await db.batch(sql.slice(i, i + 40).map((value) => db.prepare(value)));
   }
+  await seedSite(db, { allowed_origins: ["https://panel.test"] });
   const query = (sql, ...values) =>
     db
       .prepare(sql)

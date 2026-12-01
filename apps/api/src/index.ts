@@ -37,6 +37,8 @@ import { knowledgeRoutes } from "./modules/knowledge";
 import { userTrafficRoutes, adminTrafficRoutes } from "./modules/traffic-reset";
 import { scheduled } from "./jobs/scheduler";
 import { serveAssets } from "./web-assets";
+import { resolveSiteSettings, subscriptionPath } from "@xboard/contracts";
+import { siteSettings } from "./lib/site-settings";
 
 const app = new Hono<AppEnv>();
 app.use("*", async (c, next) => {
@@ -45,18 +47,33 @@ app.use("*", async (c, next) => {
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Referrer-Policy", "no-referrer");
   c.header("X-Frame-Options", "DENY");
+  await next();
+});
+app.use("*", async (c, next) => {
+  const url = new URL(c.req.url);
+  const api = url.pathname === "/api" || url.pathname.startsWith("/api/");
+  if (!api) {
+    // Built-in pages and asset paths cannot be subscription prefixes. Keep
+    // those available even when the database is temporarily unavailable.
+    try {
+      subscriptionPath(url.pathname.split("/")[1]);
+    } catch {
+      return serveAssets(c.req.raw, c.env);
+    }
+  }
   c.header("Cache-Control", "no-store");
+  const site = resolveSiteSettings(await siteSettings(c.env), url.origin);
+  c.set("site", site);
+  const prefix = "/" + site.subscribe_path;
+  if (!api && url.pathname !== prefix && !url.pathname.startsWith(prefix + "/"))
+    return serveAssets(c.req.raw, c.env);
   await next();
 });
 app.use(
   "*",
   cors({
     origin: (origin, c) =>
-      (c.env as Env).ALLOWED_ORIGINS.split(",")
-        .map((s) => s.trim())
-        .includes(origin)
-        ? origin
-        : "",
+      c.get("site").allowed_origins.includes(origin) ? origin : "",
     credentials: true,
     allowMethods: ["GET", "POST", "OPTIONS"],
     allowHeaders: [
@@ -93,12 +110,7 @@ app.use("*", async (c, next) => {
 app.use("*", async (c, next) => {
   if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
     const origin = c.req.header("origin");
-    if (
-      origin &&
-      !c.env.ALLOWED_ORIGINS.split(",")
-        .map((s) => s.trim())
-        .includes(origin)
-    )
+    if (origin && !c.get("site").allowed_origins.includes(origin))
       throw new ApiError(403, "请求来源不受信任");
     if (
       !origin &&
@@ -244,25 +256,7 @@ app.onError((error, c) => {
 });
 export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext) {
-    const url = new URL(request.url);
-    const path = url.pathname;
-    // Resolve the deployed hostname per request; never mutate shared bindings or
-    // trust Origin/forwarded headers when deriving subscription URLs and CORS.
-    const origin = env.APP_URL || env.API_URL || url.origin;
-    const requestEnv = {
-      ...env,
-      APP_URL: env.APP_URL || origin,
-      API_URL: env.API_URL || origin,
-      ALLOWED_ORIGINS: env.ALLOWED_ORIGINS || origin,
-    };
-    const shortPrefix = "/" + (env.SUBSCRIBE_PATH ?? "s");
-    // API and Cron share this Worker with both frontends; no cross-Worker proxy.
-    return path === "/api" ||
-      path.startsWith("/api/") ||
-      path === shortPrefix ||
-      path.startsWith(shortPrefix + "/")
-      ? app.fetch(request, requestEnv, ctx)
-      : serveAssets(request, requestEnv);
+    return app.fetch(request, env, ctx);
   },
   scheduled: (_event: ScheduledController, env: Env, ctx: ExecutionContext) =>
     ctx.waitUntil(scheduled(env)),

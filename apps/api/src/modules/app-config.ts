@@ -5,7 +5,10 @@ import { ApiError, body, db, digest } from "../lib";
 import { registrationPolicy } from "./registration";
 import { verificationRequired } from "./mail";
 
-export async function appConfiguration(env: Env): Promise<AppConfig> {
+export async function appConfiguration(
+  env: Env,
+  appUrl: string,
+): Promise<AppConfig> {
   const row = await db(env).first<{ value: string }>(
     "SELECT value FROM v2_settings WHERE key='client_app'",
   );
@@ -15,7 +18,7 @@ export async function appConfiguration(env: Env): Promise<AppConfig> {
         revision: 1,
         app_name: "Xboard Edge",
         app_description: "",
-        app_url: env.APP_URL.startsWith("https://") ? env.APP_URL : "",
+        app_url: appUrl.startsWith("https://") ? appUrl : "",
         logo: "",
         tos_url: "",
         privacy_policy_url: "",
@@ -26,7 +29,7 @@ export async function appConfiguration(env: Env): Promise<AppConfig> {
 }
 export const appConfigAdminRoutes = new Hono<AppEnv>();
 appConfigAdminRoutes.get("/app/fetch", async (c) =>
-  c.json({ data: await appConfiguration(c.env) }),
+  c.json({ data: await appConfiguration(c.env, c.get("site").app_url) }),
 );
 appConfigAdminRoutes.post("/app/save", async (c) => {
   const input = await body(c, appConfigInput),
@@ -63,7 +66,7 @@ appClientRoutes.use("*", async (c, next) => {
   await next();
 });
 appClientRoutes.get("/app/getConfig", async (c) => {
-  const config = await appConfiguration(c.env),
+  const config = await appConfiguration(c.env, c.get("site").app_url),
     registration = await registrationPolicy(c.env);
   const result = {
     app_info: {
@@ -98,7 +101,7 @@ appClientRoutes.get("/app/getConfig", async (c) => {
   });
 });
 appClientRoutes.get("/app/getVersion", async (c) => {
-  const config = await appConfiguration(c.env),
+  const config = await appConfiguration(c.env, c.get("site").app_url),
     ua = c.req.header("user-agent") ?? "";
   const value = /(?:tidalab|tunnelab)\/4\.0\.0/i.test(ua)
     ? ua.includes("Win64")

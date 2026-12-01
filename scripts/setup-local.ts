@@ -13,14 +13,7 @@ try {
       crypto.getRandomValues(new Uint8Array(32)),
     ).toString("hex");
     await file.writeFile(
-      [
-        "ENVIRONMENT=development",
-        "APP_URL=http://localhost:5173",
-        "API_URL=http://localhost:8787",
-        "ALLOWED_ORIGINS=http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174",
-        `NODE_TOKEN=${token}`,
-        "",
-      ].join("\n"),
+      ["ENVIRONMENT=development", `NODE_TOKEN=${token}`, ""].join("\n"),
     );
     console.log("Created apps/api/.dev.vars with a random local node token.");
   } finally {

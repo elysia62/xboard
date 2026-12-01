@@ -311,8 +311,9 @@ throw new Error('Unexpected Wrangler command');
       assert.equal(runtime.d1_databases[0].database_id, databaseId);
       assert.deepEqual(runtime.kv_namespaces, [{ binding: "CACHE" }]);
       assert.equal(runtime.account_id, undefined);
-      for (const key of ["APP_URL", "API_URL", "ALLOWED_ORIGINS"])
-        assert.equal(runtime.vars[key], "");
+      assert.deepEqual(runtime.vars, {});
+      assert.equal(runtime.assets.run_worker_first, true);
+      assert.equal(runtime.workers_dev, true);
       assert.match(output, /https:\/\/xboard\.fixture-team\.workers\.dev/);
       assert.equal((await remote()).kv[0].title, "xboard-cache");
       assert.equal((await remote()).uploads, 1);
@@ -524,46 +525,6 @@ throw new Error('Unexpected Wrangler command');
       );
       await deploy(["--unknown"], {}, /Usage:/);
       assert.deepEqual(await events(), []);
-    },
-  );
-  await check(
-    "invalid or split explicit origins fail locally while an exact custom origin is retained",
-    async () => {
-      for (const vars of [
-        { APP_URL: "http://panel.valid-domain.dev" },
-        { API_URL: "https://panel.valid-domain.dev/path" },
-        { ALLOWED_ORIGINS: "https://panel.valid-domain.dev," },
-        {
-          APP_URL: "https://panel.valid-domain.dev",
-          API_URL: "https://api.valid-domain.dev",
-        },
-      ])
-        await withConfig(
-          (config) => Object.assign(config.vars, vars),
-          async () => {
-            await deploy([], {}, /Invalid configured|same Worker origin/);
-            assert.deepEqual(await events(), []);
-          },
-        );
-      await withConfig(
-        (config) =>
-          Object.assign(config.vars, {
-            APP_URL: "https://panel.valid-domain.dev",
-            API_URL: "https://panel.valid-domain.dev",
-            ALLOWED_ORIGINS: "https://panel.valid-domain.dev",
-          }),
-        async () => {
-          await deploy();
-          const runtime = (await events()).at(-1)!.config;
-          assert.equal(runtime.vars.API_URL, "https://panel.valid-domain.dev");
-          assert.equal(
-            JSON.parse(
-              await readFile(join(fixture, "build/deployment.json"), "utf8"),
-            ).origin,
-            "https://panel.valid-domain.dev",
-          );
-        },
-      );
     },
   );
   await check(

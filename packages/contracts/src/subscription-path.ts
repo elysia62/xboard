@@ -1,8 +1,9 @@
-// Shared by runtime URL generation and deployment preflight. No request state.
+// Shared by runtime routing, settings validation and URL generation.
 const reserved = new Set([
   "api",
   "admin",
   "assets",
+  "cdn-cgi",
   "login",
   "register",
   "forgot-password",
@@ -26,7 +27,7 @@ export function subscriptionPath(value: unknown = "s"): string {
     reserved.has(value)
   )
     throw new Error(
-      "SUBSCRIBE_PATH must be a non-reserved lowercase path segment (1–32 characters)",
+      "Subscription path must be a non-reserved lowercase path segment (1–32 characters)",
     );
   return value;
 }

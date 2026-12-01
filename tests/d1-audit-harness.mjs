@@ -5,6 +5,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { Miniflare } from "miniflare";
 import { statements } from "./sql.mjs";
+import { seedSite } from "./site-fixture.mjs";
 
 /** Test-only wrapper around the real release bundle. Product SQL and migrations
  * execute unchanged; D1 metadata excludes optional read-only EXPLAIN diagnostics. */
@@ -73,9 +74,6 @@ export default { async fetch(request, env, ctx) {
     kvNamespaces: ["CACHE"],
     bindings: {
       ENVIRONMENT: "development",
-      APP_URL: "https://panel.test",
-      API_URL: "https://api.test",
-      ALLOWED_ORIGINS: "https://panel.test",
       NODE_TOKEN: token,
     },
     outboundService: () => {
@@ -96,6 +94,7 @@ export default { async fetch(request, env, ctx) {
           (sql) => db.prepare(sql),
         ),
       );
+    await seedSite(db, { allowed_origins: ["https://panel.test"] });
     const run = (sql, ...values) =>
       db
         .prepare(sql)

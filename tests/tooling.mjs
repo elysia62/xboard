@@ -95,18 +95,13 @@ const prod = {
   name: "fixture-api",
   main: "src/index.ts",
   compatibility_date: "2026-11-17",
-  vars: {
-    ENVIRONMENT: "production",
-    APP_URL: "https://panel.valid-domain.dev",
-    API_URL: "https://panel.valid-domain.dev",
-    ALLOWED_ORIGINS: "https://panel.valid-domain.dev",
-  },
+  vars: {},
   assets: {
     directory: "../web/dist",
     binding: "ASSETS",
     html_handling: "none",
     not_found_handling: "none",
-    run_worker_first: ["/api", "/api/*", "/admin", "/s", "/s/*"],
+    run_worker_first: true,
   },
   d1_databases: [
     {
@@ -212,7 +207,7 @@ if(args[0]==='d1' && args[1]==='export') fs.writeFileSync(at('--output'),process
   await put("node_modules/.bin/wrangler", fake);
 
   await check(
-    "automatic bindings and origins pass production checks; split deployment targets are rejected",
+    "automatic bindings and empty vars pass production checks; split deployment targets are rejected",
     async () => {
       await run("preflight.ts");
       await record();
@@ -269,20 +264,6 @@ if(args[0]==='d1' && args[1]==='export') fs.writeFileSync(at('--output'),process
         error: /worker artifacts changed/,
       });
       await put("build/worker/index.js", original);
-      for (const bad of [
-        "https://panel.valid-domain.dev/path",
-        "https://user:pass@panel.valid-domain.dev",
-        "https://127.0.0.1",
-        "https://panel.valid-domain.dev:8443",
-      ]) {
-        await put("apps/api/wrangler.jsonc", {
-          ...prod,
-          vars: { ...prod.vars, APP_URL: bad },
-        });
-        await run("preflight.ts", ["--production"], {
-          error: /HTTPS production origins/,
-        });
-      }
       await put("apps/api/wrangler.jsonc", {
         ...prod,
         d1_databases: [{ ...prod.d1_databases[0], database_id: "invalid" }],
@@ -301,54 +282,23 @@ if(args[0]==='d1' && args[1]==='export') fs.writeFileSync(at('--output'),process
         assets: { ...prod.assets, run_worker_first: ["/admin"] },
       });
       await run("preflight.ts", [], { error: /Worker assets/ });
-      await put("apps/api/wrangler.jsonc", {
-        ...prod,
-        vars: { ...prod.vars, API_URL: "https://other.valid-domain.dev" },
-      });
-      await run("preflight.ts", ["--production"], {
-        error: /same Worker origin/,
-      });
-      await run("deploy-cloud.ts", ["--dry-run"], {
-        error: /sources\/configuration changed/,
-      });
       await put("apps/api/wrangler.jsonc", prod);
       await run("preflight.ts", ["--production"]);
     },
   );
   await check(
-    "subscription prefix rejects reserved paths and requires matching Worker routes",
+    "database-configured routes require all requests to enter the Worker",
     async () => {
-      for (const prefix of [
-        "",
-        "/s",
-        "S",
-        "s/t",
-        "api",
-        "admin",
-        "assets",
-        "subscription",
-        "s?x",
-        "a".repeat(33),
-      ]) {
+      for (const routing of [false, ["/api", "/api/*", "/s", "/s/*"], ["*"]]) {
         await put("apps/api/wrangler.jsonc", {
           ...prod,
-          vars: { ...prod.vars, SUBSCRIBE_PATH: prefix },
+          assets: { ...prod.assets, run_worker_first: routing },
         });
-        await run("preflight.ts", [], { error: /SUBSCRIBE_PATH/ });
+        await run("preflight.ts", [], { error: /run_worker_first:true/ });
       }
-      const custom = {
-        ...prod,
-        vars: { ...prod.vars, SUBSCRIBE_PATH: "feed" },
-      };
-      await put("apps/api/wrangler.jsonc", custom);
-      await run("preflight.ts", [], { error: /Worker assets/ });
-      custom.assets = {
-        ...prod.assets,
-        run_worker_first: ["/api", "/api/*", "/admin", "/feed", "/feed/*"],
-      };
-      await put("apps/api/wrangler.jsonc", custom);
-      await run("preflight.ts");
       await put("apps/api/wrangler.jsonc", prod);
+      await run("preflight.ts");
+      assert.deepEqual(prod.vars, {});
     },
   );
   await check(
@@ -383,6 +333,8 @@ if(args[0]==='d1' && args[1]==='export') fs.writeFileSync(at('--output'),process
       assert.equal(call.config.main, "worker/index.js");
       assert.equal(call.config.assets.directory, "assets");
       assert.equal(call.config.assets.binding, "ASSETS");
+      assert.equal(call.config.assets.run_worker_first, true);
+      assert.deepEqual(call.config.vars, {});
       await assert.rejects(
         stat(dirname(call.args[call.args.indexOf("--config") + 1])),
         { code: "ENOENT" },
@@ -471,7 +423,7 @@ if(args[0]==='d1' && args[1]==='export') fs.writeFileSync(at('--output'),process
       );
       assert.match(
         await readFile(join(fixture, "apps/api/.dev.vars"), "utf8"),
-        /NODE_TOKEN=[0-9a-f]{64}/,
+        /^ENVIRONMENT=development\nNODE_TOKEN=[0-9a-f]{64}\n$/,
       );
       const schema = await readFile(
         join(fixture, "packages/database/schema.sql"),

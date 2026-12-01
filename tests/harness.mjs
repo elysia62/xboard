@@ -13,7 +13,16 @@ export const digest = (s) => createHash("sha256").update(s).digest("hex");
 export async function harness(
   count = 6,
   bindings = {},
-  { assets = false, outboundService } = {},
+  {
+    assets = false,
+    outboundService,
+    site = {
+      app_url: "https://panel.test",
+      api_url: "https://api.test",
+      allowed_origins: ["https://panel.test", "https://admin.test"],
+      subscribe_path: "s",
+    },
+  } = {},
 ) {
   const build = fileURLToPath(new URL("../build/worker/", import.meta.url));
   const files = (await readdir(build)).filter((n) =>
@@ -35,14 +44,13 @@ export async function harness(
     ...(assets ? { serviceBindings: { ASSETS: await createAssets() } } : {}),
     d1Databases: ["DB"],
     kvNamespaces: ["CACHE"],
-    bindings: {
-      ENVIRONMENT: "development",
-      APP_URL: "https://panel.test",
-      API_URL: "https://api.test",
-      ALLOWED_ORIGINS: "https://panel.test,https://admin.test",
-      NODE_TOKEN: nodeToken,
-      ...bindings,
-    },
+    bindings: Object.fromEntries(
+      Object.entries({
+        ENVIRONMENT: "development",
+        NODE_TOKEN: nodeToken,
+        ...bindings,
+      }).filter(([, value]) => value !== undefined),
+    ),
     outboundService:
       outboundService ??
       (() => {
@@ -72,6 +80,11 @@ export async function harness(
       ),
     );
   }
+  if (site)
+    await run(
+      "UPDATE v2_settings SET value=? WHERE key='site'",
+      JSON.stringify(site),
+    );
   await run(
     "INSERT INTO v2_server_group(id,name) VALUES(1,'Assigned'),(2,'Custom')",
   );

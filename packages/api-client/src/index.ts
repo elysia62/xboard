@@ -134,6 +134,7 @@ export interface SiteConfig {
   email_whitelist_suffix?: string[];
 }
 export interface AdminConfig extends SiteConfig {
+  site: import("@xboard/contracts").SiteSettings;
   reset_traffic_method: ResetPolicy;
   server_push_interval: number;
   server_pull_interval: number;

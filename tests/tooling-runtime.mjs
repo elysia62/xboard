@@ -100,18 +100,13 @@ try {
     main: "src/index.ts",
     compatibility_date: "2026-11-17",
     preview_urls: false,
-    vars: {
-      ENVIRONMENT: "production",
-      APP_URL: "https://panel.valid-domain.dev",
-      API_URL: "https://panel.valid-domain.dev",
-      ALLOWED_ORIGINS: "https://panel.valid-domain.dev",
-    },
+    vars: {},
     assets: {
       directory: "../web/dist",
       binding: "ASSETS",
       html_handling: "none",
       not_found_handling: "none",
-      run_worker_first: ["/api", "/api/*", "/admin", "/s", "/s/*"],
+      run_worker_first: true,
     },
     d1_databases: [
       {
@@ -151,15 +146,28 @@ try {
   // Deliberate colliding static paths must never replace API or subscription handlers.
   await writeFile(join(dist, "api/v1/guest/comm/config"), "SHADOWED_API");
   await writeFile(join(dist, "api/v1/passport/auth/login"), "SHADOWED_LOGIN");
-  await mkdir(join(dist, "s"), { recursive: true });
-  await writeFile(join(dist, "s/not-a-token"), "SHADOWED_SUBSCRIPTION");
+  await mkdir(join(dist, "feed"), { recursive: true });
+  await writeFile(join(dist, "feed/not-a-token"), "SHADOWED_SUBSCRIPTION");
   const wrangler = join(root, "node_modules/.bin/wrangler");
   const dbConfig = join(fixture, "apps/api/wrangler.jsonc");
   const originalDb = join(fixture, "apps/api/.wrangler/state"),
     restoredDb = join(temp, "restored-db");
   await run(["bun", join(fixture, "scripts/generate-schema.ts")]);
   await run(["bun", join(fixture, "scripts/setup-local.ts")]);
-  // Local setup creates a dev override; this runtime deliberately exercises the explicit production fixture vars.
+  await run([
+    wrangler,
+    "d1",
+    "execute",
+    "DB",
+    "--local",
+    "--persist-to",
+    originalDb,
+    "--config",
+    dbConfig,
+    "--command",
+    `INSERT INTO v2_settings(key,value) VALUES('site','{"app_url":"","api_url":"","allowed_origins":[],"subscribe_path":"feed"}') ON CONFLICT(key) DO UPDATE SET value=excluded.value;`,
+  ]);
+  // Local setup creates a dev override; this runtime deliberately exercises the default production environment.
   await rm(join(fixture, "apps/api/.dev.vars"));
   const runtimeConfig = join(fixture, "apps/api/runtime.json");
   await writeFile(
@@ -309,7 +317,7 @@ try {
         .status,
       405,
     );
-    const subscription = await fetchLocal("/s/not-a-token");
+    const subscription = await fetchLocal("/feed/not-a-token");
     assert.equal(subscription.status, 403);
     assert.ok((await subscription.json()).error);
     const guest = await fetchLocal("/api/v1/guest/comm/config");
@@ -319,7 +327,7 @@ try {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        origin: "https://panel.valid-domain.dev",
+        origin: address,
       },
       body: "{}",
     });

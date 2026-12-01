@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Miniflare } from "miniflare";
 import { statements } from "./sql.mjs";
+import { seedSite } from "./site-fixture.mjs";
 import {
   initSync,
   hash_password,
@@ -48,9 +49,6 @@ const mf = new Miniflare({
   d1Persist: temporary,
   bindings: {
     ENVIRONMENT: "development",
-    APP_URL: "https://panel.test",
-    API_URL: "https://api.test",
-    ALLOWED_ORIGINS: "https://panel.test",
     NODE_TOKEN: nodeToken,
   },
   outboundService: () => {
@@ -99,6 +97,7 @@ try {
         d.prepare(sql),
       ),
     );
+  await seedSite(d, { allowed_origins: ["https://panel.test"] });
   await run(
     "INSERT INTO v2_server_group(id,name) VALUES(1,'Assigned'),(2,'Custom')",
   );

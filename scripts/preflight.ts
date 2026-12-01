@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { apiConfig, exists, isPlaceholder, root } from "./common";
 import { verifyRelease } from "./artifacts";
-import { subscriptionPath } from "../packages/contracts/src/subscription-path";
 
 export interface ApiConfiguration {
   name: string;
@@ -24,31 +23,19 @@ export interface AssetConfiguration {
   binding: "ASSETS";
   html_handling: "none";
   not_found_handling: "none";
-  run_worker_first: string[];
+  run_worker_first: true;
 }
 function validateAssets(
   value: unknown,
   directory: string,
-  prefix: string,
 ): asserts value is AssetConfiguration {
-  const requiredWorkerRoutes = [
-    "/api",
-    "/api/*",
-    "/admin",
-    `/${prefix}`,
-    `/${prefix}/*`,
-  ];
   if (
     !object(value) ||
     value["directory"] !== directory ||
     value["binding"] !== "ASSETS" ||
     value["html_handling"] !== "none" ||
     value["not_found_handling"] !== "none" ||
-    !Array.isArray(value["run_worker_first"]) ||
-    value["run_worker_first"].length !== requiredWorkerRoutes.length ||
-    !requiredWorkerRoutes.every((path) =>
-      (value["run_worker_first"] as unknown[]).includes(path),
-    ) ||
+    value["run_worker_first"] !== true ||
     Object.keys(value).some(
       (key) =>
         ![
@@ -61,7 +48,7 @@ function validateAssets(
     )
   )
     throw new Error(
-      "Worker assets must use the unified static directory, ASSETS binding, explicit none HTML/fallback handling, and API/admin/subscription worker-first routes matching SUBSCRIBE_PATH",
+      "Worker assets must use the unified static directory, ASSETS binding, explicit none HTML/fallback handling, and run_worker_first:true for database-configured routes",
     );
 }
 
@@ -78,28 +65,6 @@ function date(value: unknown): value is string {
     !Number.isNaN(Date.parse(value))
   );
 }
-export function productionOrigin(value: unknown): value is string {
-  if (typeof value !== "string" || isPlaceholder(value)) return false;
-  try {
-    const url = new URL(value);
-    return (
-      url.protocol === "https:" &&
-      value === url.origin &&
-      !url.username &&
-      !url.password &&
-      !url.port &&
-      url.hostname.includes(".") &&
-      !url.hostname.endsWith(".localhost") &&
-      !url.hostname.endsWith(".local") &&
-      !url.hostname.endsWith(".test") &&
-      !/^[\d.]+$/.test(url.hostname) &&
-      !url.hostname.startsWith("[")
-    );
-  } catch {
-    return false;
-  }
-}
-
 export async function publicBuildInputs(): Promise<void> {
   // Vite automatically loads these files. Their values are not inspected or copied;
   // both frontends use same-origin API requests in the single Worker.
@@ -139,7 +104,6 @@ export async function configurations(production = false): Promise<{
     );
   }
   // The root file lets Cloudflare Git Builds discover this monorepo's Worker.
-  const prefix = subscriptionPath(api["vars"]["SUBSCRIBE_PATH"]);
   const discoveryPath = resolve(root, "wrangler.jsonc");
   if (await exists(discoveryPath)) {
     const discovery: unknown = Bun.JSONC.parse(
@@ -153,9 +117,9 @@ export async function configurations(production = false): Promise<{
       throw new Error(
         "Root wrangler.jsonc discovery name must match the Worker; main must be build/worker/index.js",
       );
-    validateAssets(discovery["assets"], "apps/web/dist", prefix);
+    validateAssets(discovery["assets"], "apps/web/dist");
   }
-  validateAssets(api["assets"], "../web/dist", prefix);
+  validateAssets(api["assets"], "../web/dist");
   if (
     api["build"] ||
     api["env"] ||
@@ -196,36 +160,6 @@ export async function configurations(production = false): Promise<{
     throw new Error("Store credentials as Wrangler Secrets, not vars");
   if (production) {
     await publicBuildInputs();
-    const vars = api["vars"];
-    if (
-      vars["ENVIRONMENT"] !== "production" ||
-      (vars["APP_URL"] !== "" && !productionOrigin(vars["APP_URL"])) ||
-      (vars["API_URL"] !== "" && !productionOrigin(vars["API_URL"])) ||
-      typeof vars["ALLOWED_ORIGINS"] !== "string"
-    )
-      throw new Error(
-        "Configure real HTTPS production origins (without paths, ports, credentials or placeholders), or leave them empty for same-origin hosting",
-      );
-    if (
-      vars["APP_URL"] &&
-      vars["API_URL"] &&
-      vars["APP_URL"] !== vars["API_URL"]
-    )
-      throw new Error("APP_URL and API_URL must use the same Worker origin");
-    const origins =
-      vars["ALLOWED_ORIGINS"] === "" ? [] : vars["ALLOWED_ORIGINS"].split(",");
-    const origin = vars["APP_URL"] || vars["API_URL"];
-    if (
-      origins.some((origin) => !productionOrigin(origin)) ||
-      (origins.length > 0 &&
-        typeof origin === "string" &&
-        origin !== "" &&
-        !origins.includes(origin)) ||
-      new Set(origins).size !== origins.length
-    )
-      throw new Error(
-        "ALLOWED_ORIGINS must list distinct, exact HTTPS origins including the shared Worker APP_URL",
-      );
     if (
       db[0]["database_id"] !== undefined &&
       (typeof db[0]["database_id"] !== "string" ||

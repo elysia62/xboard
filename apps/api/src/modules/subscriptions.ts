@@ -270,7 +270,7 @@ subscriptionRoutes.get("/subscribe", (c) => subscribe(c, c.req.query("token")));
 
 export const shortSubscriptionRoutes = new Hono<AppEnv>();
 shortSubscriptionRoutes.use("*", async (c, next) => {
-  const prefix = "/" + subscriptionPath(c.env.SUBSCRIBE_PATH);
+  const prefix = "/" + subscriptionPath(c.get("site").subscribe_path);
   const path = new URL(c.req.url).pathname;
   if (path !== prefix && !path.startsWith(prefix + "/")) return next();
   // Examine the raw path, not decoded Hono parameters. Encoded separators and
@@ -303,9 +303,9 @@ userSubscriptionRoutes.get("/getSubscribe", (c) =>
   c.json({
     data: {
       subscribe_url: subscriptionUrl(
-        c.env.API_URL,
+        c.get("site").api_url,
         c.get("user").token,
-        c.env.SUBSCRIBE_PATH,
+        c.get("site").subscribe_path,
       ),
       uuid: c.get("user").uuid,
       transfer_enable: c.get("user").transfer_enable,

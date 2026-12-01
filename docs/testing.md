@@ -33,7 +33,7 @@ bun run preflight --artifacts
 `bun run build` 会准备工具链、冻结安装依赖，并执行 Schema 检查、Rust 单元测试、Clippy 和完整构建。开发时 `bun run test` 会构建 WASM、检查类型、打包 Worker 并运行 Rust / 业务回归。发布验收用上面的 build 一次流程；不要在验证冻结产物期间编辑源码。单独检查格式：
 
 ```sh
-bunx prettier --check apps packages scripts tests docs README.md package.json wrangler.jsonc .github
+bunx prettier --check apps packages scripts tests docs README.md package.json wrangler.jsonc
 cargo fmt --all -- --check
 ```
 
@@ -119,10 +119,10 @@ SOCKS5 与 HTTP/HTTPS 使用 `test:basic-proxies`、`test:basic-proxies-contract
 
 ## 节点高级配置
 
-`bun run test:node-config-contracts` 检查原生配置边界、标签引用、链路循环、参数资源上限和证书模式；`bun run test:node-config` 检查 V1/V2 下发、权限隔离、父子继承、复制、清空及 ETag。两套已加入 `test:integration`，导入用例也纳入 `test:import`；`test:node-config-browser` 验证草稿锁定、取消与清空、移动端编辑和错误内容隔离，并纳入 CI。配置的实际内核解析、证书签发与热更新需节点侧验收，详见 [节点高级配置](node-custom-config.md)。
+`bun run test:node-config-contracts` 检查原生配置边界、标签引用、链路循环、参数资源上限和证书模式；`bun run test:node-config` 检查 V1/V2 下发、权限隔离、父子继承、复制、清空及 ETag。两套已加入 `test:integration`，导入用例也纳入 `test:import`；`test:node-config-browser` 验证草稿锁定、取消与清空、移动端编辑和错误内容隔离。配置的实际内核解析、证书签发与热更新需节点侧验收，详见 [节点高级配置](node-custom-config.md)。
 
-本轮 Surge/Stash 模板：75 项 Rust 测试、Clippy、TypeScript、完整构建、Schema 与产物预检通过。单一 WASM 一致性检查通过；模板原有两套、新增 apple-templates 和 client-operations 使用真实编译 Worker/WASM + Node SQLite/Map 离线适配器通过。此环境无法监听端口，真实 workerd/D1/KV、浏览器和 Surge/Stash 终端尚未运行，CI 已增加对应浏览器入口。
+本轮 Surge/Stash 模板：75 项 Rust 测试、Clippy、TypeScript、完整构建、Schema 与产物预检通过。单一 WASM 一致性检查通过；模板原有两套、新增 apple-templates 和 client-operations 使用真实编译 Worker/WASM + Node SQLite/Map 离线适配器通过。此环境无法监听端口，真实 workerd/D1/KV、浏览器和 Surge/Stash 终端尚未运行；对应浏览器测试脚本已提供。
 
-短订阅专项在默认 s 和自定义 feed 前缀下通过离线 Worker/WASM/SQLite/静态文件回归，原有 Worker 鉴权及知识库回归通过；14 组发布工具隔离场景、8 组模拟云部署场景通过，无云端写入。真实运行时/浏览器保留 CI 入口，当前环境未执行。
+短订阅专项在默认 s 和自定义 feed 前缀下通过离线 Worker/WASM/SQLite/静态文件回归，原有 Worker 鉴权及知识库回归通过；14 组发布工具隔离场景、8 组模拟云部署场景通过，无云端写入。真实运行时/浏览器测试脚本已提供，当前环境未执行。
 
 知识库复核补充 Unicode 搜索一致性、受限内容隔离、删除编号不复用和旧编辑请求保护。类型检查、构建与 Schema/产物预检通过；接口及短订阅使用编译后的 Worker、实际 WASM 与 Node SQLite/Map 离线回归通过。14 组工具测试及完整 Schema 的 SQLite 导出/规范化/恢复验证通过：删除编号 9001 后恢复，新文章编号为 9002。真实 D1 备份恢复套件已增加相同断言；本环境未执行真实 workerd 和浏览器验收。

@@ -669,6 +669,7 @@ CREATE INDEX notices_popup_order ON v2_notice(sort,id DESC) WHERE deleted_at IS 
 -- Initial policy metadata is seeded before revision triggers are installed.
 INSERT INTO revisions(key,value) VALUES ('nodes',1),('settings',1),('subscription_templates',1);
 INSERT INTO v2_settings(key,value) VALUES
+  ('site','{"app_url":"","api_url":"","allowed_origins":[],"subscribe_path":"s"}'),
   ('site_name','"Xboard Edge"'),
   ('registration_open','true'),
   ('reset_traffic_method','"monthly"'),

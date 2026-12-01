@@ -72,7 +72,11 @@ knowledgeRoutes.get("/knowledge/fetch", async (c) => {
   if (rows.length > 2000)
     throw new ApiError(422, "目录过大，请按语言和分类缩小查询范围");
   const url = active
-    ? subscriptionUrl(c.env.API_URL, u.token, c.env.SUBSCRIBE_PATH)
+    ? subscriptionUrl(
+        c.get("site").api_url,
+        u.token,
+        c.get("site").subscribe_path,
+      )
     : "";
   const values = rows.length ? await settings(c.env) : {};
   const replacements: Record<string, string> = {

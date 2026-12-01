@@ -73,7 +73,7 @@ Xboard JSON 导入读取节点顶层 `kernel_type`、`custom_outbounds`、`custo
 
 UniProxy、V2 及共用配置生成器的 WebSocket 下发采用相同顶层字段。空列表和 `cert_config:null` 会明确下发，HTTP ETag 随配置内容改变。Tidalab 接口不能表达这些参数，明确拒绝相应节点，防止静默遗漏。
 
-测试入口为 `test:node-config-contracts`、`test:node-config`、`test:node-config-browser` 和 `test:import`。浏览器套件已纳入 CI，覆盖草稿锁定、JSON 错误不回显凭据、取消编辑保留配置和移动端清空。
+测试入口为 `test:node-config-contracts`、`test:node-config`、`test:node-config-browser` 和 `test:import`。浏览器套件覆盖草稿锁定、JSON 错误不回显凭据、取消编辑保留配置和移动端清空。
 
 本轮通过 23 项有效输入、127 项拒绝场景和 16 种协议组合、类型检查、前后台/Worker 构建、Schema、产物预检和共享 WASM 一致性校验。导入器在 Wrangler 应用之前的完整离线段通过，包含 12 项新配置拒绝与敏感字段隔离；节点运营、多路复用和客户端接口离线回归通过。V2 独立套件启动真实 Miniflare 时因沙箱禁止监听端口而中止。
 

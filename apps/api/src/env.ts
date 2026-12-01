@@ -1,13 +1,10 @@
 import type { UserRow, ServerRow } from "@xboard/database";
+import type { SiteSettings } from "@xboard/contracts";
 export interface Env {
   ASSETS: Fetcher;
   DB: D1Database;
   CACHE: KVNamespace;
-  ENVIRONMENT: "development" | "production";
-  APP_URL: string;
-  API_URL: string;
-  SUBSCRIBE_PATH?: string;
-  ALLOWED_ORIGINS: string;
+  ENVIRONMENT?: "development" | "production";
   ADMIN_EMAIL?: string;
   ADMIN_PASSWORD?: string;
   NODE_TOKEN?: string;
@@ -20,6 +17,7 @@ export type NodeContext = ServerRow & { machine_auth?: MachineIdentity };
 export type AppEnv = {
   Bindings: Env;
   Variables: {
+    site: SiteSettings;
     user: UserRow;
     node: NodeContext;
     machine: MachineIdentity;

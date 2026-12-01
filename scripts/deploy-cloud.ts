@@ -9,7 +9,7 @@ import {
   outputDirectories,
   verifyRelease,
 } from "./artifacts";
-import { configurations, productionOrigin } from "./preflight";
+import { configurations } from "./preflight";
 import { root, run, writeJson } from "./common";
 
 // Use the repository's pinned Wrangler and its native authentication/account
@@ -111,35 +111,6 @@ const db = config.api.d1_databases.find((row) => row.binding === "DB")!,
   kv = config.api.kv_namespaces.find((row) => row.binding === "CACHE")!;
 if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(db.database_name))
   throw new Error("Invalid D1 database_name");
-const vars = config.api.vars;
-const hasOrigin = (value: unknown): boolean =>
-  value !== undefined && value !== "";
-for (const key of ["APP_URL", "API_URL"])
-  if (hasOrigin(vars[key]) && !productionOrigin(vars[key]))
-    throw new Error(`Invalid configured ${key}: use an exact HTTPS origin`);
-const suppliedOrigins =
-  typeof vars["ALLOWED_ORIGINS"] === "string"
-    ? vars["ALLOWED_ORIGINS"]
-      ? vars["ALLOWED_ORIGINS"].split(",")
-      : []
-    : [];
-if (
-  vars["ALLOWED_ORIGINS"] !== undefined &&
-  typeof vars["ALLOWED_ORIGINS"] !== "string"
-)
-  throw new Error("Invalid configured ALLOWED_ORIGINS");
-const customOrigins = suppliedOrigins;
-if (customOrigins.some((v) => !productionOrigin(v)))
-  throw new Error("Invalid configured ALLOWED_ORIGINS");
-const configuredApp = productionOrigin(vars["APP_URL"])
-  ? vars["APP_URL"]
-  : undefined;
-const configuredApi = productionOrigin(vars["API_URL"])
-  ? vars["API_URL"]
-  : undefined;
-if (configuredApp && configuredApi && configuredApp !== configuredApi)
-  throw new Error("APP_URL and API_URL must use the same Worker origin");
-const configuredOrigin = configuredApp ?? configuredApi;
 if (
   db.database_id &&
   !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(db.database_id)
@@ -189,18 +160,6 @@ try {
     no_bundle: true,
     find_additional_modules: true,
     rules: [{ type: "CompiledWasm", globs: ["**/*.wasm"], fallthrough: false }],
-    vars: {
-      ...vars,
-      ENVIRONMENT: "production",
-      APP_URL: configuredOrigin ?? "",
-      API_URL: configuredOrigin ?? "",
-      ALLOWED_ORIGINS: [
-        ...new Set([
-          ...(configuredOrigin ? [configuredOrigin] : []),
-          ...customOrigins,
-        ]),
-      ].join(","),
-    },
     assets: { ...config.api.assets, directory: "assets" },
     d1_databases: [{ ...db, migrations_dir: "migrations" }],
     kv_namespaces: [{ ...kv }],
@@ -240,7 +199,6 @@ try {
       database_name: db.database_name,
       database_id: databaseId,
       worker: { name: config.api.name },
-      ...(configuredOrigin ? { origin: configuredOrigin } : {}),
       release_sha256: createHash("sha256")
         .update(await readFile(resolve(root, "build/release.json")))
         .digest("hex"),

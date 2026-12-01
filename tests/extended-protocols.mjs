@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Miniflare } from "miniflare";
 import { statements } from "./sql.mjs";
+import { seedSite } from "./site-fixture.mjs";
 
 const temp = await mkdtemp(join(tmpdir(), "xboard-extended-protocols-"));
 const build = fileURLToPath(new URL("../build/worker/", import.meta.url));
@@ -34,9 +35,6 @@ const mf = new Miniflare({
   kvNamespaces: ["CACHE"],
   bindings: {
     ENVIRONMENT: "development",
-    APP_URL: "https://panel.test",
-    API_URL: "https://api.test",
-    ALLOWED_ORIGINS: "https://panel.test",
     NODE_TOKEN: nodeToken,
   },
   outboundService: () => {
@@ -88,6 +86,7 @@ try {
         (sql) => d.prepare(sql),
       ),
     );
+  await seedSite(d, { allowed_origins: ["https://panel.test"] });
   await run(
     "INSERT INTO v2_server_group(id,name) VALUES(1,'Extended'),(2,'Other')",
   );

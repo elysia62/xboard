@@ -6,13 +6,9 @@
 
 ## 配置前缀
 
-默认 `SUBSCRIBE_PATH` 为 `s`。改成 `feed` 时，同时修改：
+后台「系统设置」中的订阅路径默认为 `s`。保存为 `feed` 后，新地址为 `/feed/{token}`，无需修改部署配置或重新构建。固定站点地址、API 地址、额外跨域来源和订阅路径一起保存到 D1 的站点设置；地址留空时使用当前访问域名。
 
-1. `apps/api/wrangler.jsonc` 的 `vars.SUBSCRIBE_PATH` 为 `feed`。
-2. 该文件和根 `wrangler.jsonc` 的 `assets.run_worker_first` 均改为 `["/api", "/api/*", "/admin", "/feed", "/feed/*"]`。
-3. 执行完整构建及 `bun run preflight --artifacts`，再按既有流程发布。
-
-前缀是单个 1–32 字符的路径段，小写字母开头，后续只允许小写字母、数字、下划线和连字符，不带 `/`。API、后台、静态资源和已有用户页面路径保留，不能用作前缀。未设置变量时使用 `s`，空字符串报错。前缀与两份静态路由配置不一致时，构建和部署预检失败；避免静态同名文件绕过订阅处理。改变前缀后用户需要重新获取订阅地址，不保留旧前缀别名。此设置属于部署配置，不在管理端动态切换。
+前缀是单个 1–32 字符的路径段，小写字母开头，后续只允许小写字母、数字、下划线和连字符，不带 `/`。API、后台、静态资源和已有用户页面路径保留，不能用作前缀；空字符串报错。两份 Wrangler 配置均使用 `assets.run_worker_first: true`，由 Worker 读取当前设置并分发请求，静态同名文件不能绕过订阅处理。改变前缀后用户需要重新获取订阅地址，不保留旧前缀别名。
 
 ## 请求边界
 
@@ -22,10 +18,10 @@
 - 正常订阅与 304 使用 `private, no-store`，错误使用 `no-store`，并保持 `no-referrer`。错误正文和应用错误日志不输出令牌或原始 URL。
 - 无可用线路、无兼容协议或模板分组无法展开时，沿用 422，不生成纯直连配置。现有长 API 地址仍可作为 API 入口使用。
 
-上游 [routes/web.php](https://github.com/cedar2025/Xboard/blob/d826a3b32f73bde24acce2a3ab033c6538ce121d/routes/web.php) 同样将配置前缀和路径令牌交给订阅处理。本项目用部署变量配置前缀，明确拒绝路径/查询双令牌；不复刻上游所有 URL 设置或主题接口。
+上游 [routes/web.php](https://github.com/cedar2025/Xboard/blob/d826a3b32f73bde24acce2a3ab033c6538ce121d/routes/web.php) 同样将配置前缀和路径令牌交给订阅处理。本项目用后台站点设置配置前缀，明确拒绝路径/查询双令牌；不复刻上游所有 URL 设置或主题接口。
 
 ## 验证
 
-`node tests/short-subscriptions.mjs` 对默认和自定义前缀分别验证：短/长输出及响应头一致、格式别名和 UA、筛选、HEAD/304、CORS、令牌隔离与轮换、即时撤权、四种启用模板、SIP008 实时用量、知识库 URL、前端导航与静态资源分离。`--browser` 追加移动端展示、筛选、WASM 预览和重置流程，已纳入 CI。
+`node tests/short-subscriptions.mjs` 对默认和自定义前缀分别验证：短/长输出及响应头一致、格式别名和 UA、筛选、HEAD/304、CORS、令牌隔离与轮换、即时撤权、四种启用模板、SIP008 实时用量、知识库 URL、前端导航与静态资源分离。`--browser` 追加移动端展示、筛选、WASM 预览和重置流程。
 
-发布工具测试验证前缀格式、保留路径及静态路由一致性；真实 Wrangler 运行套件还包含静态文件与短订阅路径重名的情况。当前环境禁止监听本地端口，业务回归使用真实编译 Worker/WASM 加 Node SQLite/Map/静态文件适配器执行；这不等于 workerd/D1/KV、浏览器或云端运行验收。
+发布工具测试验证所有请求先进入 Worker；真实 Wrangler 运行套件使用 D1 配置的 `feed` 前缀，并包含静态文件与短订阅路径重名的情况。业务回归可使用编译 Worker/WASM 加 Node SQLite/Map/静态文件适配器执行；这不等于 workerd/D1/KV、浏览器或云端运行验收。

@@ -5,6 +5,7 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Miniflare } from "miniflare";
 import { statements } from "./sql.mjs";
+import { seedSite } from "./site-fixture.mjs";
 
 const build = fileURLToPath(new URL("../build/worker/", import.meta.url));
 const files = (await readdir(build)).filter((name) =>
@@ -76,9 +77,6 @@ const mf = new Miniflare({
   },
   bindings: {
     ENVIRONMENT: "development",
-    APP_URL: "https://panel.test",
-    API_URL: "https://api.test",
-    ALLOWED_ORIGINS: "https://panel.test",
   },
   outboundService: () => {
     throw new Error("WebSocket tests prohibit external requests");
@@ -160,6 +158,7 @@ try {
         db.prepare(sql),
       ),
     );
+  await seedSite(db, { allowed_origins: ["https://panel.test"] });
   const run = (sql, ...values) =>
     db
       .prepare(sql)

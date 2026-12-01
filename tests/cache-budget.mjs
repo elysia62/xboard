@@ -5,6 +5,7 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Miniflare } from "miniflare";
 import { statements } from "./sql.mjs";
+import { seedSite } from "./site-fixture.mjs";
 
 const build = fileURLToPath(new URL("../build/worker/", import.meta.url));
 const files = (await readdir(build)).filter((name) =>
@@ -71,9 +72,6 @@ const mf = new Miniflare({
   kvNamespaces: ["CACHE"],
   bindings: {
     ENVIRONMENT: "development",
-    APP_URL: "https://panel.test",
-    API_URL: "https://api.test",
-    ALLOWED_ORIGINS: "https://panel.test",
   },
   outboundService: () => {
     throw new Error("External requests are forbidden");
@@ -105,6 +103,7 @@ try {
         db.prepare(sql),
       ),
     );
+  await seedSite(db, { allowed_origins: ["https://panel.test"] });
   await run(
     "INSERT INTO v2_server_group(id,name) VALUES(1,'Member'),(2,'Other')",
   );

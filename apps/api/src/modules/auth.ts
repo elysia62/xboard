@@ -285,7 +285,7 @@ authRoutes.post("/auth/login", async (c) => {
     );
   setCookie(c, COOKIE, token, {
     httpOnly: true,
-    secure: c.env.ENVIRONMENT === "production",
+    secure: c.env.ENVIRONMENT !== "development",
     sameSite: "Lax",
     path: "/",
     maxAge: 604800,

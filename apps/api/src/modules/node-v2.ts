@@ -344,7 +344,7 @@ nodeV2Routes.post("/machine/status", async (c) => {
   return c.json({ data: true });
 });
 nodeV2Routes.on(["GET", "POST"], "/handshake", (c) => {
-  const endpoint = new URL("/api/v2/server/ws", c.env.API_URL);
+  const endpoint = new URL("/api/v2/server/ws", c.get("site").api_url);
   endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
   return c.json({ websocket: { enabled: true, ws_url: endpoint.toString() } });
 });

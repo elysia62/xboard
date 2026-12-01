@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Miniflare } from "miniflare";
 import { statements } from "./sql.mjs";
+import { seedSite } from "./site-fixture.mjs";
 import { serveWorker, createAssets, browserOptions } from "./worker-server.mjs";
 
 const temporary = await mkdtemp(join(tmpdir(), "xboard-machines-"));
@@ -40,9 +41,6 @@ const mf = new Miniflare({
   kvNamespaces: ["CACHE"],
   bindings: {
     ENVIRONMENT: "development",
-    APP_URL: "https://panel.test",
-    API_URL: "https://api.test",
-    ALLOWED_ORIGINS: "https://panel.test",
     NODE_TOKEN: globalToken,
   },
   outboundService: () => {
@@ -111,6 +109,7 @@ try {
         d.prepare(sql),
       ),
     );
+  await seedSite(d, { allowed_origins: ["https://panel.test"] });
   await run("INSERT INTO v2_server_group(id,name) VALUES(1,'Machines')");
   await run(
     `INSERT INTO v2_plan(id,name,group_id,transfer_enable) VALUES(1,'Machine fixture',1,1000000)`,

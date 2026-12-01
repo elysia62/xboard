@@ -11,6 +11,7 @@ import {
   tlsDnsName,
   serverPushInterval,
   serverPullInterval,
+  siteSettingsInput,
 } from "@xboard/contracts";
 import type { ServerRow } from "@xboard/database";
 import type { AppEnv } from "../env";
@@ -216,6 +217,7 @@ adminRoutes.get("/config/fetch", async (c) => {
   return c.json({
     data: {
       site_name: value.site_name ?? "Xboard Edge",
+      site: siteSettingsInput.parse(value.site ?? {}),
       reset_traffic_method: value.reset_traffic_method ?? "monthly",
       ...registration,
       ...intervalSettings(value),
@@ -228,6 +230,7 @@ adminRoutes.post("/config/save", async (c) => {
     c,
     z.strictObject({
       site_name: z.string().min(1).max(100),
+      site: siteSettingsInput.optional(),
       registration_open: z.boolean(),
       email_verify_required: z.boolean().optional(),
       reset_traffic_method: resetPolicy.optional(),

@@ -54,6 +54,14 @@ function SettingsForm({
     try {
       await api.post(ADMIN + "/config/save", {
         site_name: String(form.get("site_name")).trim(),
+        site: {
+          app_url: String(form.get("app_url") ?? "").trim(),
+          api_url: String(form.get("api_url") ?? "").trim(),
+          allowed_origins: String(form.get("allowed_origins") ?? "")
+            .split(/[\s,，]+/)
+            .filter(Boolean),
+          subscribe_path: String(form.get("subscribe_path") ?? "").trim(),
+        },
         registration_open: form.get("registration_open") === "on",
         email_verify_required: form.get("email_verify_required") === "on",
         reset_traffic_method: policy,
@@ -89,6 +97,53 @@ function SettingsForm({
               required
               minLength={1}
               maxLength={100}
+            />
+          </Field>
+          <Field
+            label="站点地址"
+            hint="留空使用当前访问域名。填写时使用完整 HTTPS 域名，不含路径。"
+          >
+            <Input
+              type="url"
+              name="app_url"
+              maxLength={2048}
+              defaultValue={config.site.app_url}
+              placeholder="https://panel.example.com"
+            />
+          </Field>
+          <Field
+            label="API 与订阅地址"
+            hint="留空使用当前访问域名。填写的域名需要绑定到本项目。"
+          >
+            <Input
+              type="url"
+              name="api_url"
+              maxLength={2048}
+              defaultValue={config.site.api_url}
+              placeholder="https://panel.example.com"
+            />
+          </Field>
+          <Field
+            label="额外跨域来源"
+            hint="通常留空。需要从其他站点调用 API 时，每行填写一个受信任的 HTTPS 域名；当前访问域名和上方站点地址自动允许。"
+          >
+            <textarea
+              name="allowed_origins"
+              rows={3}
+              defaultValue={config.site.allowed_origins.join("\n")}
+            />
+          </Field>
+          <Field
+            label="订阅路径"
+            hint="默认 s，即 /s/订阅令牌。修改后立即生效，原短订阅地址失效，用户需要重新导入订阅。"
+          >
+            <Input
+              name="subscribe_path"
+              required
+              minLength={1}
+              maxLength={32}
+              pattern={"[a-z][a-z0-9_\\-]{0,31}"}
+              defaultValue={config.site.subscribe_path}
             />
           </Field>
           <Field

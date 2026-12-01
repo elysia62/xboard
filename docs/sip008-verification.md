@@ -22,7 +22,7 @@ SIP008 测试覆盖原名、IPv6、公开端口、经典密码与插件参数、
 
 ## 待真实运行时验收
 
-默认 `node tests/sip008.mjs` 在 Miniflare 初始化时报 `listen EPERM 127.0.0.1`，因此不能把本次离线测试计作 workerd、D1/KV 或浏览器测试通过。前后台浏览器用例已扩展到现有 `tests/sip003-browser.mjs` 并沿用其 CI 入口，验证格式选择、预览 UUID/插件和 `subscription.json` 下载。
+默认 `node tests/sip008.mjs` 在 Miniflare 初始化时报 `listen EPERM 127.0.0.1`，因此不能把本次离线测试计作 workerd、D1/KV 或浏览器测试通过。前后台浏览器用例已扩展到现有 `tests/sip003-browser.mjs` ，验证格式选择、预览 UUID/插件和 `subscription.json` 下载。
 
 允许回环端口的环境中执行：
 

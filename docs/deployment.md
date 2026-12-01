@@ -22,7 +22,7 @@ Cloudflare Git 构建提供部署凭据，Wrangler 负责识别账号，无需�
 
 部署脚本按名称创建或复用 `xboard` D1，执行未应用的迁移，再发布 Worker。`CACHE` KV 由 Wrangler 自动创建、绑定，后续部署沿用已有绑定，无需回填资源 ID。[Wrangler 自动配置资源](https://developers.cloudflare.com/workers/wrangler/configuration/#automatic-provisioning)
 
-站点及订阅地址默认使用当前访问域名。部署完成后，打开 Wrangler 输出或 Cloudflare 控制台显示的 Worker 地址。
+站点及订阅地址默认使用当前访问域名。部署完成后，打开 Wrangler 输出或 Cloudflare 控制台显示的 Worker 地址。业务地址和订阅路径保存在 D1，无需填写 Worker 环境变量。
 
 ## 首次登录
 
@@ -39,7 +39,10 @@ Cloudflare Git 构建提供部署凭据，Wrangler 负责识别账号，无需�
 
 ## 后续配置
 
-- 自定义域名：绑定到同一个 Worker 即可；若需固定站点地址，在 `apps/api/wrangler.jsonc` 中将 `APP_URL`、`API_URL`、`ALLOWED_ORIGINS` 设为该 HTTPS 地址。
+- 自定义域名：绑定到同一个 Worker 即可。需要固定站点地址、API 地址或允许额外跨域来源时，在后台「系统设置」填写并保存到 D1；地址留空时使用当前访问域名。
+- 订阅路径：在后台「系统设置」修改，默认 `s`，详见 [短订阅地址](short-subscriptions.md)。修改立即影响后续请求，无需重建或重新部署。
 - 邮件：配置 `RESEND_API_KEY` Secret 和已验证的 `MAIL_FROM` 发件地址，详见 [身份与邮件](identity.md)。
 - 节点：API Host 使用站点域名，节点 ID 和密钥在管理端获取，详见 [节点接口](node-v2.md)。
 - 定时任务：在管理端「后台任务」查看执行状态，详见 [任务说明](operations.md)。
+
+运行环境默认生产，无需设置 `ENVIRONMENT`。首次管理员和邮件密钥继续使用运行时 Secrets。

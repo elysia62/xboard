@@ -239,4 +239,4 @@ SING_BOX_BIN=/path/to/sing-box MIHOMO_BIN=/path/to/mihomo node tests/template-na
 
 新增原生模板测试覆盖 YAML/JSON 归一化一致性、映射顺序、重复键/标签/锚点/别名/深层输入拒绝且不写库、DNS 依赖循环与缺失引用、错误规则集类型、TUN 类型/范围约束、保存重新编辑、用户 WebWorker 预览。客户端只执行 check / -t，不启动 TUN 或代理连接。浏览器截图位于 `build/template-native-browser/`；测试不读取或修改现有本地 D1。
 
-`tests/apple-templates.mjs` 覆盖 Surge/Stash 原生输入与 JSON 一致性、管理员操作、按权限及客户端能力筛选、缓存/ETag、空组失败与显式回退、危险输入拒绝且不写库。`--browser` 另外覆盖后台语法切换、WASM 示例预览与保存重新编辑。当前环境禁止本地端口监听，离线 SQLite 适配器只验证真实 Worker/WASM 的业务路径，不能替代 workerd/D1 或浏览器验收；CI 保留真实运行入口。
+`tests/apple-templates.mjs` 覆盖 Surge/Stash 原生输入与 JSON 一致性、管理员操作、按权限及客户端能力筛选、缓存/ETag、空组失败与显式回退、危险输入拒绝且不写库。`--browser` 另外覆盖后台语法切换、WASM 示例预览与保存重新编辑。当前环境禁止本地端口监听，离线 SQLite 适配器只验证真实 Worker/WASM 的业务路径，不能替代 workerd/D1 或浏览器验收；真实运行入口保留为测试脚本。

@@ -46,9 +46,19 @@ const templateFor = (format) =>
       };
 
 for (const prefix of ["s", "feed"]) {
-  const h = await harness(4, prefix === "s" ? {} : { SUBSCRIBE_PATH: prefix }, {
-    assets: true,
-  });
+  const h = await harness(
+    4,
+    {},
+    {
+      assets: true,
+      site: {
+        app_url: "https://panel.test",
+        api_url: "https://api.test",
+        allowed_origins: ["https://panel.test"],
+        subscribe_path: prefix,
+      },
+    },
+  );
   let browser, server;
   const fetch = (path, init = {}) =>
     h.mf.dispatchFetch("https://api.test" + path, init);

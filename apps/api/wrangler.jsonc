@@ -4,12 +4,13 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-17",
   "preview_urls": false,
+  "workers_dev": true,
   "assets": {
     "directory": "../web/dist",
     "binding": "ASSETS",
     "html_handling": "none",
     "not_found_handling": "none",
-    "run_worker_first": ["/api", "/api/*", "/admin", "/s", "/s/*"],
+    "run_worker_first": true,
   },
   "d1_databases": [
     {
@@ -19,13 +20,7 @@
     },
   ],
   "kv_namespaces": [{ "binding": "CACHE" }],
-  "vars": {
-    "ENVIRONMENT": "production",
-    "SUBSCRIBE_PATH": "s",
-    "APP_URL": "",
-    "API_URL": "",
-    "ALLOWED_ORIGINS": "",
-  },
+  "vars": {},
   "triggers": { "crons": ["*/5 * * * *"] },
   "observability": { "logs": { "enabled": true, "invocation_logs": false } },
 }

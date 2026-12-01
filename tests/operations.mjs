@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { statements } from "./sql.mjs";
+import { seedSite } from "./site-fixture.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const temporary = await mkdtemp(join(tmpdir(), "xboard-operations-"));
@@ -70,9 +71,6 @@ try {
     kvNamespaces: ["CACHE"],
     bindings: {
       ENVIRONMENT: "development",
-      APP_URL: "https://panel.test",
-      API_URL: "https://api.test",
-      ALLOWED_ORIGINS: "https://panel.test,https://admin.test",
     },
     outboundService: async (request) => {
       const url = new URL(request.url);
@@ -104,6 +102,7 @@ try {
       ).map((sql) => db.prepare(sql)),
     );
   }
+  await seedSite(db);
   const run = (sql, ...values) =>
     db
       .prepare(sql)
