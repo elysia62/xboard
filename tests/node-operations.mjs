@@ -569,6 +569,12 @@ try {
     assert.equal(browserNode.enabled, 0);
     await page.setViewportSize({ width: 390, height: 844 });
     await page
+      .getByRole("button", {
+        name: "操作 Browser operations node",
+        exact: true,
+      })
+      .click();
+    await page
       .getByRole("row")
       .filter({ hasText: "Browser operations node" })
       .getByRole("button", { name: "编辑", exact: true })

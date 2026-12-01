@@ -352,6 +352,9 @@ try {
       .getByRole("row")
       .filter({ has: page.getByText("Traffic primary", { exact: true }) });
     await expect(row.getByText("上传 1 KiB", { exact: true })).toBeVisible();
+    await row
+      .getByRole("button", { name: "操作 Traffic primary", exact: true })
+      .click();
     await row.getByRole("button", { name: "重置流量", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByText(/用户已用额度/)).toBeVisible();
@@ -367,9 +370,13 @@ try {
     const aliasRow = page
       .getByRole("row")
       .filter({ has: page.getByText("Traffic alias", { exact: true }) });
+    await aliasRow
+      .getByRole("button", { name: "操作 Traffic alias", exact: true })
+      .click();
     await expect(
       aliasRow.getByRole("button", { name: "重置流量", exact: true }),
     ).toBeDisabled();
+    await page.keyboard.press("Escape");
     await page.getByLabel("选择节点 Traffic primary", { exact: true }).check();
     await page.getByLabel("选择节点 Traffic other", { exact: true }).check();
     await page

@@ -243,7 +243,6 @@ export function PlansPage() {
   return (
     <>
       <PageHeader
-        eyebrow="PLANS THAT FIT"
         title="套餐管理"
         description="建立套餐权益模板，配置流量、权限分组、速率、设备和分配名额。"
         action={
@@ -403,7 +402,6 @@ export function GroupsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="ACCESS, MADE SIMPLE"
         title="权限分组"
         description="套餐决定用户所属的权限组，节点可以属于多个权限组。"
         action={

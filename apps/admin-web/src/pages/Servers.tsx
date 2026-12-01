@@ -1,3 +1,4 @@
+import { RowActions } from "./RowActions";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import "./Servers.css";
 import { NodeOperationFields } from "./NodeOperationFields";
@@ -640,7 +641,6 @@ export function ServersPage() {
     <>
       <div className="servers-header">
         <PageHeader
-          eyebrow="A NETWORK WITHOUT FRICTION"
           title="节点管理"
           description="维护连接线路、权限与协议配置。"
           action={
@@ -863,7 +863,7 @@ export function ServersPage() {
                         </div>
                       </td>
                       <td>
-                        <div className="table-actions">
+                        <RowActions label={`操作 ${n.name}`}>
                           <a
                             className="button button-secondary"
                             href={`/admin/node-telemetry?node_id=${n.parent_id ?? n.id}`}
@@ -918,7 +918,7 @@ export function ServersPage() {
                           >
                             密钥
                           </Button>
-                        </div>
+                        </RowActions>
                       </td>
                     </tr>
                   ))}

@@ -1,3 +1,4 @@
+import "./UserPages.css";
 import { useState, type FormEvent } from "react";
 import {
   api,
@@ -157,13 +158,12 @@ export function Renewal({
     }
   };
   return (
-    <>
+    <div className="user-page user-renewal">
       <PageHeader
-        eyebrow="KEEP YOUR CONNECTION"
         title="兑换续费"
-        description="输入管理员提供的续费码，核对生效内容后延长当前套餐。"
+        description="核对并兑换续费码，查询历史兑换记录。"
       />
-      <div className="grid-main">
+      <div className="user-page-columns">
         <Panel
           title="使用续费码"
           description="续费码仅适用于已分配的同一套餐。"
@@ -363,6 +363,6 @@ export function Renewal({
       {detail !== null && (
         <RedemptionDetail id={detail} onClose={() => setDetail(null)} />
       )}
-    </>
+    </div>
   );
 }

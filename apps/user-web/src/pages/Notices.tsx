@@ -1,3 +1,4 @@
+import "./UserPages.css";
 import { useState } from "react";
 import { USER, type Notice } from "@xboard/api-client";
 import {
@@ -18,9 +19,8 @@ export function Notices() {
   const query = useQuery<Notice[]>(`${USER}/notice/fetch?page=${page}`);
   const [selected, setSelected] = useState<Notice | null>(null);
   return (
-    <>
+    <div className="user-page">
       <PageHeader
-        eyebrow="STAY UP TO DATE"
         title="站点公告"
         description="服务维护、线路调整与站点消息。"
         action={
@@ -29,7 +29,7 @@ export function Notices() {
           </Button>
         }
       />
-      <Panel>
+      <Panel title="公告列表">
         <QueryState
           loading={query.loading}
           error={query.error}
@@ -37,15 +37,17 @@ export function Notices() {
         >
           {query.data?.length ? (
             query.data.map((notice) => (
-              <article className="notice-item" key={notice.id}>
-                <div className="row-between">
+              <article className="user-notice" key={notice.id}>
+                <div className="user-list-heading">
                   <h3>{notice.title}</h3>
                   <time>{date(notice.created_at)}</time>
                 </div>
                 <NoticeContent notice={notice} compact />
-                <Button variant="ghost" onClick={() => setSelected(notice)}>
-                  阅读全文
-                </Button>
+                <div className="user-notice-actions">
+                  <Button variant="ghost" onClick={() => setSelected(notice)}>
+                    阅读全文
+                  </Button>
+                </div>
               </article>
             ))
           ) : (
@@ -67,6 +69,6 @@ export function Notices() {
           <NoticeContent notice={selected} />
         </Modal>
       )}
-    </>
+    </div>
   );
 }

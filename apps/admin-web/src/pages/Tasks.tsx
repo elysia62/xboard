@@ -126,7 +126,6 @@ export function TasksPage() {
   return (
     <>
       <PageHeader
-        eyebrow="KEEP THE SERVICE MOVING"
         title="后台任务"
         description="查看自动任务最近的执行结果、积压数量与异常。必要时可手动执行一个有限批次。"
         action={

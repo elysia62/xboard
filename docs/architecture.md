@@ -63,7 +63,7 @@ HTML、CSS、前端 JavaScript 和 Worker 的请求/存储适配器仍分别承�
 
 用户端包含权益、兑换、订阅、流量、安全、公告和指南；管理端包含用户、套餐、分组、续费码、节点、监控、机器、订阅模板、内容、配置与运维。共享 UI 和 API SDK 统一错误、取消、会话失效处理。
 
-完整构建冻结统一 Worker / WASM 与两套静态资源，并记录源码和产物摘要。发布前离线预检，数据库迁移与 Worker 发布是两个云端操作。未发布项目使用两份首次安装基线：0001_schema.sql 定义现行业务表和索引，0002_invariants.sql 定义事务约束；不再创建购买、支付、邀请、工单和邮件模板的历史表；见 [数据库](database.md) 和 [部署](deployment.md)。
+完整构建冻结统一 Worker / WASM 与两套静态资源，并记录源码和产物摘要。发布前离线预检，数据库迁移与 Worker 发布是两个云端操作。未发布项目使用两份首次安装基线：0001_schema.sql 定义现行业务表和索引，0002_invariants.sql 定义事务约束；不再创建购买、支付、邀请、工单和邮件模板的历史表；见 [数据库](database.md) 和 [部署](../README.md#cloudflare-部署)。
 
 Cloudflare Git Builds 沿用 CDT 的单 Worker 发布方式，通过一个部署入口创建或复用 D1 / KV。正式发布先冻结并校验 Worker 代码与静态资源，迁移后执行一次带 assets 配置的 Worker 发布。没有额外 Pages 项目或 API service binding。首个管理员由这个 Worker 的运行时 Secret 一次性写入 D1。
 

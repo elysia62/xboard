@@ -1,3 +1,4 @@
+import "./UserPages.css";
 import { useState } from "react";
 import { USER, type KnowledgeArticle } from "@xboard/api-client";
 import {
@@ -30,11 +31,10 @@ export function Knowledge() {
         (v.title + v.content).toLowerCase().includes(search.toLowerCase()),
     ) ?? [];
   return (
-    <>
+    <div className="user-page">
       <PageHeader
-        eyebrow="A LITTLE GUIDANCE, A BETTER CONNECTION"
-        title="使用指南"
-        description="从导入订阅到常见问题，找到需要的帮助。"
+        title="使用文档"
+        description="查阅客户端配置教程与常见问题。"
       />
       <Panel>
         <div className="filter-bar">
@@ -74,45 +74,50 @@ export function Knowledge() {
             ))}
           </select>
         </div>
+      </Panel>
+      <div className="section-gap">
         <QueryState
           loading={query.loading}
           error={query.error}
           retry={query.reload}
         >
           {items.length ? (
-            <div className="article-grid">
-              {items.map((article) => (
-                <article className="knowledge-card" key={article.id}>
-                  <Badge>{article.category}</Badge>
-                  <h2>{article.title}</h2>
-                  <p>
-                    {article.content.slice(0, 110)}
-                    {article.content.length > 110 ? "…" : ""}
-                  </p>
-                  <div className="row-between">
-                    <span className="tiny muted">
-                      {date(article.updated_at)} 更新
-                    </span>
-                    <Button
-                      variant="ghost"
-                      onClick={() => setSelected(article)}
-                    >
-                      阅读指南
-                    </Button>
-                  </div>
-                </article>
-              ))}
+            <div className="user-documents">
+              {[...new Set(items.map((article) => article.category))].map(
+                (group) => (
+                  <Panel title={group || "未分类"} key={group}>
+                    {items
+                      .filter((article) => article.category === group)
+                      .map((article) => (
+                        <article className="user-document-row" key={article.id}>
+                          <div>
+                            <h3>{article.title}</h3>
+                            <time>最后更新 {date(article.updated_at)}</time>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            onClick={() => setSelected(article)}
+                          >
+                            阅读指南
+                          </Button>
+                        </article>
+                      ))}
+                  </Panel>
+                ),
+              )}
             </div>
           ) : (
-            <Empty
-              title={search || category ? "没有匹配的指南" : "指南正在整理中"}
-              description="你也可以查看站点公告或联系管理员。"
-            />
+            <Panel>
+              <Empty
+                title={search || category ? "没有匹配的指南" : "暂无使用文档"}
+                description="你也可以查看站点公告或联系管理员。"
+              />
+            </Panel>
           )}
         </QueryState>
-      </Panel>
+      </div>
       {selected && (
-        <Modal title={selected.title} onClose={() => setSelected(null)}>
+        <Modal title={selected.title} wide onClose={() => setSelected(null)}>
           <div className="stack">
             <div className="row-between">
               <Badge>{selected.category}</Badge>
@@ -124,6 +129,6 @@ export function Knowledge() {
           </div>
         </Modal>
       )}
-    </>
+    </div>
   );
 }

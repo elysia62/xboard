@@ -40,7 +40,7 @@ export function NotificationPreferences() {
   };
   return (
     <Panel
-      title="邮件通知"
+      title="通知"
       description="到期前 24 小时和流量达到 80% 可发送邮件。每次权益或流量周期只提醒一次。"
       className="section-gap"
     >
@@ -64,7 +64,8 @@ export function NotificationPreferences() {
                 ["announcements", "接收管理员群发公告"],
               ] as const
             ).map(([key, label]) => (
-              <label className="row-wrap" key={key}>
+              <label className="user-notification-row" key={key}>
+                <span>{label}</span>
                 <input
                   type="checkbox"
                   checked={value[key]}
@@ -74,7 +75,6 @@ export function NotificationPreferences() {
                     setValue({ ...value, [key]: event.target.checked });
                   }}
                 />
-                {label}
               </label>
             ))}
             <p className="muted tiny">

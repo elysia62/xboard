@@ -54,7 +54,6 @@ export function AppConfigPage() {
     <>
       <PageHeader
         title="客户端配置"
-        eyebrow="CLIENT APPLICATION"
         description="设置自有客户端的站点信息、版本与 HTTPS 下载地址。"
       />
       <Panel>

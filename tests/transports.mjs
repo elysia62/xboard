@@ -331,12 +331,15 @@ try {
     await expect(page.getByRole("dialog")).toHaveCount(0);
     let saved = (await list()).find((n) => n.name === "Browser transport");
     assert.equal(saved.protocol_settings.transport.mode, "packet-up");
-    const edit = () =>
-      page
+    const edit = async () => {
+      const row = page
         .getByRole("row")
-        .filter({ hasText: "Browser transport" })
-        .getByRole("button", { name: "编辑", exact: true })
+        .filter({ hasText: "Browser transport" });
+      await row
+        .getByRole("button", { name: "操作 Browser transport", exact: true })
         .click();
+      await row.getByRole("button", { name: "编辑", exact: true }).click();
+    };
     await edit();
     await expect(page.getByLabel("XHTTP 模式", { exact: true })).toHaveValue(
       "packet-up",

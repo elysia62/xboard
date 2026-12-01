@@ -1,3 +1,4 @@
+import "./UserPages.css";
 import { NotificationPreferences } from "./NotificationPreferences";
 import { useEffect, useState, type FormEvent } from "react";
 import {
@@ -94,33 +95,32 @@ export function Profile({
     }
   };
   return (
-    <>
+    <div className="user-page user-profile">
       <PageHeader
-        eyebrow="YOUR ACCOUNT, YOUR CONTROL"
-        title="账户设置"
-        description="保护你的账户，管理密码与登录设备。"
+        title="个人中心"
+        description="管理账户资料、密码与通知偏好。"
       />
-      <div className="grid-2">
-        <Panel title="账户信息">
-          <dl className="detail-list">
-            <div>
-              <dt>账户邮箱</dt>
-              <dd>{user.email}</dd>
-            </div>
-            <div>
-              <dt>用户编号</dt>
-              <dd>#{user.id}</dd>
-            </div>
-            <div>
-              <dt>账户类型</dt>
-              <dd>{user.is_admin ? "管理员" : "个人账户"}</dd>
-            </div>
-          </dl>
-          <div className="divider" />
-          <p className="muted tiny">
-            订阅凭据与登录密码分别管理。如需更换订阅链接，请前往「我的订阅」。
-          </p>
-        </Panel>
+      <Panel title="账户信息">
+        <dl className="user-summary user-account-details">
+          <div>
+            <dt>账户邮箱</dt>
+            <dd>{user.email}</dd>
+          </div>
+          <div>
+            <dt>用户编号</dt>
+            <dd>#{user.id}</dd>
+          </div>
+          <div>
+            <dt>账户类型</dt>
+            <dd>{user.is_admin ? "管理员" : "个人账户"}</dd>
+          </div>
+        </dl>
+        <div className="divider" />
+        <p className="muted tiny">
+          订阅凭据与登录密码分别管理。如需更换订阅链接，请前往「我的订阅」。
+        </p>
+      </Panel>
+      <div className="user-form-grid section-gap">
         <Panel title="修改密码" description="修改成功后，所有登录会话将失效。">
           <form
             className="stack"
@@ -167,13 +167,15 @@ export function Profile({
             </Button>
           </form>
         </Panel>
+        <div className="user-page-stack">
+          <EmailVerification onSignedOut={onSignedOut} />
+          <NotificationPreferences />
+        </div>
       </div>
-      <EmailVerification onSignedOut={onSignedOut} />
-      <NotificationPreferences />
       <Panel
         title="已登录会话"
         description="当前设备有明确标记。撤销其他会话不会退出当前设备。"
-        className="section-gap"
+        className="section-gap user-session-list"
         action={
           <div className="row-wrap">
             <Button variant="secondary" onClick={query.reload}>
@@ -298,7 +300,7 @@ export function Profile({
           </div>
         </Modal>
       )}
-    </>
+    </div>
   );
 }
 

@@ -88,9 +88,8 @@ export function KnowledgePage() {
   return (
     <>
       <PageHeader
-        eyebrow="HELP STARTS HERE"
         title="知识库管理"
-        description="整理客户端使用指南与常见问题。按语言整理指南，正文以纯文本安全展示。"
+        description="管理使用文档与常见问题，按语言和分类整理内容。"
         action={
           <Button
             onClick={() => {

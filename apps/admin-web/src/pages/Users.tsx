@@ -1,3 +1,4 @@
+import { RowActions } from "./RowActions";
 import { useEffect, useState } from "react";
 import { UserOperations, type OperationalUser } from "./UserOperations";
 import { UserTraffic } from "./UserTraffic";
@@ -39,6 +40,9 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
       encodeURIComponent(keyword),
   );
   useEffect(() => setSelectedIds([]), [query.data]);
+  const selectableUsers = (query.data ?? []).filter(
+    (user) => !user.is_admin && user.archived_at === null,
+  );
   const toggle = async () => {
     if (!ban) return;
     setBusy(true);
@@ -59,7 +63,6 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
   return (
     <>
       <PageHeader
-        eyebrow="PEOPLE BEHIND THE CONNECTION"
         title="用户管理"
         description="为用户分配套餐、调整有效期和使用额度，变更均记录原因与历史。"
       />
@@ -106,7 +109,26 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>选择</th>
+                      <th>
+                        <input
+                          type="checkbox"
+                          aria-label="选择当前页全部可操作用户"
+                          disabled={selectableUsers.length === 0}
+                          checked={
+                            selectableUsers.length > 0 &&
+                            selectableUsers.every((user) =>
+                              selectedIds.includes(user.id),
+                            )
+                          }
+                          onChange={(event) =>
+                            setSelectedIds(
+                              event.target.checked
+                                ? selectableUsers.map((user) => user.id)
+                                : [],
+                            )
+                          }
+                        />
+                      </th>
                       <th>用户</th>
                       <th>套餐 / 有效期</th>
                       <th>用量</th>
@@ -162,7 +184,7 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
                           </Badge>
                         </td>
                         <td>
-                          <div className="table-actions">
+                          <RowActions label={`操作 ${u.email}`}>
                             <Button
                               variant="secondary"
                               disabled={u.archived_at !== null}
@@ -192,7 +214,7 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
                             >
                               {u.banned ? "解封" : "封禁"}
                             </Button>
-                          </div>
+                          </RowActions>
                         </td>
                       </tr>
                     ))}

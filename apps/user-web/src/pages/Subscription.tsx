@@ -1,3 +1,4 @@
+import "./UserPages.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
@@ -206,11 +207,10 @@ export function Subscription({
     }
   };
   return (
-    <>
+    <div className="user-page">
       <PageHeader
-        eyebrow="ONE LINK, MANY POSSIBILITIES"
         title="我的订阅"
-        description="选择客户端格式，复制链接，让连接随你而行。"
+        description="复制订阅地址、筛选节点或下载客户端配置。"
         action={
           <Button variant="secondary" disabled={resetting} onClick={refresh}>
             <Icon name="refresh" size={16} />
@@ -317,7 +317,7 @@ export function Subscription({
           </div>
         </QueryState>
       </Panel>
-      <div className="grid-main section-gap">
+      <div className="user-page-stack section-gap">
         <Panel
           title="可用线路"
           description={
@@ -332,16 +332,18 @@ export function Subscription({
             retry={nodes.reload}
           >
             {nodes.data?.length ? (
-              <div className="node-list">
+              <div className="user-node-list">
+                <div className="user-node-heading" aria-hidden="true">
+                  <span>节点名称</span>
+                  <span>标签</span>
+                  <span>协议</span>
+                </div>
                 {nodes.data.map((n) => (
-                  <article key={n.id} className="node-card">
-                    <div className="node-symbol">
-                      <Icon name="globe" size={19} />
-                    </div>
-                    <div>
-                      <strong>{n.name}</strong>
-                      <small>{n.tags.join(" · ") || "标准线路"}</small>
-                    </div>
+                  <article key={n.id} className="user-node-row">
+                    <strong>{n.name}</strong>
+                    <span className="user-node-tags">
+                      {n.tags.join(" · ") || "—"}
+                    </span>
                     <Badge>
                       {n.protocol === "shadowsocks" &&
                       n.cipher.startsWith("2022-")
@@ -366,7 +368,10 @@ export function Subscription({
             )}
           </QueryState>
         </Panel>
-        <Panel title="配置预览" description="在浏览器中生成并检查当前配置。">
+        <Panel
+          title="配置预览"
+          description="检查所选客户端格式与过滤条件的输出结果。"
+        >
           <div className="stack">
             <p className="text-small muted">
               生成前会应用你选择的格式与过滤条件。部分客户端支持的协议较少，请检查跳过线路提示。
@@ -470,6 +475,6 @@ export function Subscription({
           </div>
         </Modal>
       )}
-    </>
+    </div>
   );
 }

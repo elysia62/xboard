@@ -74,8 +74,36 @@ async function createPage(context) {
   );
   return page;
 }
-const nav = (page, label) =>
-  page.getByRole("link", { name: label, exact: true }).click();
+const nav = async (page, label) => {
+  const sidebar = page.locator(".sidebar");
+  if (await sidebar.evaluate((element) => element.inert))
+    await page.getByRole("button", { name: "打开菜单", exact: true }).click();
+  const link = sidebar.getByRole("link", {
+    name: label,
+    exact: true,
+    includeHidden: true,
+  });
+  const group = sidebar
+    .locator(".nav-group")
+    .filter({
+      has: page.getByRole("link", {
+        name: label,
+        exact: true,
+        includeHidden: true,
+      }),
+    });
+  const toggle = group.locator(":scope > .nav-group-toggle");
+  if (
+    (await toggle.count()) &&
+    (await toggle.getAttribute("aria-expanded")) === "false"
+  )
+    await toggle.click();
+  await link.click();
+};
+const logout = async (page) => {
+  await page.getByRole("button", { name: "账户菜单", exact: true }).click();
+  await page.getByRole("button", { name: "退出登录", exact: true }).click();
+};
 async function noOverflow(page) {
   await expect
     .poll(() =>
@@ -97,7 +125,7 @@ async function login(page, origin, email) {
   await page.getByLabel("密码", { exact: true }).fill(password);
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "退出登录", exact: true }),
+    page.getByRole("button", { name: "账户菜单", exact: true }),
   ).toBeVisible();
 }
 try {
@@ -229,6 +257,7 @@ try {
     await response.arrayBuffer();
   }
   await login(admin, adminOrigin + "/admin/", adminEmail);
+  await nav(admin, "用户管理");
   const usersLink = admin.getByRole("link", { name: "用户管理", exact: true });
   await expect(usersLink).toHaveAttribute("href", "/admin/users");
   await expect(admin.locator("a.brand")).toHaveAttribute("href", "/admin/");
@@ -246,6 +275,12 @@ try {
   await expect(
     admin.getByRole("heading", { name: "节点管理", exact: true }),
   ).toBeVisible();
+  const usersGroup = admin.getByRole("button", {
+    name: "用户管理",
+    exact: true,
+  });
+  if ((await usersGroup.getAttribute("aria-expanded")) === "false")
+    await usersGroup.click();
   const [newTab] = await Promise.all([
     adminContext.waitForEvent("page"),
     usersLink.click({ modifiers: ["Control"] }),
@@ -260,7 +295,7 @@ try {
   await expect(
     admin.getByRole("heading", { name: "用户管理", exact: true }),
   ).toBeVisible();
-  await nav(admin, "运营总览");
+  await nav(admin, "仪表盘");
   for (const name of ["订单管理", "支付处理", "优惠券", "佣金提现"])
     await expect(admin.getByRole("link", { name, exact: true })).toHaveCount(0);
   await expect(admin.getByText("累计实收", { exact: true })).toHaveCount(0);
@@ -322,7 +357,7 @@ try {
   ).toBeVisible();
   await user.getByRole("button", { name: "登录", exact: true }).click();
   await expect(
-    user.getByRole("link", { name: "套餐权益", exact: true }),
+    user.getByRole("link", { name: "仪表盘", exact: true }),
   ).toBeVisible();
   const switched = await createPage(userContext);
   await switched.goto(userOrigin + "/admin/users");
@@ -339,12 +374,10 @@ try {
   await expect(user.getByLabel("邮箱地址", { exact: true })).toBeVisible();
   await login(switched, userOrigin + "/admin/users", adminEmail);
   await expect(
-    user.getByRole("link", { name: "套餐权益", exact: true }),
+    user.getByRole("link", { name: "仪表盘", exact: true }),
   ).toBeVisible();
-  await expect(user.locator(".account strong")).toHaveText(
-    adminEmail.split("@")[0],
-  );
-  await switched.getByRole("button", { name: "退出登录", exact: true }).click();
+  await expect(user.locator(".account-email")).toHaveText(adminEmail);
+  await logout(switched);
   await expect(user.getByLabel("邮箱地址", { exact: true })).toBeVisible();
   await login(user, userOrigin, userEmail);
   await expect(
@@ -381,6 +414,9 @@ try {
     admin.getByRole("columnheader", { name: "余额", exact: true }),
   ).toHaveCount(0);
   const userRow = () => admin.getByRole("row").filter({ hasText: userEmail });
+  await userRow()
+    .getByRole("button", { name: `操作 ${userEmail}`, exact: true })
+    .click();
   await userRow()
     .getByRole("button", { name: "分配套餐 / 权益", exact: true })
     .click();
@@ -779,7 +815,7 @@ try {
       .revision,
     2,
   );
-  await nav(user, "使用指南");
+  await nav(user, "使用文档");
   await expect(
     user.getByRole("heading", { name: "连接入门", exact: true }),
   ).toBeVisible();
@@ -821,7 +857,7 @@ try {
     .fill("Service maintenance has completed.");
   await admin.getByRole("button", { name: "保存公告", exact: true }).click();
   await expect(admin.getByRole("dialog")).toBeHidden();
-  await nav(user, "站点公告");
+  await nav(user, "公告");
   await expect(
     user.getByText("Browser service update", { exact: true }),
   ).toBeVisible();
@@ -832,6 +868,9 @@ try {
     account.id,
   );
   await nav(admin, "用户管理");
+  await userRow()
+    .getByRole("button", { name: `操作 ${userEmail}`, exact: true })
+    .click();
   await userRow()
     .getByRole("button", { name: "流量管理", exact: true })
     .click();
@@ -860,7 +899,7 @@ try {
   assert.equal(afterReset.u + afterReset.d, 0);
   assert.equal(afterReset.expired_at, beforeReset.expired_at);
   assert.equal(afterReset.next_reset_at, beforeReset.next_reset_at);
-  await nav(user, "流量记录");
+  await nav(user, "流量明细");
   await expect(user.getByText("管理员重置", { exact: true })).toBeVisible();
   await expect(
     user.getByText("Browser administrator flow reset", { exact: true }),
@@ -902,7 +941,7 @@ try {
     createHash("sha256").update(otherToken).digest("hex"),
     account.id,
   );
-  await nav(user, "账户设置");
+  await nav(user, "个人中心");
   await user.getByRole("button", { name: "撤销其他会话", exact: true }).click();
   await user
     .getByRole("button", { name: "确认撤销其他会话", exact: true })
@@ -944,7 +983,7 @@ try {
     }),
   ).toBeVisible();
   await login(user, userOrigin, userEmail);
-  await user.getByRole("button", { name: "退出登录", exact: true }).click();
+  await logout(user);
   await user.getByRole("button", { name: "忘记密码？", exact: true }).click();
   await user.getByLabel("邮箱地址", { exact: true }).fill(userEmail);
   await user.getByRole("button", { name: "发送验证码", exact: true }).click();
@@ -961,9 +1000,9 @@ try {
   await user.getByLabel("密码", { exact: true }).fill(recoveredPassword);
   await user.getByRole("button", { name: "登录", exact: true }).click();
   await expect(
-    user.getByRole("button", { name: "退出登录", exact: true }),
+    user.getByRole("button", { name: "账户菜单", exact: true }),
   ).toBeVisible();
-  await nav(user, "账户设置");
+  await nav(user, "个人中心");
   await user.getByLabel("当前密码", { exact: true }).fill(recoveredPassword);
   await user.getByLabel("新密码", { exact: true }).fill(password);
   await user.getByLabel("确认新密码", { exact: true }).fill(password);

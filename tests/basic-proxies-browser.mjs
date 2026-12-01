@@ -56,12 +56,13 @@ try {
     await button("保存节点").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   };
-  const edit = (name) =>
-    page
-      .getByRole("row")
-      .filter({ hasText: name })
-      .getByRole("button", { name: "编辑", exact: true })
+  const edit = async (name) => {
+    const row = page.getByRole("row").filter({ hasText: name });
+    await row
+      .getByRole("button", { name: `操作 ${name}`, exact: true })
       .click();
+    await row.getByRole("button", { name: "编辑", exact: true }).click();
+  };
   const create = async (name, host) => {
     await button("创建节点").click();
     await page.locator('[name="name"]').fill(name);
@@ -202,17 +203,17 @@ try {
   await authenticate(2);
   await page.goto(server.origin + "/subscription");
   await expect(
-    page.locator("article.node-card").filter({ hasText: "SOCKS plain" }),
+    page.locator("article.user-node-row").filter({ hasText: "SOCKS plain" }),
   ).toContainText("SOCKS5");
   await expect(
     page
-      .locator("article.node-card")
+      .locator("article.user-node-row")
       .filter({ hasText: "HTTPS" })
       .locator(".badge"),
   ).toHaveText("HTTPS");
   await expect(
     page
-      .locator("article.node-card")
+      .locator("article.user-node-row")
       .filter({ hasText: "HTTP plain" })
       .locator(".badge"),
   ).toHaveText("HTTP");

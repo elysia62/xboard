@@ -18,9 +18,9 @@
 
 ## Git 部署的首个管理员
 
-API Worker 可配置运行时 Secrets `ADMIN_EMAIL` 与 `ADMIN_PASSWORD`。首次使用正确凭据登录时，仅在数据库尚无管理员且从未完成初始化的情况下，原子创建管理员及审计记录；并发登录只创建一次。不提供默认凭据，初始化邮箱保留、不允许普通注册占用，现有普通用户不会被提升权限。
+在 Worker 的 **Settings → Variables and Secrets** 添加 `ADMIN_EMAIL` 与 `ADMIN_PASSWORD`，两项都必须勾选「加密」（Secret）。首次使用正确凭据登录时，仅在数据库尚无管理员且从未完成初始化的情况下，原子创建管理员及审计记录；并发登录只创建一次。不提供默认凭据，初始化邮箱保留、不允许普通注册占用，现有普通用户不会被提升权限。
 
-初始化后密码始终来自数据库，旧 Secret 不能绕过改密、封禁或撤销角色。已有管理员时初始化不执行。完成后可删除两个 Secret，未来添加管理员仍通过显式运维工具。CLI 的 `XBOARD_ADMIN_EMAIL` / `XBOARD_ADMIN_PASSWORD` 为本机工具变量，与运行时 Secret 分开；详见 [部署](deployment.md)。
+初始化后密码始终来自数据库，旧 Secret 不能绕过改密、封禁或撤销角色。已有管理员时初始化不执行。完成后可删除两个 Secret，未来添加管理员仍通过显式运维工具。CLI 的 `XBOARD_ADMIN_EMAIL` / `XBOARD_ADMIN_PASSWORD` 为本机工具变量，与运行时 Secret 分开；详见 [部署](../README.md#cloudflare-部署)。
 
 ## API
 

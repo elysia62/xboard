@@ -170,7 +170,6 @@ export function NodeRoutesPage() {
   return (
     <>
       <PageHeader
-        eyebrow="SERVER ROUTING"
         title="服务端路由"
         description="统一管理阻断、直连、DNS 和代理规则，在节点编辑页按顺序绑定。"
         action={<Button onClick={() => setEdit(null)}>创建路由</Button>}

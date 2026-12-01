@@ -4,6 +4,7 @@ import {
   useCallback,
   useRef,
   useId,
+  Fragment,
   cloneElement,
   isValidElement,
   type ReactElement,
@@ -24,6 +25,8 @@ import {
   type PlanResetPolicy,
 } from "@xboard/api-client";
 export { NoticeContent } from "./NoticeContent";
+export { initializeAppearance } from "./appearance";
+import { ThemeSwitch } from "./appearance";
 
 export const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : "操作失败，请稍后重试。";
@@ -439,7 +442,40 @@ export function Field({
   );
 }
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} className={`input ${props.className ?? ""}`} />;
+  const [visible, setVisible] = useState(false);
+  if (props.type !== "password")
+    return <input {...props} className={`input ${props.className ?? ""}`} />;
+  return (
+    <div className="password-input">
+      <input
+        {...props}
+        type={visible ? "text" : "password"}
+        className={`input ${props.className ?? ""}`}
+      />
+      <button
+        type="button"
+        className="icon-button"
+        disabled={props.disabled}
+        aria-label={visible ? "隐藏密码" : "显示密码"}
+        aria-pressed={visible}
+        onClick={() => setVisible((value) => !value)}
+      >
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          aria-hidden="true"
+        >
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+          <circle cx="12" cy="12" r="3" />
+          {visible && <path d="m3 3 18 18" />}
+        </svg>
+      </button>
+    </div>
+  );
 }
 export function Alert({
   children,
@@ -486,12 +522,10 @@ export function Empty({
   );
 }
 export function PageHeader({
-  eyebrow,
   title,
   description,
   action,
 }: {
-  eyebrow?: string;
   title: string;
   description: string;
   action?: ReactNode;
@@ -499,7 +533,6 @@ export function PageHeader({
   return (
     <div className="page-header">
       <div>
-        {eyebrow && <span className="eyebrow">{eyebrow}</span>}
         <h1>{title}</h1>
         <p>{description}</p>
       </div>
@@ -712,7 +745,21 @@ export interface NavItem {
   path: string;
   label: string;
   icon: IconName;
+  group?: string;
+  groupIcon?: IconName;
 }
+
+function readCollapsed(admin: boolean) {
+  try {
+    return (
+      localStorage.getItem(`xboard:${admin ? "admin" : "user"}:sidebar`) ===
+      "collapsed"
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function Shell({
   children,
   nav,
@@ -732,132 +779,328 @@ export function Shell({
   admin?: boolean;
   basePath?: string;
 }) {
-  const [open, setOpen] = useState(false),
-    [error, setError] = useState("");
-  const title = nav.find((n) => n.path === path)?.label ?? nav[0]?.label;
+  const [open, setOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => readCollapsed(admin));
+  const [error, setError] = useState("");
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [groupsOpen, setGroupsOpen] = useState<Record<string, boolean>>({});
+  const mediaQuery = admin ? "(max-width: 767px)" : "(max-width: 950px)";
+  const [mobile, setMobile] = useState(() => matchMedia(mediaQuery).matches);
+  const sidebar = useRef<HTMLElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const accountId = useId();
+  const navId = useId();
+  const site = useQuery<SiteConfig>("/api/v1/guest/comm/config");
+  const current = nav.find((n) => n.path === path) ?? nav[0];
+  const title = current?.label ?? "仪表盘";
+  const rail = admin && collapsed && !mobile;
+  const groups = [...new Set(nav.map((item) => item.group ?? ""))];
+  const changeCollapsed = (value: boolean) => {
+    setCollapsed(value);
+    try {
+      localStorage.setItem(
+        `xboard:${admin ? "admin" : "user"}:sidebar`,
+        value ? "collapsed" : "expanded",
+      );
+    } catch {
+      /* The toggle also works without storage. */
+    }
+  };
+  useEffect(() => {
+    const query = matchMedia(mediaQuery);
+    const change = () => {
+      setMobile(query.matches);
+      setOpen(false);
+    };
+    change();
+    query.addEventListener("change", change);
+    return () => query.removeEventListener("change", change);
+  }, [mediaQuery]);
+  useEffect(() => {
+    if (current?.group)
+      setGroupsOpen((previous) => ({ ...previous, [current.group!]: true }));
+  }, [current?.group]);
+  useEffect(() => {
+    if (!open || !mobile) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    sidebar.current
+      ?.querySelector<HTMLButtonElement>(".sidebar-close")
+      ?.focus();
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+      }
+      if (event.key !== "Tab") return;
+      const targets = [
+        ...(sidebar.current?.querySelectorAll<HTMLElement>(
+          "a[href], button:not(:disabled)",
+        ) ?? []),
+      ].filter((el) => el.getClientRects().length);
+      const first = targets[0],
+        last = targets.at(-1);
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    };
+    document.addEventListener("keydown", keydown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", keydown);
+      menuButton.current?.focus();
+    };
+  }, [open, mobile]);
+  useEffect(() => {
+    document.title = `${title} · ${site.data?.site_name || "Xboard"}`;
+  }, [title, site.data?.site_name]);
+  const follow = (event: React.MouseEvent<HTMLAnchorElement>, to: string) => {
+    if (
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    event.preventDefault();
+    navigate(to);
+    setOpen(false);
+  };
+  const navLink = (item: NavItem) => (
+    <a
+      key={item.path}
+      href={appHref(item.path, basePath)}
+      aria-current={path === item.path ? "page" : undefined}
+      className={`nav-item ${path === item.path ? "active" : ""}`}
+      title={rail ? item.label : undefined}
+      onClick={(event) => follow(event, item.path)}
+    >
+      <Icon name={item.icon} size={18} />
+      <span className="nav-label">{item.label}</span>
+    </a>
+  );
   return (
-    <div className="app-shell" key={user.id}>
-      {open && (
+    <div
+      className={`app-shell ${admin ? "admin-shell" : "user-shell"} ${collapsed ? "sidebar-collapsed" : ""}`}
+      data-mobile={mobile}
+    >
+      <a className="skip-link" href="#main-content">
+        跳转到内容
+      </a>
+      {mobile && open && (
         <button
+          type="button"
           className="sidebar-overlay"
           aria-label="关闭菜单"
+          tabIndex={-1}
           onClick={() => setOpen(false)}
         />
       )}
-      <aside className={`sidebar ${open ? "sidebar-open" : ""}`}>
-        <a
-          href={appHref("/", basePath)}
-          className="brand"
-          onClick={(e) => {
-            if (
-              e.button !== 0 ||
-              e.metaKey ||
-              e.ctrlKey ||
-              e.shiftKey ||
-              e.altKey
-            )
-              return;
-            e.preventDefault();
-            navigate("/");
-            setOpen(false);
-          }}
-        >
-          <span className="brand-mark">
-            x<span>↗</span>
-          </span>
-          <span>
-            Xboard
-            <span className="brand-sub">
-              {admin ? "CONTROL CENTER" : "YOUR CONNECTION"}
+      <aside
+        ref={sidebar}
+        id={navId}
+        className={`sidebar ${open ? "sidebar-open" : ""}`}
+        aria-label={admin ? "管理导航" : "用户导航"}
+        role={mobile && open ? "dialog" : undefined}
+        aria-modal={mobile && open ? true : undefined}
+        inert={(mobile && !open) || (!mobile && collapsed && !admin)}
+      >
+        <div className="sidebar-header">
+          <a
+            href={appHref("/", basePath)}
+            className="brand"
+            onClick={(event) => follow(event, "/")}
+            aria-label={site.data?.site_name || "Xboard"}
+          >
+            {admin && (
+              <svg
+                className="brand-logo"
+                width="30"
+                height="30"
+                viewBox="0 0 256 256"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="16"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="m208 128-80 80M192 40 40 192" />
+              </svg>
+            )}
+            <span className="brand-title">
+              {site.data?.site_name || "Xboard"}
             </span>
-          </span>
-        </a>
-        <div className="nav-caption">{admin ? "工作空间" : "我的空间"}</div>
-        <nav>
-          {nav.map((n) => (
-            <a
-              key={n.path}
-              href={appHref(n.path, basePath)}
-              aria-current={path === n.path ? "page" : undefined}
-              className={path === n.path ? "nav-item active" : "nav-item"}
-              onClick={(e) => {
-                if (
-                  e.button !== 0 ||
-                  e.metaKey ||
-                  e.ctrlKey ||
-                  e.shiftKey ||
-                  e.altKey
-                )
-                  return;
-                e.preventDefault();
-                navigate(n.path);
-                setOpen(false);
-              }}
-            >
-              <Icon name={n.icon} />
-              <span>{n.label}</span>
-              {path === n.path && <span className="nav-dot" />}
-            </a>
-          ))}
-        </nav>
-        <div className="sidebar-footer">
-          <div className="sidebar-note">
-            <span className="pulse-dot" />
-            <span>{admin ? "管理控制台" : "让连接，自由发生"}</span>
-          </div>
-          <div className="account">
-            <span className="avatar">
-              {user.email.slice(0, 1).toUpperCase()}
-            </span>
-            <div>
-              <strong>{user.email.split("@")[0]}</strong>
-              <span>{admin ? "管理员" : "个人账户"}</span>
-            </div>
+          </a>
+          {mobile && (
             <button
-              className="icon-button"
-              aria-label="退出登录"
-              onClick={() => {
-                void onLogout().catch((e) => setError(messageOf(e)));
-              }}
+              type="button"
+              className="icon-button sidebar-close"
+              aria-label="关闭菜单"
+              onClick={() => setOpen(false)}
             >
-              <Icon name="logout" size={18} />
+              <Icon name="close" />
             </button>
-          </div>
-          {error && <small className="sidebar-error">{error}</small>}
+          )}
         </div>
+        <nav aria-label={admin ? "管理菜单" : "用户菜单"}>
+          {groups.map((group, index) => {
+            const items = nav.filter((item) => (item.group ?? "") === group);
+            const groupId = `${navId}-group-${index}`;
+            const expanded = groupsOpen[group] ?? false;
+            return (
+              <Fragment key={group}>
+                {!group ? (
+                  items.map(navLink)
+                ) : admin ? (
+                  <div
+                    className={`nav-group ${items.some((item) => item.path === path) ? "nav-group-current" : ""}`}
+                  >
+                    <button
+                      type="button"
+                      className="nav-group-toggle"
+                      title={rail ? group : undefined}
+                      aria-label={group}
+                      aria-expanded={expanded && !rail}
+                      aria-controls={groupId}
+                      onClick={() => {
+                        if (rail) {
+                          changeCollapsed(false);
+                          setGroupsOpen((previous) => ({
+                            ...previous,
+                            [group]: true,
+                          }));
+                        } else
+                          setGroupsOpen((previous) => ({
+                            ...previous,
+                            [group]: !expanded,
+                          }));
+                      }}
+                    >
+                      <Icon name={items[0]?.groupIcon ?? "layers"} size={18} />
+                      <span className="nav-label">{group}</span>
+                      <span
+                        className={`nav-chevron ${expanded ? "expanded" : ""}`}
+                        aria-hidden="true"
+                      >
+                        ⌄
+                      </span>
+                    </button>
+                    <div
+                      id={groupId}
+                      className="nav-group-items"
+                      hidden={!expanded || rail}
+                    >
+                      {items.map(navLink)}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="nav-group">
+                    <div className="nav-caption">{group}</div>
+                    {items.map(navLink)}
+                  </div>
+                )}
+              </Fragment>
+            );
+          })}
+        </nav>
+        {admin && !mobile && (
+          <button
+            type="button"
+            className="sidebar-collapse icon-button"
+            aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
+            title={collapsed ? "展开侧栏" : "收起侧栏"}
+            onClick={() => changeCollapsed(!collapsed)}
+          >
+            <span aria-hidden="true">{collapsed ? "›" : "‹"}</span>
+          </button>
+        )}
       </aside>
-      <div className="workspace">
+      <div className="workspace" inert={mobile && open}>
         <header className="topbar">
           <div className="breadcrumb">
             <button
-              className="icon-button mobile-menu"
-              aria-label="打开菜单"
-              onClick={() => setOpen(!open)}
+              ref={menuButton}
+              type="button"
+              className="icon-button menu-toggle"
+              aria-label={
+                mobile ? "打开菜单" : collapsed ? "展开侧栏" : "收起侧栏"
+              }
+              aria-controls={navId}
+              aria-expanded={mobile ? open : !collapsed}
+              onClick={() =>
+                mobile ? setOpen(true) : changeCollapsed(!collapsed)
+              }
             >
               <Icon name="menu" />
             </button>
-            <span>{admin ? "管理控制台" : "用户中心"}</span>
-            <span>/</span>
+            {admin && current?.group && (
+              <>
+                <span className="breadcrumb-group">{current.group}</span>
+                <span className="breadcrumb-group" aria-hidden="true">
+                  /
+                </span>
+              </>
+            )}
             <strong>{title}</strong>
           </div>
           <div className="topbar-right">
-            <span className="topbar-date">
-              {new Date().toLocaleDateString("zh-CN", {
-                month: "long",
-                day: "numeric",
-                weekday: "long",
-              })}
-            </span>
-            <span className="avatar avatar-small">
-              {user.email.slice(0, 1).toUpperCase()}
-            </span>
+            <ThemeSwitch />
+            <button
+              type="button"
+              className="account-trigger"
+              popoverTarget={accountId}
+              aria-label="账户菜单"
+            >
+              <span className="avatar">
+                {user.email.slice(0, 1).toUpperCase()}
+              </span>
+              <span className="account-email">{user.email}</span>
+              <span aria-hidden="true">⌄</span>
+            </button>
+            <div id={accountId} className="account-menu" popover="auto">
+              <div className="account-menu-heading">
+                <strong>{admin ? "管理员" : "个人账户"}</strong>
+                <span>{user.email}</span>
+              </div>
+              {!admin && (
+                <a
+                  href={appHref("/profile", basePath)}
+                  onClick={(event) => {
+                    follow(event, "/profile");
+                    if (event.defaultPrevented)
+                      document.getElementById(accountId)?.hidePopover();
+                  }}
+                >
+                  <Icon name="users" size={16} />
+                  个人中心
+                </a>
+              )}
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={() => {
+                  setLoggingOut(true);
+                  setError("");
+                  void onLogout()
+                    .catch((e) => setError(messageOf(e)))
+                    .finally(() => setLoggingOut(false));
+                }}
+              >
+                <Icon name="logout" size={16} />
+                {loggingOut ? "正在退出…" : "退出登录"}
+              </button>
+              {error && <Alert>{error}</Alert>}
+            </div>
           </div>
         </header>
-        <main className="main-content">{children}</main>
-        <footer className="app-footer">
-          <span>Xboard Edge</span>
-          <span>连接每一种可能</span>
-        </footer>
+        <main id="main-content" className="main-content" tabIndex={-1}>
+          {children}
+        </main>
       </div>
     </div>
   );
@@ -984,76 +1227,42 @@ export function AuthScreen({
     }
   };
   return (
-    <div className="auth-layout">
-      <section className="auth-visual">
-        <div className="brand">
-          <span className="brand-mark">
-            x<span>↗</span>
-          </span>
-          <span>
-            Xboard
-            <span className="brand-sub">
-              {admin ? "CONTROL CENTER" : "YOUR CONNECTION"}
-            </span>
-          </span>
-        </div>
-        <div className="auth-art" aria-hidden="true">
-          <span className="orbit orbit-one" />
-          <span className="orbit orbit-two" />
-          <span className="orbit orbit-three" />
-          <div className="orbital-center">
-            <Icon name="globe" size={82} />
-          </div>
-          <i className="orbit-dot dot-one" />
-          <i className="orbit-dot dot-two" />
-          <i className="orbit-dot dot-three" />
-        </div>
-        <div className="auth-copy">
-          <span className="eyebrow">
-            {admin ? "EVERYTHING IN ONE PLACE" : "BEYOND BOUNDARIES"}
-          </span>
-          <h1>
-            {admin ? (
-              <>
-                每一次连接，
-                <br />
-                尽在掌握。
-              </>
-            ) : (
-              <>
-                保持连接，
-                <br />
-                探索更大的世界。
-              </>
-            )}
-          </h1>
-          <p>
-            {admin
-              ? "统一管理用户、节点与订阅，让日常运营更从容。"
-              : "从这里出发，管理你的订阅，连接新的可能。"}
-          </p>
-        </div>
-        <span className="auth-copyright">
-          Xboard Edge · {new Date().getFullYear()}
-        </span>
-      </section>
-      <section className="auth-panel">
+    <div className={`auth-layout ${admin ? "admin-auth" : "user-auth"}`}>
+      <div className="auth-tools">
+        <ThemeSwitch />
+      </div>
+      <section className="auth-panel" aria-labelledby="auth-title">
         <div className="auth-form">
-          <span className="auth-badge">
-            {admin ? "管理员入口" : (config.data?.site_name ?? "Xboard Edge")}
-          </span>
-          <h2>
-            {register ? "创建你的账户" : reset ? "找回账户密码" : "欢迎回来"}
-          </h2>
-          <p>
-            {reset
-              ? "通过邮箱验证码设置一个新密码。"
-              : register
-                ? "简单几步，开启连接。"
-                : admin
-                  ? "登录管理控制台，查看服务运行情况。"
-                  : "登录后继续管理你的订阅。"}
-          </p>
+          <div className="auth-heading">
+            {admin && (
+              <svg
+                className="auth-logo"
+                width="36"
+                height="36"
+                viewBox="0 0 256 256"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="16"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="m208 128-80 80M192 40 40 192" />
+              </svg>
+            )}
+            <span className="auth-site-name">
+              {config.data?.site_name || "Xboard"}
+            </span>
+            <h1 id="auth-title">
+              {register
+                ? "注册"
+                : reset
+                  ? "重置密码"
+                  : admin
+                    ? "管理员登录"
+                    : "登录"}
+            </h1>
+            {admin && <p>输入邮箱和密码，登录管理面板。</p>}
+          </div>
           <form
             onSubmit={(e) => {
               void submit(e);
@@ -1171,7 +1380,6 @@ export function AuthScreen({
               className="full-width"
             >
               {register ? "创建账户" : reset ? "重置密码" : "登录"}
-              <Icon name="arrow" size={18} />
             </Button>
           </form>
           {mode === "login" && (
@@ -1198,10 +1406,6 @@ export function AuthScreen({
                 </button>
               </div>
             )}
-          <div className="auth-security">
-            <Icon name="shield" size={16} />
-            安全连接，安心访问
-          </div>
         </div>
       </section>
     </div>

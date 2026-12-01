@@ -4,5 +4,13 @@
   "commit": "d826a3b32f73bde24acce2a3ab033c6538ce121d",
   "verified_on": "2026-12-01",
   "verification": "git ls-remote --symref https://github.com/cedar2025/Xboard.git HEAD",
+  "ui_reference": {
+    "user_theme": "theme/Xboard/assets/umi.js",
+    "user_theme_variant": "default",
+    "admin_repository": "https://github.com/cedar2025/xboard-admin-dist",
+    "admin_commit": "ef5f43da335092cbff8fdf0ad7ff9b4d92d7d0d7",
+    "admin_entry": "assets/index-CEIYH7i8.js",
+    "admin_styles": "assets/index-DiYa-_z_.css"
+  },
   "policy": "Target the current upstream source and supported current client contracts. This project is unpublished and uses a clean installation baseline; internal development schemas have no upgrade guarantee. User-requested exclusions override upstream scope."
 }

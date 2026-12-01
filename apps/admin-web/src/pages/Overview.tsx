@@ -1,8 +1,11 @@
+import { useState } from "react";
+import { DashboardTraffic } from "./DashboardTraffic";
 import {
   ADMIN,
   type Overview,
   type TrafficDay,
   type AdminNode,
+  type SystemStatus,
 } from "@xboard/api-client";
 import {
   useQuery,
@@ -19,20 +22,23 @@ import {
 } from "@xboard/ui";
 
 export function OverviewPage({ navigate }: { navigate: (to: string) => void }) {
+  const [refreshKey, setRefreshKey] = useState(0);
   const stats = useQuery<Overview>(ADMIN + "/stat/overview"),
     traffic = useQuery<TrafficDay[]>(ADMIN + "/stat/traffic"),
-    nodes = useQuery<AdminNode[]>(ADMIN + "/server/manage/getNodes");
+    nodes = useQuery<AdminNode[]>(ADMIN + "/server/manage/getNodes"),
+    tasks = useQuery<SystemStatus>(ADMIN + "/system/status");
   const refresh = () => {
     stats.reload();
     traffic.reload();
     nodes.reload();
+    tasks.reload();
+    setRefreshKey((value) => value + 1);
   };
   return (
     <>
       <PageHeader
-        eyebrow="THE BIG PICTURE"
-        title="每一次连接，尽在掌握。"
-        description="查看站点运行情况，为用户分配套餐并管理续费码。"
+        title="仪表盘"
+        description="查看用户、流量和节点的运行情况。"
         action={
           <Button variant="secondary" onClick={refresh}>
             <Icon name="refresh" size={16} />
@@ -48,7 +54,7 @@ export function OverviewPage({ navigate }: { navigate: (to: string) => void }) {
         {stats.data && (
           <div className="stats-grid">
             <Stat
-              label="累计用户"
+              label="总用户"
               value={stats.data.users.toLocaleString()}
               detail={`${stats.data.active_users} 位用户持有有效套餐`}
               icon="users"
@@ -66,7 +72,7 @@ export function OverviewPage({ navigate }: { navigate: (to: string) => void }) {
               icon="gift"
             />
             <Stat
-              label="今日流量用量"
+              label="今日流量"
               value={bytes(stats.data.today_traffic)}
               detail="按 UTC 日期汇总"
               icon="chart"
@@ -74,7 +80,7 @@ export function OverviewPage({ navigate }: { navigate: (to: string) => void }) {
           </div>
         )}
       </QueryState>
-      <div className="grid-main">
+      <div className="section-gap">
         <Panel
           title="流量趋势"
           description="最近 14 个有记录的日期"
@@ -93,6 +99,12 @@ export function OverviewPage({ navigate }: { navigate: (to: string) => void }) {
             <TrafficChart data={traffic.data ?? []} />
           </QueryState>
         </Panel>
+      </div>
+      <div className="grid-2 section-gap">
+        <DashboardTraffic kind="node" refreshKey={refreshKey} />
+        <DashboardTraffic kind="user" refreshKey={refreshKey} />
+      </div>
+      <div className="grid-2 section-gap">
         <Panel
           title="节点状态"
           description="基于节点最近的流量或状态上报。"
@@ -157,31 +169,74 @@ export function OverviewPage({ navigate }: { navigate: (to: string) => void }) {
             )}
           </QueryState>
         </Panel>
-      </div>
-
-      <Panel
-        title="账户与续费"
-        description="先建立套餐模板，再为用户分配权益；用户凭续费码延长当前套餐。"
-        className="section-gap"
-      >
-        <div className="quick-actions">
-          <button className="quick-action" onClick={() => navigate("/users")}>
-            <Icon name="users" />
-            分配套餐
-          </button>
-          <button
-            className="quick-action"
-            onClick={() => navigate("/renewal-codes")}
+        <Panel
+          title="后台任务"
+          description="最近一次任务执行状态"
+          action={
+            <Button variant="ghost" onClick={() => navigate("/tasks")}>
+              查看全部
+              <Icon name="arrow" size={14} />
+            </Button>
+          }
+        >
+          <QueryState
+            loading={tasks.loading}
+            error={tasks.error}
+            retry={tasks.reload}
           >
-            <Icon name="gift" />
-            管理续费码
-          </button>
-          <button className="quick-action" onClick={() => navigate("/plans")}>
-            <Icon name="layers" />
-            套餐模板
-          </button>
-        </div>
-      </Panel>
+            {tasks.data?.jobs.length ? (
+              <div className="stack-sm">
+                {tasks.data.jobs.map((job) => (
+                  <div key={job.job} className="session-item">
+                    <div>
+                      <strong className="text-small">
+                        {
+                          {
+                            traffic_reset: "流量重置",
+                            cleanup: "记录清理",
+                            mail: "邮件发送",
+                          }[job.job]
+                        }
+                      </strong>
+                      <p className="session-meta">
+                        已执行 {job.total_runs} 次
+                        {job.consecutive_failures
+                          ? ` · 连续异常 ${job.consecutive_failures} 次`
+                          : ""}
+                      </p>
+                    </div>
+                    <Badge
+                      tone={
+                        job.running
+                          ? "amber"
+                          : job.status === "succeeded"
+                            ? "green"
+                            : job.status === "failed" ||
+                                job.status === "abandoned"
+                              ? "red"
+                              : "neutral"
+                      }
+                    >
+                      {job.running
+                        ? "执行中"
+                        : {
+                            never: "尚未执行",
+                            running: "执行中",
+                            succeeded: "本批次完成",
+                            partial: "部分完成",
+                            failed: "执行失败",
+                            abandoned: "执行中断",
+                          }[job.status]}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <Empty title="暂无任务记录" />
+            )}
+          </QueryState>
+        </Panel>
+      </div>
     </>
   );
 }

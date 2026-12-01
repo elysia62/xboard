@@ -379,7 +379,6 @@ export function SubscriptionTemplatesPage() {
   return (
     <>
       <PageHeader
-        eyebrow="ROUTING WITH INTENT"
         title="订阅模板"
         description="按客户端格式配置策略组和分流规则。每种格式可启用一个模板，未启用时使用系统默认配置。"
         action={<Button onClick={() => begin(null)}>创建模板</Button>}

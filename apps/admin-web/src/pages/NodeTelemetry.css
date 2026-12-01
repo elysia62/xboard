@@ -18,16 +18,16 @@
 }
 .telemetry-node {
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 18px;
+  border-radius: 8px;
+  padding: 16px;
   text-align: left;
-  background: #fff;
+  background: var(--card);
   cursor: pointer;
   min-width: 0;
 }
 .telemetry-node:hover {
-  background: #f4f8f3;
-  border-color: #a9c3a8;
+  background: var(--surface);
+  border-color: var(--muted);
 }
 .telemetry-node strong,
 .telemetry-node p {
@@ -49,8 +49,8 @@
 }
 .telemetry-resource {
   padding: 16px;
-  background: #f6f9f5;
-  border-radius: 12px;
+  background: var(--surface);
+  border-radius: 8px;
   min-width: 0;
 }
 .telemetry-resource .row-between {
@@ -67,15 +67,15 @@
   width: 100%;
   height: 12px;
   margin-top: 12px;
-  accent-color: #39846b;
+  accent-color: var(--primary);
 }
 .node-telemetry-page meter::-webkit-meter-bar {
-  background: #e5ece7;
+  background: var(--border);
   border: 0;
   border-radius: 6px;
 }
 .node-telemetry-page meter::-webkit-meter-optimum-value {
-  background: #39846b;
+  background: var(--primary);
   border-radius: 6px;
 }
 .telemetry-cores {
@@ -87,7 +87,7 @@
 .telemetry-cores > div {
   padding: 10px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 6px;
   font-size: 11px;
 }
 .telemetry-cores strong {

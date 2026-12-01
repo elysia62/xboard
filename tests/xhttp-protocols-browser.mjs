@@ -52,12 +52,13 @@ try {
     await button("保存节点").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   };
-  const edit = async (name) =>
-    page
-      .getByRole("row")
-      .filter({ hasText: name })
-      .getByRole("button", { name: "编辑", exact: true })
+  const edit = async (name) => {
+    const row = page.getByRole("row").filter({ hasText: name });
+    await row
+      .getByRole("button", { name: `操作 ${name}`, exact: true })
       .click();
+    await row.getByRole("button", { name: "编辑", exact: true }).click();
+  };
   await page.goto(server.origin + "/admin/servers");
   await button("创建节点").click();
   await page.locator('[name="name"]').fill("XHTTP browser");

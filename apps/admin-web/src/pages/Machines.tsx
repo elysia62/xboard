@@ -280,7 +280,6 @@ export function MachinesPage() {
   return (
     <>
       <PageHeader
-        eyebrow="MACHINE MANAGEMENT"
         title="机器管理"
         description="使用一个机器凭据管理多条节点线路，查看心跳和负载。"
         action={<Button onClick={() => setEdit(null)}>创建机器</Button>}

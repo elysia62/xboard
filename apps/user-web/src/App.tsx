@@ -19,13 +19,13 @@ import { Renewal } from "./pages/Renewal";
 import { NoticePopups } from "./NoticePopups";
 
 const nav: NavItem[] = [
-  { path: "/", label: "套餐权益", icon: "grid" },
-  { path: "/renewal", label: "兑换续费", icon: "gift" },
-  { path: "/subscription", label: "我的订阅", icon: "globe" },
-  { path: "/traffic", label: "流量记录", icon: "chart" },
-  { path: "/knowledge", label: "使用指南", icon: "layers" },
-  { path: "/notices", label: "站点公告", icon: "bell" },
-  { path: "/profile", label: "账户设置", icon: "settings" },
+  { path: "/", label: "仪表盘", icon: "grid" },
+  { path: "/knowledge", label: "使用文档", icon: "layers" },
+  { path: "/subscription", label: "我的订阅", icon: "globe", group: "订阅" },
+  { path: "/renewal", label: "兑换续费", icon: "gift", group: "订阅" },
+  { path: "/profile", label: "个人中心", icon: "users", group: "用户" },
+  { path: "/traffic", label: "流量明细", icon: "chart", group: "用户" },
+  { path: "/notices", label: "公告", icon: "bell", group: "用户" },
 ];
 export function App() {
   const session = useSession(),

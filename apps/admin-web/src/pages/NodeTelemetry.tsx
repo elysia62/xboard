@@ -562,7 +562,6 @@ export function NodeTelemetryPage() {
   return (
     <div className="node-telemetry-page">
       <PageHeader
-        eyebrow="EVERY NODE, IN VIEW"
         title="节点监控"
         description="查看节点心跳、资源与连接快照，独立核对每类数据的采样时间。"
       />

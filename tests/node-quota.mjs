@@ -308,6 +308,9 @@ try {
     const row = page
       .getByRole("row")
       .filter({ has: page.getByText("Quota primary", { exact: true }) });
+    await row
+      .getByRole("button", { name: "操作 Quota primary", exact: true })
+      .click();
     await row.getByRole("button", { name: "编辑", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.locator('input[name="transfer_enable"]').fill("1024");
@@ -317,6 +320,9 @@ try {
     await report(primary.id, 1024, 0);
     await page.reload();
     await expect(row.getByText("流量已达上限", { exact: true })).toBeVisible();
+    await row
+      .getByRole("button", { name: "操作 Quota primary", exact: true })
+      .click();
     await row.getByRole("button", { name: "重置流量", exact: true }).click();
     await dialog
       .getByRole("button", { name: "确认重置流量", exact: true })
@@ -326,6 +332,9 @@ try {
     const aliasRow = page
       .getByRole("row")
       .filter({ has: page.getByText("Quota alias", { exact: true }) });
+    await aliasRow
+      .getByRole("button", { name: "操作 Quota alias", exact: true })
+      .click();
     await aliasRow.getByRole("button", { name: "编辑", exact: true }).click();
     await expect(
       dialog.locator('input[name="transfer_enable"]'),

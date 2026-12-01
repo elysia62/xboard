@@ -629,6 +629,9 @@ try {
     const nodeRow = page
       .getByRole("row")
       .filter({ has: page.getByText("Node 4", { exact: true }) });
+    await nodeRow
+      .getByRole("button", { name: "操作 Node 4", exact: true })
+      .click();
     await nodeRow.getByRole("button", { name: "编辑", exact: true }).click();
     await page
       .getByRole("combobox", { name: "所属机器", exact: true })

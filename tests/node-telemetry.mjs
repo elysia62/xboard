@@ -311,6 +311,9 @@ try {
     );
     await page.goto(origin + "/admin/servers");
     await page
+      .getByRole("button", { name: "操作 Telemetry live", exact: true })
+      .click();
+    await page
       .getByRole("row")
       .filter({ hasText: "Telemetry live" })
       .getByRole("link", { name: "监控", exact: true })

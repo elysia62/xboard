@@ -143,34 +143,41 @@ export function UserOperations({
             下载下一批
           </Button>
         )}
-        <Button
-          variant="secondary"
-          disabled={!eligible || busy}
-          onClick={() => open("ban")}
-        >
-          批量封禁（{selected.length}）
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={!eligible || busy}
-          onClick={() => open("unban")}
-        >
-          批量解禁
-        </Button>
-        <Button
-          variant="ghost"
-          disabled={!eligible || selected.length !== 1 || busy}
-          onClick={() => open("reset")}
-        >
-          重置订阅
-        </Button>
-        <Button
-          variant="ghost"
-          disabled={!eligible || selected.length !== 1 || busy}
-          onClick={() => open("archive")}
-        >
-          归档用户
-        </Button>
+        {selected.length > 0 && (
+          <>
+            <span className="text-small muted">
+              已选 {selected.length} 位用户
+            </span>
+            <Button
+              variant="secondary"
+              disabled={!eligible || busy}
+              onClick={() => open("ban")}
+            >
+              批量封禁（{selected.length}）
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={!eligible || busy}
+              onClick={() => open("unban")}
+            >
+              批量解禁
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={!eligible || selected.length !== 1 || busy}
+              onClick={() => open("reset")}
+            >
+              重置订阅
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={!eligible || selected.length !== 1 || busy}
+              onClick={() => open("archive")}
+            >
+              归档用户
+            </Button>{" "}
+          </>
+        )}
       </div>
       {error && !create && !action && <Alert>{error}</Alert>}
       {(create || action) && (

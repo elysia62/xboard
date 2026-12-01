@@ -1,3 +1,4 @@
+import "./UserPages.css";
 import { useState } from "react";
 import {
   USER,
@@ -9,13 +10,11 @@ import {
   useQuery,
   PageHeader,
   Panel,
-  Stat,
   Button,
   Badge,
   Empty,
   QueryState,
   Pager,
-  TrafficChart,
   bytes,
   dateUtc,
   resetPolicyNames,
@@ -45,11 +44,10 @@ export function Traffic({
     user.expired_at <= Date.now() / 1000 ||
     user.reset_traffic_method === "never";
   return (
-    <>
+    <div className="user-page">
       <PageHeader
-        eyebrow="EVERY BYTE, IN VIEW"
-        title="流量记录"
-        description="查看当前周期用量、重置安排与历史记录。自动重置统一按 UTC 日历计算。"
+        title="流量明细"
+        description="查看每日折算用量与流量重置记录，日期按 UTC 显示。"
         action={
           <Button
             variant="secondary"
@@ -63,28 +61,72 @@ export function Traffic({
           </Button>
         }
       />
-      <div className="stats-grid stats-three">
-        <Stat
-          label="本周期上传"
-          value={bytes(user.u)}
-          detail="重置时归零，历史记录仍保留"
-          icon="chart"
-        />
-        <Stat
-          label="本周期下载"
-          value={bytes(user.d)}
-          detail="以节点上报后的折算用量为准"
-          icon="globe"
-        />
-        <Stat
-          label="剩余流量"
-          value={bytes(Math.max(0, user.transfer_enable - used))}
-          detail={`套餐总量 ${bytes(user.transfer_enable)}`}
-          icon="layers"
-        />
-      </div>
+      <Panel title="当前周期">
+        <dl className="user-summary">
+          <div>
+            <dt>本周期上传</dt>
+            <dd>{bytes(user.u)}</dd>
+          </div>
+          <div>
+            <dt>本周期下载</dt>
+            <dd>{bytes(user.d)}</dd>
+          </div>
+          <div>
+            <dt>剩余流量</dt>
+            <dd>{bytes(Math.max(0, user.transfer_enable - used))}</dd>
+          </div>
+          <div>
+            <dt>套餐总量</dt>
+            <dd>{bytes(user.transfer_enable)}</dd>
+          </div>
+        </dl>
+      </Panel>
+      <Panel
+        title="每日流量明细"
+        description="最近 30 个有记录日期的折算用量。流量重置不会删除每日统计。"
+        className="section-gap"
+      >
+        <QueryState
+          loading={daily.loading}
+          error={daily.error}
+          retry={daily.reload}
+        >
+          {daily.data?.length ? (
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>记录日期（UTC）</th>
+                    <th>折算上传</th>
+                    <th>折算下载</th>
+                    <th>总计</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {daily.data.map((day) => (
+                    <tr key={day.day}>
+                      <td>
+                        {new Date(day.day * 1000).toISOString().slice(0, 10)}
+                      </td>
+                      <td>{bytes(day.u)}</td>
+                      <td>{bytes(day.d)}</td>
+                      <td>{bytes(day.u + day.d)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Empty
+              title="还没有流量记录"
+              description="使用订阅后，每日流量会显示在这里。"
+            />
+          )}
+        </QueryState>
+      </Panel>
       <Panel
         title="当前重置安排"
+        className="section-gap"
         description="管理员分配或续费码生效后，请以最新权益和重置安排为准。"
       >
         <dl className="detail-list">
@@ -172,19 +214,6 @@ export function Traffic({
           />
         </QueryState>
       </Panel>
-      <Panel
-        title="每日流量趋势"
-        description="最近 30 个有记录日期的用量，按 UTC 日期统计。重置不会删除每日流量记录。"
-        className="section-gap"
-      >
-        <QueryState
-          loading={daily.loading}
-          error={daily.error}
-          retry={daily.reload}
-        >
-          <TrafficChart data={daily.data ?? []} />
-        </QueryState>
-      </Panel>
-    </>
+    </div>
   );
 }

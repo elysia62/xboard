@@ -175,6 +175,7 @@ try {
     const page = await context.newPage();
     page.on("pageerror", (error) => failures.push(error.message));
     await page.goto(server.origin + "/admin/settings");
+    await page.getByRole("button", { name: "节点设置", exact: true }).click();
     const push = page.getByLabel("节点上报间隔（秒）", { exact: true });
     const pull = page.getByLabel("节点拉取间隔（秒）", { exact: true });
     await expect(push).toHaveValue("120");
@@ -193,6 +194,7 @@ try {
       page.getByText("系统设置已保存。", { exact: true }),
     ).toBeVisible();
     await page.reload();
+    await page.getByRole("button", { name: "节点设置", exact: true }).click();
     await expect(push).toHaveValue("90");
     await expect(pull).toHaveValue("120");
     assert.deepEqual((await (await config(node.id)).json()).base_config, {

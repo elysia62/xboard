@@ -87,11 +87,11 @@ try {
     await expect(page.getByRole("dialog")).toHaveCount(0);
   };
   const edit = async () => {
-    await page
-      .getByRole("row")
-      .filter({ hasText: name })
-      .getByRole("button", { name: "编辑", exact: true })
+    const row = page.getByRole("row").filter({ hasText: name });
+    await row
+      .getByRole("button", { name: `操作 ${name}`, exact: true })
       .click();
+    await row.getByRole("button", { name: "编辑", exact: true }).click();
   };
   const inspectDraft = async () => {
     await button("高级 JSON").click();

@@ -195,7 +195,7 @@ try {
     await page.goto(server.origin + "/admin/mail-templates");
     await expect(
       page.getByRole("heading", {
-        name: "每一次连接，尽在掌握。",
+        name: "仪表盘",
         exact: true,
       }),
     ).toBeVisible();
@@ -235,7 +235,7 @@ try {
     ]);
     await page.goto(server.origin + "/tickets");
     await expect(
-      page.getByRole("heading", { name: "今天，也保持连接。", exact: true }),
+      page.getByRole("heading", { name: "仪表盘", exact: true }),
     ).toBeVisible();
     assert.equal(
       await page

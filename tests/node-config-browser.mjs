@@ -73,12 +73,13 @@ try {
   await expect(page.getByRole("dialog")).toHaveCount(0);
   let node = (await all()).find((n) => n.name === name);
   assert.deepEqual(node.protocol_settings.node, config);
-  const edit = () =>
-    page
-      .getByRole("row")
-      .filter({ hasText: name })
-      .getByRole("button", { name: "编辑", exact: true })
+  const edit = async () => {
+    const row = page.getByRole("row").filter({ hasText: name });
+    await row
+      .getByRole("button", { name: `操作 ${name}`, exact: true })
       .click();
+    await row.getByRole("button", { name: "编辑", exact: true }).click();
+  };
   await edit();
   await button("编辑节点高级配置").click();
   assert.deepEqual(JSON.parse(await editor().inputValue()), config);

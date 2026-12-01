@@ -30,7 +30,6 @@ export function TrafficRanking() {
   return (
     <>
       <PageHeader
-        eyebrow="MEASURE EVERY CONNECTION"
         title="流量统计"
         description="按 UTC 日期筛选用户或节点的流量排名；折算流量用于额度计量，原始流量反映节点传输。"
       />

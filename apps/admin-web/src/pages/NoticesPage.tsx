@@ -92,7 +92,6 @@ export function NoticesPage() {
   return (
     <>
       <PageHeader
-        eyebrow="KEEP EVERYONE IN THE LOOP"
         title="公告管理"
         description="发布服务通知，调整显示顺序，管理已发布和隐藏的公告。"
         action={

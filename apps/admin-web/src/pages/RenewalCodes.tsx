@@ -521,7 +521,6 @@ export function RenewalCodesPage() {
   return (
     <div className="renewal-codes-page">
       <PageHeader
-        eyebrow="RENEWAL, UNDER YOUR CONTROL"
         title="续费码管理"
         description="为已分配套餐的用户生成续费码，核对使用次数与兑换记录。"
         action={
