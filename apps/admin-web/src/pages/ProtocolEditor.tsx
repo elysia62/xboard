@@ -298,19 +298,17 @@ export function ProtocolEditor({
         disabled={locked || advanced || xhttpEditing}
       >
         {basicProxy && (
-          <Alert kind="info">
+          <p className="tiny muted">
             {type === "socks"
-              ? "SOCKS5 使用 TCP 连接，可按节点端能力转发 UDP。"
-              : "HTTP CONNECT 只代理 TCP，不转发 UDP。启用 TLS 后使用 HTTPS 代理。"}
-            用户名与密码使用各用户的订阅凭据，节点端须支持按用户鉴权。 TLS
-            可选，证书在节点端配置；没有 TLS
-            时用户名、密码与连接内容不受加密保护。
-            {type === "socks" &&
-              "SOCKS5 的原生 UDP 数据报不经过 TLS。Sing-box 仅支持无 TLS 的 SOCKS5；Mihomo 的 SOCKS5 TLS 服务器名称须留空或与连接地址相同。"}
-          </Alert>
+              ? "SOCKS5 可转发 TCP 和 UDP。启用 TLS 时，UDP 数据报仍使用原生传输。"
+              : "HTTP CONNECT 只代理 TCP。启用 TLS 后使用 HTTPS 代理。"}
+          </p>
         )}
         {type === "anytls" && (
-          <Field label="填充方案" hint="每行一条规则，留空使用默认方案。">
+          <Field
+            label="填充方案"
+            hint="用于混淆流量特征的填充方案，每行一条规则。"
+          >
             <textarea
               rows={5}
               value={value.anytls.padding_scheme.join("\n")}
@@ -335,16 +333,8 @@ export function ProtocolEditor({
             onChange={(anytls) => onChange({ ...value, anytls })}
           />
         )}
-        {type === "anytls" && (
-          <p className="tiny muted">
-            支持 Mihomo、Sing-box、Surge 和 Quantumult
-            X；自定义参数以客户端支持情况为准。
-          </p>
-        )}
         {type === "naive" && (
-          <p className="tiny muted">
-            需要支持 Cronet 的 Sing-box 1.13+，节点地址建议使用证书域名。
-          </p>
+          <p className="tiny muted">需要支持 Cronet 的 Sing-box 1.13+。</p>
         )}
         {type === "shadowsocks" && (
           <>
@@ -427,9 +417,7 @@ export function ProtocolEditor({
                     />
                   )}
                 </div>
-                <p className="tiny muted">
-                  用户密钥由账户凭据生成，订阅会组合服务端密钥与用户密钥。
-                </p>
+                <p className="tiny muted"></p>
               </>
             )}
             <Sip003Fields
@@ -542,16 +530,19 @@ export function ProtocolEditor({
             </div>
             {value.tls.enabled && (
               <div className="form-grid">
-                <Field
-                  label="服务器名称指示(SNI)"
-                  hint="不使用请留空；Reality 填写伪装站点。"
-                >
+                <Field label="服务器名称指示(SNI)">
                   <Input
                     value={value.tls.server_name}
                     onChange={(event) =>
                       tls({ server_name: event.target.value })
                     }
-                    placeholder="node.example.com"
+                    placeholder={
+                      realityEnabled
+                        ? "例如：example.com"
+                        : ["vless", "vmess", "trojan"].includes(type)
+                          ? "不使用请留空"
+                          : "当节点地址与证书不一致时用于证书验证"
+                    }
                     maxLength={253}
                     required={realityEnabled || value.tls.ech.enabled}
                   />
@@ -836,16 +827,9 @@ export function ProtocolEditor({
                 />
               </Field>
             )}
-            {value.transport.kind === "httpupgrade" && (
-              <p className="tiny muted">
-                需要节点端支持 HTTPUpgrade；客户端不支持时订阅会跳过此线路。
-              </p>
-            )}
             {value.transport.kind === "h2" && (
               <p className="tiny muted span-2">
-                HTTP/2 使用 Sing-box 节点内核，已启用 TLS 和 h2
-                ALPN。节点本地也需使用 Sing-box。支持 Sing-box 订阅；Mihomo
-                仅支持 VMess/VLESS。不兼容的格式会跳过线路。
+                节点需使用 Sing-box，启用 TLS 和 h2 ALPN。
               </p>
             )}
             {value.transport.kind === "xhttp" && (
@@ -853,8 +837,8 @@ export function ProtocolEditor({
                 label="XHTTP 模式"
                 hint={
                   type === "vless"
-                    ? "支持 Mihomo 与 Xray 通用 URI；Sing-box 等格式会跳过此线路。Reality XHTTP 使用 h2，不支持独立下载或 Vision。"
-                    : "VMess/Trojan XHTTP 仅输出通用 URI（Xray）；Mihomo、Sing-box 等格式会跳过此线路。TLS 须验证证书，ALPN 仅 h2 或留空。"
+                    ? "Reality XHTTP 使用 h2，不支持独立下载或 Vision。"
+                    : "VMess、Trojan 使用 Xray 通用 URI。启用 TLS 时 ALPN 可填 h2 或留空。"
                 }
               >
                 <select
@@ -951,11 +935,7 @@ export function ProtocolEditor({
           <div className="stack">
             {realityEnabled && (
               <>
-                <Alert kind="info">
-                  Reality 支持 VLESS/Trojan 的 TCP 与 XHTTP；XHTTP 使用
-                  h2，不能与 Vision 或独立下载叠加。Trojan Reality XHTTP
-                  仅输出通用 URI。私钥及握手目标端口仅下发节点端。
-                </Alert>
+                <Alert kind="info">私钥和握手目标端口用于节点端。</Alert>
                 <div>
                   <Button
                     loading={generating === "reality"}
@@ -1239,9 +1219,7 @@ export function ProtocolEditor({
       )}
       {advanced && (
         <div className="stack">
-          <Alert kind="info">
-            编辑完成后点击应用，表单会同步更新；当前协议不适用的字段会清除。取消可保留原表单。
-          </Alert>
+          <Alert kind="info">点击应用，将 JSON 中的配置填入表单。</Alert>
           <Field label="协议配置（JSON）">
             <textarea
               className="json-editor"

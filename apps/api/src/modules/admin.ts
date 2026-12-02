@@ -61,7 +61,15 @@ adminRoutes.get("/stat/overview", async (c) =>
 );
 adminRoutes.get("/plan/fetch", async (c) =>
   c.json({
-    data: await plans(c.env, true, c.req.query("all") === "1" ? null : page(c)),
+    data: await plans(c.env, {
+      admin: true,
+      offset: c.req.query("all") === "1" ? null : page(c),
+      search: z
+        .string()
+        .trim()
+        .max(100)
+        .parse(c.req.query("search") ?? ""),
+    }),
   }),
 );
 adminRoutes.post("/plan/save", async (c) => {
@@ -69,12 +77,13 @@ adminRoutes.post("/plan/save", async (c) => {
     d = db(c.env);
   await d.batch([
     d.statement(
-      `INSERT INTO v2_plan(id,name,content,group_id,transfer_enable,speed_limit,device_limit,reset_traffic_method,renew,sort,reset_policy,capacity_limit)
-   VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,content=excluded.content,group_id=excluded.group_id,transfer_enable=excluded.transfer_enable,speed_limit=excluded.speed_limit,device_limit=excluded.device_limit,reset_traffic_method=excluded.reset_traffic_method,reset_policy=excluded.reset_policy,renew=excluded.renew,sort=excluded.sort,capacity_limit=excluded.capacity_limit,updated_at=unixepoch()`,
+      `INSERT INTO v2_plan(id,name,content,tags,group_id,transfer_enable,speed_limit,device_limit,reset_traffic_method,renew,sort,reset_policy,capacity_limit)
+   VALUES(?,?,?,COALESCE(?,'[]'),?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,content=excluded.content,tags=COALESCE(?,v2_plan.tags),group_id=excluded.group_id,transfer_enable=excluded.transfer_enable,speed_limit=excluded.speed_limit,device_limit=excluded.device_limit,reset_traffic_method=excluded.reset_traffic_method,reset_policy=excluded.reset_policy,renew=excluded.renew,sort=excluded.sort,capacity_limit=excluded.capacity_limit,updated_at=unixepoch()`,
       [
         v.id ?? null,
         v.name,
         v.content,
+        v.tags === undefined ? null : JSON.stringify(v.tags),
         v.group_id,
         v.transfer_enable,
         v.speed_limit,
@@ -84,6 +93,7 @@ adminRoutes.post("/plan/save", async (c) => {
         v.sort,
         v.reset_traffic_method,
         v.capacity_limit,
+        v.tags === undefined ? null : JSON.stringify(v.tags),
       ],
     ),
     audit(c.env, c.get("user").id, "plan.save", String(v.id ?? v.name)),

@@ -145,10 +145,7 @@ export function DashboardTraffic({
             ))}
           </ol>
         ) : (
-          <Empty
-            title="暂无流量数据"
-            description="所选日期的流量上报会显示在这里。"
-          />
+          <Empty title="暂无流量数据" />
         )}
       </QueryState>
     </Panel>

@@ -302,9 +302,14 @@ export async function saveNode(
 export const nodeAdminRoutes = new Hono<AppEnv>();
 nodeAdminRoutes.get("/server/route/fetch", async (c) => {
   const all = c.req.query("all") === "1";
+  const search = z
+    .string()
+    .trim()
+    .max(100)
+    .parse(c.req.query("search") ?? "");
   const rows = await db(c.env).all<{ match: string }>(
-    `SELECT r.*,(SELECT COUNT(*) FROM server_route_binding b JOIN v2_server s ON s.id=b.server_id WHERE b.route_id=r.id AND s.deleted_at IS NULL AND s.parent_id IS NULL) AS nodes_count FROM v2_server_route r WHERE r.deleted_at IS NULL ORDER BY r.id LIMIT ? OFFSET ?`,
-    [all ? 2001 : 50, all ? 0 : page(c)],
+    `SELECT r.*,(SELECT COUNT(*) FROM server_route_binding b JOIN v2_server s ON s.id=b.server_id WHERE b.route_id=r.id AND s.deleted_at IS NULL AND s.parent_id IS NULL) AS nodes_count FROM v2_server_route r WHERE r.deleted_at IS NULL ${search ? "AND instr(lower(r.remarks),lower(?))>0" : ""} ORDER BY r.id LIMIT ? OFFSET ?`,
+    [...(search ? [search] : []), all ? 2001 : 50, all ? 0 : page(c)],
   );
   if (rows.length > 2000)
     throw new ApiError(413, "路由超过目录上限，请使用分页");

@@ -148,8 +148,15 @@ try {
         .count(),
       0,
     );
-    await page.goto(server.origin + "/admin/settings");
+    await page.goto(server.origin + "/admin/config/system");
     await expect(page.getByLabel("站点名称", { exact: true })).toBeVisible();
+    const stopRegistration = page.getByRole("switch", {
+      name: "停止新用户注册",
+    });
+    await expect(stopRegistration).toBeVisible();
+    await page
+      .getByLabel("站点描述", { exact: true })
+      .fill("面向用户的站点说明");
     await page.getByRole("button", { name: "保存设置", exact: true }).click();
     await expect(
       page.getByText("系统设置已保存。", { exact: true }),
@@ -158,6 +165,39 @@ try {
     await expect(
       page.getByRole("button", { name: "保存设置", exact: true }),
     ).toBeEnabled();
+    assert.equal(
+      (await h.api("/api/v1/guest/comm/config", 0)).site_description,
+      "面向用户的站点说明",
+    );
+    const sections = page.getByRole("combobox", {
+      name: "系统设置分类",
+      exact: true,
+    });
+    await sections.selectOption({ label: "安全设置" });
+    await expect(page).toHaveURL(server.origin + "/admin/config/system/safe");
+    const whitelist = page.getByRole("switch", { name: "邮箱后缀白名单" });
+    const suffix = page.getByRole("textbox", { name: "邮箱后缀", exact: true });
+    await expect(whitelist).not.toBeChecked();
+    await expect(suffix).toBeHidden();
+    await whitelist.check();
+    await expect(suffix).toBeVisible();
+    await suffix.fill("example.test");
+    await page.getByRole("button", { name: "保存设置", exact: true }).click();
+    await expect
+      .poll(
+        async () =>
+          (await h.api("/api/v1/guest/comm/config", 0)).email_whitelist_suffix,
+      )
+      .toEqual(["example.test"]);
+    await sections.selectOption({ label: "站点设置" });
+    await stopRegistration.check();
+    await page.getByRole("button", { name: "保存设置", exact: true }).click();
+    await expect
+      .poll(
+        async () =>
+          (await h.api("/api/v1/guest/comm/config", 0)).registration_open,
+      )
+      .toBe(false);
     const screenshots = fileURLToPath(
       new URL("../build/retired-support-browser/", import.meta.url),
     );
@@ -178,7 +218,7 @@ try {
     ]);
     await page.goto(server.origin + "/tickets");
     await expect(
-      page.getByRole("heading", { name: "仪表盘", exact: true }),
+      page.getByRole("heading", { name: "我的订阅", exact: true }),
     ).toBeVisible();
     assert.equal(
       await page

@@ -6,7 +6,6 @@ import {
   Panel,
   Button,
   QueryState,
-  Empty,
   Field,
   Input,
   Alert,
@@ -206,14 +205,9 @@ export function Profile({
               <dd>{user.is_admin ? "管理员" : "个人账户"}</dd>
             </div>
           </dl>
-          <div className="divider" />
-          <p className="muted tiny">
-            订阅凭据与登录密码分别管理。如需更换订阅链接，请使用上方「重置订阅信息」。
-          </p>
         </Panel>
         <Panel
           title="已登录会话"
-          description="当前设备有明确标记。撤销其他会话不会退出当前设备。"
           className="section-gap user-session-list"
           action={
             <div className="row-wrap">
@@ -264,7 +258,7 @@ export function Profile({
                 </div>
               ))
             ) : (
-              <Empty title="暂无登录会话" />
+              <p className="muted">暂无登录会话</p>
             )}
           </QueryState>
         </Panel>

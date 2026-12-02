@@ -1,9 +1,11 @@
 import "./Settings.css";
+import { StatusSwitch } from "./StatusSwitch";
+import { AppConfigPage } from "./AppConfig";
 import { SubscriptionTemplatesPage } from "./SubscriptionTemplates";
 import { TelegramSettings } from "./TelegramSettings";
 import { DEFAULT_NODE_INTERVAL_SECONDS } from "@xboard/contracts";
 import { TrafficRanking } from "./TrafficRanking";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import {
   api,
   ADMIN,
@@ -28,7 +30,6 @@ import {
   date,
   messageOf,
   resetPolicyNames,
-  resetPolicyDescriptions,
 } from "@xboard/ui";
 
 export function TrafficPage() {
@@ -36,41 +37,32 @@ export function TrafficPage() {
 }
 export { NoticesPage } from "./NoticesPage";
 
+export const settingsMenu = [
+  { path: "/config/system", title: "站点设置", icon: "globe" },
+  { path: "/config/system/safe", title: "安全设置", icon: "shield" },
+  { path: "/config/system/subscribe", title: "订阅设置", icon: "layers" },
+  { path: "/config/system/server", title: "节点配置", icon: "globe" },
+  { path: "/config/system/telegram", title: "Telegram设置", icon: "globe" },
+  { path: "/config/system/app", title: "APP设置", icon: "settings" },
+  {
+    path: "/config/system/subscribe-template",
+    title: "订阅模板",
+    icon: "layers",
+  },
+] as const satisfies readonly { path: string; title: string; icon: IconName }[];
+
 function SettingsForm({
-  templatePage,
+  path,
   navigate,
   config,
   onSaved,
 }: {
-  templatePage: boolean;
+  path: string;
   navigate: (to: string) => void;
   config: AdminConfig;
   onSaved: () => void;
 }) {
-  const sections = [
-    { id: "site", title: "站点设置", icon: "globe" },
-    { id: "security", title: "安全设置", icon: "shield" },
-    { id: "subscription", title: "订阅设置", icon: "layers" },
-    { id: "telegram", title: "Telegram 设置", icon: "globe" },
-    { id: "server", title: "节点设置", icon: "globe" },
-    { id: "templates", title: "订阅模板", icon: "layers" },
-  ] as const satisfies readonly { id: string; title: string; icon: IconName }[];
-  const [section, setSection] = useState(templatePage ? "templates" : "site");
-  useEffect(() => {
-    setSection((current) =>
-      templatePage ? "templates" : current === "templates" ? "site" : current,
-    );
-  }, [templatePage]);
-  const chooseSection = (next: string) => {
-    setSection(next);
-    if ((next === "templates") !== templatePage) {
-      navigate(
-        next === "templates"
-          ? "/config/system/subscribe-template"
-          : "/settings",
-      );
-    }
-  };
+  const general = settingsMenu.slice(0, 4).some((item) => item.path === path);
   const [policy, setPolicy] = useState<ResetPolicy>(
       config.reset_traffic_method ?? "monthly",
     ),
@@ -94,7 +86,8 @@ function SettingsForm({
     );
     if (invalid) {
       const panel = invalid.closest<HTMLElement>("[data-settings-section]");
-      setSection(panel?.dataset.settingsSection ?? "site");
+      if (panel?.dataset.settingsSection)
+        navigate(panel.dataset.settingsSection);
       requestAnimationFrame(() => {
         invalid.focus();
         invalid.reportValidity();
@@ -107,11 +100,12 @@ function SettingsForm({
     try {
       await api.post(ADMIN + "/config/save", {
         site_name: String(form.get("site_name")).trim(),
+        site_description: String(form.get("site_description") ?? "").trim(),
         logo: String(form.get("logo") ?? "").trim(),
         site: {
           subscribe_path: String(form.get("subscribe_path") ?? "").trim(),
         },
-        registration_open: form.get("registration_open") === "on",
+        registration_open: !form.has("stop_register"),
         reset_traffic_method: policy,
         server_push_interval: Number(form.get("server_push_interval")),
         server_pull_interval: Number(form.get("server_pull_interval")),
@@ -134,23 +128,23 @@ function SettingsForm({
         <select
           className="admin-settings-select"
           aria-label="系统设置分类"
-          value={section}
-          onChange={(event) => chooseSection(event.target.value)}
+          value={path}
+          onChange={(event) => navigate(event.target.value)}
         >
-          {sections.map((item) => (
-            <option key={item.id} value={item.id}>
+          {settingsMenu.map((item) => (
+            <option key={item.path} value={item.path}>
               {item.title}
             </option>
           ))}
         </select>
         <nav className="admin-settings-nav" aria-label="系统设置分类">
-          {sections.map((item) => (
+          {settingsMenu.map((item) => (
             <button
-              key={item.id}
+              key={item.path}
               type="button"
-              aria-pressed={section === item.id}
-              aria-controls={`settings-${item.id}`}
-              onClick={() => chooseSection(item.id)}
+              aria-pressed={path === item.path}
+              aria-controls={`settings-${item.path.split("/").pop()}`}
+              onClick={() => navigate(item.path)}
             >
               <Icon name={item.icon} size={18} />
               {item.title}
@@ -160,7 +154,7 @@ function SettingsForm({
       </aside>
       <form
         className="admin-settings-form"
-        hidden={section === "telegram" || section === "templates"}
+        hidden={!general}
         onSubmit={(event) => {
           void save(event);
         }}
@@ -168,87 +162,106 @@ function SettingsForm({
       >
         {error && <Alert>{error}</Alert>}
         <section
-          id="settings-site"
-          data-settings-section="site"
-          hidden={section !== "site"}
+          id="settings-system"
+          data-settings-section="/config/system"
+          hidden={path !== "/config/system"}
         >
-          <Panel title="站点设置" description="配置站点名称和 Logo。">
+          <Panel
+            title="站点设置"
+            description="配置站点基本信息，包括站点名称、描述和标识。"
+          >
             <div className="stack">
-              <Field label="站点名称">
+              <Field label="站点名称" hint="用于显示需要站点名称的地方。">
                 <Input
                   name="site_name"
+                  placeholder="请输入站点名称"
                   defaultValue={config.site_name}
                   required
                   minLength={1}
                   maxLength={100}
                 />
               </Field>
-              <Field
-                label="站点 Logo"
-                hint="填写 HTTPS 图片地址，用于登录页和侧栏。"
-              >
+              <Field label="站点描述" hint="用于显示需要站点描述的地方。">
+                <Input
+                  name="site_description"
+                  defaultValue={config.site_description}
+                  maxLength={500}
+                  placeholder="请输入站点描述"
+                />
+              </Field>
+              <Field label="LOGO" hint="用于显示需要LOGO的地方。">
                 <Input
                   type="url"
                   name="logo"
                   maxLength={2048}
                   defaultValue={config.logo}
-                  placeholder="https://example.com/logo.png"
+                  placeholder="请输入LOGO URL，末尾不要/"
                 />
               </Field>
+              <div className="settings-toggle">
+                <div>
+                  <label htmlFor="stop-registration">停止新用户注册</label>
+                  <small id="stop-registration-hint">
+                    开启后任何人都将无法进行注册。
+                  </small>
+                </div>
+                <StatusSwitch
+                  id="stop-registration"
+                  name="stop_register"
+                  aria-describedby="stop-registration-hint"
+                  defaultChecked={!config.registration_open}
+                />
+              </div>
             </div>
           </Panel>
         </section>
         <section
-          id="settings-security"
-          data-settings-section="security"
-          hidden={section !== "security"}
+          id="settings-safe"
+          data-settings-section="/config/system/safe"
+          hidden={path !== "/config/system/safe"}
         >
           <Panel title="安全设置">
             <div className="stack">
-              <label className="checkbox">
-                <input
-                  name="registration_open"
-                  type="checkbox"
-                  defaultChecked={config.registration_open}
-                />
-                开放新用户注册
-              </label>
-              <label className="checkbox">
-                <input
-                  type="checkbox"
+              <div className="settings-toggle">
+                <div>
+                  <label htmlFor="restrict-domains">邮箱后缀白名单</label>
+                  <small id="restrict-domains-hint">
+                    开启后在名单中的邮箱后缀才允许进行注册。
+                  </small>
+                </div>
+                <StatusSwitch
+                  id="restrict-domains"
+                  aria-describedby="restrict-domains-hint"
                   checked={restrictDomains}
                   onChange={(event) => setRestrictDomains(event.target.checked)}
                 />
-                限制注册邮箱域名
-              </label>
-              <Field
-                label="允许注册的邮箱域名"
-                hint="每行一个完整域名，例如 gmail.com。"
-              >
-                <textarea
-                  name="email_whitelist_suffix"
-                  rows={4}
-                  defaultValue={config.email_whitelist_suffix?.join("\n") ?? ""}
-                  required={restrictDomains}
-                  placeholder={"gmail.com\noutlook.com"}
-                />
-              </Field>
+              </div>
+              <div hidden={!restrictDomains}>
+                <Field label="邮箱后缀" hint="输入允许的邮箱后缀，每行一个">
+                  <textarea
+                    name="email_whitelist_suffix"
+                    rows={4}
+                    defaultValue={
+                      config.email_whitelist_suffix?.join("\n") ?? ""
+                    }
+                    required={restrictDomains}
+                    placeholder="输入邮箱后缀，每行一个"
+                  />
+                </Field>
+              </div>
             </div>
           </Panel>
         </section>
         <section
-          id="settings-subscription"
-          data-settings-section="subscription"
-          hidden={section !== "subscription"}
+          id="settings-subscribe"
+          data-settings-section="/config/system/subscribe"
+          hidden={path !== "/config/system/subscribe"}
         >
-          <Panel
-            title="订阅设置"
-            description="配置订阅地址和默认流量重置策略。"
-          >
+          <Panel title="订阅设置" description="配置订阅路径和月流量重置方式。">
             <div className="stack">
               <Field
                 label="订阅路径"
-                hint="默认 s，即 /s/订阅令牌。修改后立即生效，原短订阅地址失效，用户需要重新导入订阅。"
+                hint="修改后原订阅地址会失效，用户需要重新导入订阅。"
               >
                 <Input
                   name="subscribe_path"
@@ -260,8 +273,8 @@ function SettingsForm({
                 />
               </Field>
               <Field
-                label="默认流量重置策略"
-                hint={resetPolicyDescriptions[policy]}
+                label="月流量重置方式"
+                hint="全局流量重置方式，可以在订阅管理为订阅单独设置。"
               >
                 <select
                   value={policy}
@@ -276,39 +289,19 @@ function SettingsForm({
                   ))}
                 </select>
               </Field>
-              <p className="tiny muted">
-                采用「跟随系统默认」的套餐在手动载入套餐默认值时使用此策略。续费码保留用户已有策略；不限时套餐不自动重置。日期统一使用
-                UTC。
-              </p>
             </div>
           </Panel>
         </section>
         <section
           id="settings-server"
-          data-settings-section="server"
-          hidden={section !== "server"}
+          data-settings-section="/config/system/server"
+          hidden={path !== "/config/system/server"}
         >
-          <Panel title="节点设置" description="配置节点上报与拉取间隔。">
+          <Panel title="节点配置">
             <div className="stack">
               <Field
-                label="节点上报间隔（秒）"
-                hint="30–120 秒，默认 120 秒。较长间隔减少上报次数，也会延迟流量与设备状态更新；在线记录有效期为 180 秒。"
-              >
-                <Input
-                  name="server_push_interval"
-                  type="number"
-                  min={30}
-                  max={120}
-                  step={1}
-                  required
-                  defaultValue={
-                    config.server_push_interval ?? DEFAULT_NODE_INTERVAL_SECONDS
-                  }
-                />
-              </Field>
-              <Field
-                label="节点拉取间隔（秒）"
-                hint="30–3600 秒，默认 120 秒。增大后节点获知封禁、限速及权限变更的延迟也会增加，建议保持 60–120 秒。"
+                label="节点拉取动作轮询间隔"
+                hint="节点从面板获取数据的间隔频率。30–3600 秒。"
               >
                 <Input
                   name="server_pull_interval"
@@ -322,10 +315,22 @@ function SettingsForm({
                   }
                 />
               </Field>
-              <p className="tiny muted">
-                节点在下一次拉取配置后收到新间隔，实际执行取决于节点端支持；WebSocket
-                的同步周期独立。增加间隔不能消除免费版 CPU 限制。
-              </p>
+              <Field
+                label="节点推送动作轮询间隔"
+                hint="节点推送数据到面板的间隔频率。30–120 秒。"
+              >
+                <Input
+                  name="server_push_interval"
+                  type="number"
+                  min={30}
+                  max={120}
+                  step={1}
+                  required
+                  defaultValue={
+                    config.server_push_interval ?? DEFAULT_NODE_INTERVAL_SECONDS
+                  }
+                />
+              </Field>
             </div>
           </Panel>
         </section>
@@ -335,12 +340,20 @@ function SettingsForm({
           </Button>
         </div>
       </form>
-      {section === "templates" && (
-        <section className="admin-settings-form" id="settings-templates">
+      {path === "/config/system/subscribe-template" && (
+        <section
+          className="admin-settings-form"
+          id="settings-subscribe-template"
+        >
           <SubscriptionTemplatesPage />
         </section>
       )}
-      {section === "telegram" && (
+      {path === "/config/system/app" && (
+        <section className="admin-settings-form" id="settings-app">
+          <AppConfigPage />
+        </section>
+      )}
+      {path === "/config/system/telegram" && (
         <section className="admin-settings-form" id="settings-telegram">
           <TelegramSettings />
         </section>
@@ -350,10 +363,10 @@ function SettingsForm({
 }
 
 export function SettingsPage({
-  templatePage,
+  path,
   navigate,
 }: {
-  templatePage: boolean;
+  path: string;
   navigate: (to: string) => void;
 }) {
   const query = useQuery<AdminConfig>(ADMIN + "/config/fetch");
@@ -362,7 +375,7 @@ export function SettingsPage({
     <>
       <PageHeader
         title="系统设置"
-        description="管理系统核心配置，包括站点、安全、订阅、节点同步和 Telegram 通知等设置。"
+        description="管理系统核心配置，包括站点、安全、订阅、节点和通知等设置。"
       />
       {saved && (
         <div className="section-gap">
@@ -376,7 +389,7 @@ export function SettingsPage({
       >
         {query.data && (
           <SettingsForm
-            templatePage={templatePage}
+            path={path}
             navigate={navigate}
             config={query.data}
             onSaved={() => {
@@ -455,10 +468,7 @@ export function AuditPage() {
               </div>
             </>
           ) : (
-            <Empty
-              title="暂无操作记录"
-              description="管理员执行操作后，相应记录会显示在这里。"
-            />
+            <Empty title="暂无操作记录" />
           )}
           <Pager
             page={page}

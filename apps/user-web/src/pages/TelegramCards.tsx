@@ -58,7 +58,7 @@ function BindingGuide({ close }: { close: () => void }) {
             </button>
             {copied && (
               <span className="tiny" role="status">
-                已复制
+                复制成功
               </span>
             )}
             {copyError && <Alert>{copyError}</Alert>}

@@ -163,6 +163,32 @@ try {
     replacement.id > removed.id,
     "Deleting the highest article ID must not make it available for reuse",
   );
+  assert.deepEqual(
+    (await api(A + "/knowledge/fetch?search=NEW%20INDEPENDENT", 1)).items.map(
+      (row) => row.id,
+    ),
+    [replacement.id],
+  );
+  assert.deepEqual((await api(A + "/knowledge/fetch?search=%25", 1)).items, []);
+  const pageOne = await api(A + "/knowledge/fetch?page_size=1", 1);
+  const pageTwo = await api(A + "/knowledge/fetch?page=2&page_size=1", 1);
+  assert.ok(pageOne.total >= 2);
+  assert.equal(pageTwo.total, pageOne.total);
+  assert.equal(pageOne.items.length, 1);
+  assert.notEqual(pageOne.items[0].id, pageTwo.items[0].id);
+  assert.ok(!("content" in pageOne.items[0]));
+  const beforeOrder = await api(A + "/knowledge/sort", 1);
+  const afterOrder = beforeOrder.slice().reverse();
+  const permutation = {
+    ids: afterOrder.map((row) => row.id),
+    revisions: afterOrder.map((row) => row.revision),
+  };
+  await api(A + "/knowledge/sort", 1, permutation);
+  assert.deepEqual(
+    (await api(A + "/knowledge/fetch", 1)).items.map((row) => row.id),
+    permutation.ids,
+  );
+  await api(A + "/knowledge/sort", 1, permutation, 409);
   const freshArticle = await api(
     A + "/knowledge/detail?id=" + replacement.id,
     1,

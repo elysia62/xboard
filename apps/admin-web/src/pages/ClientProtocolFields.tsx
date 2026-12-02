@@ -11,9 +11,6 @@ export function TuicClientFields({
   return (
     <section className="stack" aria-label="TUIC 客户端参数">
       <h4>TUIC 客户端参数</h4>
-      <p className="tiny muted">
-        用于客户端连接；不支持这些选项的格式将跳过该节点。
-      </p>
       <Field
         label="TUIC 心跳间隔（秒）"
         hint="客户端定期发送心跳，默认 10 秒。"
@@ -57,7 +54,6 @@ export function AnyTlsClientFields({
   return (
     <section className="stack" aria-label="AnyTLS 客户端参数">
       <h4>AnyTLS 客户端参数</h4>
-      <p className="tiny muted">设置客户端空闲会话池。</p>
       <div className="form-grid">
         <Field label="空闲会话检查间隔（秒）">
           <Input

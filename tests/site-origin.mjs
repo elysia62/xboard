@@ -212,7 +212,7 @@ try {
     "/admin/",
     "/admin",
     "/index.html",
-    "/admin/settings",
+    "/admin/config/system",
   ]) {
     const response = await editable.mf.dispatchFetch(
       "https://api.test" + path,

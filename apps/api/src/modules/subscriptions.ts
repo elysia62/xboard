@@ -195,7 +195,9 @@ async function subscribe(c: Context<AppEnv>, token: string | undefined) {
   const target = format.parse(aliases[flag] ?? flag);
   const include = split(c.req.query("filter")),
     exclude = split(c.req.query("exclude"));
-  const types = split(c.req.query("types"))
+  const requestedTypes = split(c.req.query("types"));
+  const auto = requestedTypes.length === 1 && requestedTypes[0] === "auto";
+  const types = (auto ? [] : requestedTypes)
     .filter((v) => v !== "all")
     .map((v) =>
       protocol.parse(

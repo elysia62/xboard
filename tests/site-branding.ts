@@ -3,13 +3,18 @@ import { siteBrandingInput } from "../packages/contracts/src/site-branding";
 import { telegramConfigInput } from "../packages/contracts/src/telegram";
 import { machineInstallCommand } from "../apps/api/src/lib/machine-install";
 
-assert.deepEqual(siteBrandingInput.parse({}), { logo: "" });
+assert.deepEqual(siteBrandingInput.parse({}), {
+  logo: "",
+  site_description: "",
+});
 assert.deepEqual(
   siteBrandingInput.parse({
     logo: "https://assets.example.test/logo.png",
+    site_description: "订阅服务",
   }),
   {
     logo: "https://assets.example.test/logo.png",
+    site_description: "订阅服务",
   },
 );
 for (const logo of [

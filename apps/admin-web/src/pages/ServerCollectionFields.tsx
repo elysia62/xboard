@@ -10,11 +10,15 @@ export const parseNodeTags = (values: string[]) => [
   ),
 ];
 
-export function NodeTagsField({
+export function TagsField({
+  label,
+  placeholder,
   value,
   onChange,
   disabled,
 }: {
+  label: string;
+  placeholder: string;
   value: string[];
   onChange: (value: string[]) => void;
   disabled: boolean;
@@ -27,7 +31,7 @@ export function NodeTagsField({
   };
   return (
     <div className="field">
-      <label htmlFor={id}>节点标签</label>
+      <label htmlFor={id}>{label}</label>
       <div className="server-collection-control">
         {value.map((tag) => (
           <span className="server-collection-chip" key={tag}>
@@ -48,9 +52,15 @@ export function NodeTagsField({
           value={draft}
           disabled={disabled}
           maxLength={600}
-          placeholder="输入后回车添加标签"
+          placeholder={placeholder}
           onChange={(event) => setDraft(event.target.value)}
-          onBlur={commit}
+          onBlur={(event) => {
+            if (
+              !event.relatedTarget ||
+              !event.currentTarget.form?.contains(event.relatedTarget)
+            )
+              commit();
+          }}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === "Enter") {

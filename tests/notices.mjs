@@ -7,7 +7,7 @@ import { serveWorker, browserOptions } from "./worker-server.mjs";
 const withBrowser = process.argv.includes("--browser");
 const h = await harness(3, {}, { assets: withBrowser });
 const base = A + "/notice";
-const all = () => h.api(base + "/fetch", 1);
+const all = async () => (await h.api(base + "/fetch", 1)).items;
 const publicList = () => h.api(U + "/notice/fetch", 2);
 const popups = (uid = 2) =>
   h.api(U + "/notice/fetch?popup=1&viewer_id=" + uid, uid);
@@ -148,6 +148,7 @@ try {
     await get(hidden.id),
     await get(legacy.id),
   ];
+  const initialSortKeys = (await all()).map((v) => v.sort);
   await h.api(base + "/sort", 1, {
     ids: ordered.map((v) => v.id),
     revisions: ordered.map((v) => v.revision),
@@ -158,7 +159,7 @@ try {
   );
   assert.deepEqual(
     (await all()).map((v) => v.sort),
-    [1, 2, 3, 4],
+    initialSortKeys,
   );
   assert.deepEqual(
     (await publicList()).map((v) => v.id),
@@ -317,6 +318,64 @@ try {
     ),
   );
   assert.equal((await popups()).length, 50);
+  const firstFilteredPage = await h.api(
+    base + "/fetch?page_size=10&search=Popup%20cap",
+    1,
+  );
+  const lastFilteredPage = await h.api(
+    base + "/fetch?page=6&page_size=10&search=Popup%20cap",
+    1,
+  );
+  assert.equal(firstFilteredPage.total, 51);
+  assert.equal(firstFilteredPage.items.length, 10);
+  assert.ok(firstFilteredPage.items.every((row) => !("content" in row)));
+  assert.equal(lastFilteredPage.items.length, 1);
+  assert.ok(
+    !firstFilteredPage.items.some(
+      (row) => row.id === lastFilteredPage.items[0].id,
+    ),
+  );
+  const secondPage = (await h.api(base + "/fetch?page=2", 1)).items;
+  const crossPage = secondPage.find((notice) =>
+    notice.title.startsWith("Popup cap "),
+  );
+  assert.ok(crossPage);
+  assert.deepEqual(
+    (
+      await h.api(
+        base +
+          "/fetch?search=" +
+          encodeURIComponent(crossPage.title.toLowerCase()),
+        1,
+      )
+    ).items
+      .filter((row) => row.title === crossPage.title)
+      .map((row) => row.id),
+    [crossPage.id],
+  );
+  assert.deepEqual((await h.api(base + "/fetch?search=%25", 1)).items, []);
+  const window = await h.api(base + "/sort?page=1", 1);
+  assert.equal(window.length, 51);
+  assert.equal(secondPage[0].id, window[50].id);
+  const neighbors = [window[50], window[49]];
+  const move = {
+    ids: neighbors.map((row) => row.id),
+    revisions: neighbors.map((row) => row.revision),
+  };
+  await h.api(base + "/sort", 1, move);
+  assert.deepEqual(
+    (await h.api(base + "/sort?page=1", 1)).slice(49).map((row) => row.id),
+    move.ids,
+  );
+  assert.deepEqual(
+    (await h.api(base + "/sort?page=2", 1))[0].id,
+    window[49].id,
+  );
+  assert.deepEqual(
+    (await h.api(base + "/sort?page=1", 1)).slice(0, 49),
+    window.slice(0, 49),
+  );
+  await h.api(base + "/sort", 1, move, 409);
   await h.run(
     "UPDATE v2_notice SET deleted_at=unixepoch(),show=0 WHERE title LIKE 'Popup cap %'",
   );
@@ -378,7 +437,6 @@ try {
     await page
       .getByLabel("公告内容", { exact: true })
       .fill("<script>window.noticeInjected=true</script>\nLine two");
-    await page.getByLabel("公告排序", { exact: true }).fill("0");
     await page.getByLabel("公告背景", { exact: true }).fill(imageUrl);
     await page
       .getByLabel("节点标签", { exact: true })
@@ -389,6 +447,19 @@ try {
       (await all()).find((notice) => notice.title === "Browser notice").tags,
       ["Update", "<b>plain tag</b>"],
     );
+    await page
+      .getByRole("textbox", { name: "搜索公告标题" })
+      .fill("BROWSER NOTICE");
+    await expect(page.locator("tbody tr")).toHaveCount(1);
+    await button("重置").click();
+    await button("编辑排序").click();
+    await button("下移 Browser notice").click();
+    await button("保存排序").click();
+    await expect(row()).toBeVisible();
+    await button("编辑排序").click();
+    await button("上移 Browser notice").click();
+    await button("保存排序").click();
+    await expect(row()).toBeVisible();
     await row()
       .getByRole("switch", { name: "显示 Browser notice", exact: true })
       .click();
@@ -400,7 +471,9 @@ try {
     await expect(row().getByRole("switch")).toBeChecked();
     assert.equal((await publicList())[0].title, "Browser notice");
     await row().getByRole("button", { name: "编辑", exact: true }).click();
-    const editing = (await all()).find((v) => v.title === "Browser notice");
+    const editing = await get(
+      (await all()).find((v) => v.title === "Browser notice").id,
+    );
     await save(editing, { content: "Another administrator changed this" });
     await page
       .getByLabel("公告内容", { exact: true })
@@ -417,7 +490,9 @@ try {
           new URL(response.url()).pathname === base + "/fetch" &&
           response.status() === 200,
       ),
-      button("刷新公告").click(),
+      page
+        .getByRole("textbox", { name: "搜索公告标题" })
+        .fill("Browser notice"),
     ]);
     await expect(row()).toBeVisible();
     await row().getByRole("button", { name: "编辑", exact: true }).click();
@@ -531,7 +606,7 @@ try {
       );
     await context.clearCookies();
     await page.goto(server.origin + "/");
-    await expect(button("登录")).toBeVisible();
+    await expect(button("登入")).toBeVisible();
     await page.clock.runFor(60000);
     assert.equal(
       popupRequests.length,

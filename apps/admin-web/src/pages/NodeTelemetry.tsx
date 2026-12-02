@@ -284,8 +284,8 @@ function NodeDetails({ id, onBack }: { id: number; onBack: () => void }) {
             {!live && (
               <Alert kind="info">
                 {data.node.enabled
-                  ? "节点没有有效的近期心跳。下面的资源和运行指标仅供查看最后记录，在线连接列表已停止计入该节点。"
-                  : "节点已停用。保留的资源和运行指标仅供核对历史状态，不计入在线连接。"}
+                  ? "心跳已过期，当前显示最后一次上报。"
+                  : "节点已停用，当前显示最后一次上报。"}
               </Alert>
             )}
             {data.warnings.length > 0 && (
@@ -296,15 +296,10 @@ function NodeDetails({ id, onBack }: { id: number; onBack: () => void }) {
                 。
               </Alert>
             )}
-            <Panel
-              title="资源快照"
-              description="心跳与资源采样分别计时；重复拉取配置不会刷新资源时间。"
-            >
+            <Panel title="资源快照">
               <SnapshotLabel snapshot={data.status} time={currentTime} />
               {data.status.state === "unknown" && (
-                <p className="tiny muted">
-                  这是升级前保留的快照，无法判断采样时间。等待节点重新上报后恢复时效判断。
-                </p>
+                <p className="tiny muted">采样时间未知，等待节点重新上报。</p>
               )}
               {status ? (
                 <div className="telemetry-resources">
@@ -323,23 +318,16 @@ function NodeDetails({ id, onBack }: { id: number; onBack: () => void }) {
                       max={100}
                       value={status.cpu ?? 0}
                     />
-                    <p>节点上报的处理器使用率</p>
                   </div>
                   <Resource label="内存" item={status.mem} />
                   <Resource label="交换区" item={status.swap} />
                   <Resource label="磁盘" item={status.disk} />
                 </div>
               ) : (
-                <Empty
-                  title="暂无资源快照"
-                  description="节点发送 status 后会显示 CPU、内存、交换区与磁盘用量。"
-                />
+                <Empty title="暂无资源快照" />
               )}
             </Panel>
-            <Panel
-              title="运行指标"
-              description="节点自身报告的运行计数，不等于授权用户数或物理设备数。"
-            >
+            <Panel title="运行指标">
               <SnapshotLabel snapshot={data.metrics} time={currentTime} />
               {metrics ? (
                 <>
@@ -434,20 +422,15 @@ function NodeDetails({ id, onBack }: { id: number; onBack: () => void }) {
                   )}
                 </>
               ) : (
-                <Empty
-                  title="暂无运行指标"
-                  description="节点通过 V2 report 的 metrics 上报后，会显示速率、连接、负载与运行时长。"
-                />
+                <Empty title="暂无运行指标" />
               )}
             </Panel>
             {status?.kernel_status === false && (
-              <Alert>
-                资源上报显示内核进程未运行，请核对节点服务及采样时间。
-              </Alert>
+              <Alert>节点内核进程未运行。</Alert>
             )}
             <Panel
               title="在线连接"
-              description="仅列出启用节点上、最近 180 秒仍有报告且当前拥有有效权限的账户。连接数按节点上报统计，不等同于设备数。"
+              description="显示最近 180 秒内上报的有效用户连接。"
               action={
                 <Badge>
                   {!live
@@ -515,10 +498,7 @@ function NodeDetails({ id, onBack }: { id: number; onBack: () => void }) {
                     </table>
                   </div>
                 ) : (
-                  <Empty
-                    title="暂无有效在线连接"
-                    description="节点尚未报告、记录已过期或用户已失去权限时，列表为空。"
-                  />
+                  <Empty title="暂无有效在线连接" />
                 )}
                 <Pagination
                   page={page}
@@ -571,20 +551,17 @@ export function NodeTelemetryPage() {
     <div className="node-telemetry-page">
       <PageHeader
         title="节点监控"
-        description="查看节点心跳、资源与连接快照，独立核对每类数据的采样时间。"
+        description="查看节点心跳、负载和在线连接。"
       />
       {selected === null ? (
-        <Panel
-          title="选择节点"
-          description="可搜索节点名称，停用节点仍可查看最后快照。"
-        >
+        <Panel title="选择节点">
           <form className="filter-bar" onSubmit={filter}>
             <Input
               aria-label="搜索监控节点"
               value={search}
               maxLength={100}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="节点名称"
+              placeholder="搜索节点名称..."
             />
             <Button type="submit" variant="secondary">
               搜索节点
@@ -622,10 +599,7 @@ export function NodeTelemetryPage() {
                 ))}
               </div>
             ) : (
-              <Empty
-                title={keyword ? "没有匹配的节点" : "尚未添加节点"}
-                description="在节点管理中添加节点后，即可查看上报状态。"
-              />
+              <Empty title={keyword ? "没有匹配的节点" : "尚未添加节点"} />
             )}
             <Pagination
               page={page}

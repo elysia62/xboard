@@ -730,6 +730,7 @@ export const planInput = z.strictObject({
   id: id.optional(),
   name: clean(100).min(1),
   content: z.string().max(4000).default(""),
+  tags: z.array(clean(32).min(1)).max(20).optional(),
   group_id: id,
   transfer_enable: safeInt.min(1),
   speed_limit: safeInt.max(100000).default(0),
@@ -767,6 +768,7 @@ export interface User {
   is_admin: number;
 }
 export interface Plan {
+  tags: string[];
   id: number;
   name: string;
   content: string;

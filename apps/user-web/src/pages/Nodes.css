@@ -3,6 +3,27 @@
   border-radius: 3px;
   font-size: 14px;
 }
+.user-node-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid rgb(49 108 114 / 20%);
+  border-radius: 3px;
+  background: rgb(49 108 114 / 8%);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.user-node-empty svg {
+  width: 24px;
+  height: 22px;
+  flex-shrink: 0;
+  color: var(--primary);
+}
+.user-node-empty a {
+  color: inherit;
+  font-weight: 600;
+}
 .node-status-heading,
 .node-status-row {
   display: grid;
@@ -39,48 +60,6 @@
 }
 .node-status-row:hover {
   background: var(--surface);
-}
-.node-help {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  font-size: 16px;
-  margin-left: 4px;
-}
-.node-help button {
-  display: flex;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  cursor: help;
-}
-.node-help-message {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 3;
-  width: max-content;
-  max-width: 54vw;
-  padding: 8px 12px;
-  border-radius: 3px;
-  color: white;
-  background: #262626;
-  font-size: 14px;
-  line-height: 1.6;
-  white-space: normal;
-  text-align: left;
-}
-.node-help-message::before {
-  content: "";
-  position: absolute;
-  top: -4px;
-  left: calc(50% - 4px);
-  width: 8px;
-  height: 8px;
-  transform: rotate(45deg);
-  background: inherit;
 }
 .node-status-dot {
   width: 6px;

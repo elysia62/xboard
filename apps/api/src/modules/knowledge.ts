@@ -59,7 +59,7 @@ knowledgeRoutes.get("/knowledge/fetch", async (c) => {
   const rows = await db(c.env).all<Article>(
     `SELECT id,title,category,content,language,revision,updated_at FROM v2_knowledge WHERE show=1
      ${single ? "AND id=?" : "AND language=? AND (? IS NULL OR category=?)"}
-     ORDER BY sort,id DESC LIMIT 2001`,
+     ORDER BY sort,COALESCE(sort_tie,id) DESC,id DESC LIMIT 2001`,
     single
       ? [queryId(c)]
       : [

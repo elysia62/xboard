@@ -82,13 +82,9 @@ export function Sip003Fields({
             启用 SIP003 多路复用
           </label>
           <p className="tiny muted">
-            节点端需支持 v2ray-plugin WebSocket/WSS。证书在节点端配置。支持
-            Mihomo、Sing-box 与通用 URI；其它客户端格式会跳过此线路。
+            节点端需安装 v2ray-plugin。使用 WSS 时，在节点上配置证书。
           </p>
-          <p className="tiny muted">
-            SIP003 仅封装 TCP；UDP 使用相同端口的原生 Shadowsocks，不经过
-            WebSocket 或 WSS。
-          </p>
+          <p className="tiny muted">UDP 使用相同端口的原生 Shadowsocks。</p>
         </>
       )}
     </fieldset>

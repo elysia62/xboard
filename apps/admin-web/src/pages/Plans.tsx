@@ -1,10 +1,19 @@
 import { EditorDialog } from "./EditorDialog";
+import { TagsField, parseNodeTags } from "./ServerCollectionFields";
 import { GroupEditor } from "./GroupEditor";
 import { DataTablePager } from "./DataTablePager";
 import { SortHeading } from "./TableColumns";
 import "./ResponsiveTable.css";
+import "./PlanEditor.css";
 import { TableAction } from "./TableAction";
-import { useEffect, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ComponentProps,
+} from "react";
 import {
   api,
   ADMIN,
@@ -31,20 +40,78 @@ import {
   bytes,
   messageOf,
   planResetPolicyNames,
-  resetPolicyDescriptions,
+  MarkdownContent,
 } from "@xboard/ui";
+
+const planDescriptionTemplate = `## 套餐详情
+
+- 流量：{{transfer}} GB
+- 速度限制：{{speed}} Mbps
+- 同时在线设备：{{devices}} 台
+
+## 服务说明
+
+1. 流量{{reset_method}}重置
+2. 支持多平台使用
+3. 7×24小时技术支持`;
+
+function PlanNumberField({
+  label,
+  unit,
+  hint,
+  ...input
+}: ComponentProps<typeof Input> & {
+  label: string;
+  unit: string;
+  hint?: string;
+}) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <div className="plan-unit-input">
+        <Input
+          {...input}
+          id={id}
+          type="number"
+          aria-describedby={hint ? id + "-help" : undefined}
+        />
+        <span>{unit}</span>
+      </div>
+      {hint && <small id={id + "-help"}>{hint}</small>}
+    </div>
+  );
+}
 
 function PlanEditor({
   plan,
   groups,
+  reloadGroups,
   onClose,
   onSaved,
 }: {
   plan: AdminPlan | null;
   groups: Group[];
+  reloadGroups: () => void;
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const groupSelect = useId();
+  const addGroupButton = useRef<HTMLButtonElement>(null);
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [groupId, setGroupId] = useState(plan?.group_id ?? "");
+  const [createdName, setCreatedName] = useState("");
+  useEffect(() => {
+    if (!createdName) return;
+    const group = groups.find((item) => item.name === createdName);
+    if (group) {
+      setGroupId(group.id);
+      setCreatedName("");
+    }
+  }, [createdName, groups]);
+  const [content, setContent] = useState(plan?.content ?? "");
+  const [tags, setTags] = useState<string[]>(plan?.tags ?? []);
+  const [preview, setPreview] = useState(false);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [resetPolicy, setResetPolicy] = useState<PlanResetPolicy>(
@@ -60,6 +127,7 @@ function PlanEditor({
         ...(plan ? { id: plan.id } : {}),
         name: String(form.get("name")),
         content: String(form.get("content")),
+        tags: parseNodeTags([...tags, String(form.get("tags") ?? "")]),
         group_id: Number(form.get("group_id")),
         transfer_enable: Math.round(Number(form.get("traffic")) * 1024 ** 3),
         speed_limit: Number(form.get("speed_limit")),
@@ -82,166 +150,215 @@ function PlanEditor({
     }
   };
   return (
-    <EditorDialog
-      title={plan ? "编辑套餐" : "添加套餐"}
-      onClose={() => {
-        if (!busy) onClose();
-      }}
-    >
-      <form
-        className="stack"
-        onSubmit={(e) => {
-          void submit(e);
+    <>
+      <EditorDialog
+        title={plan ? "编辑套餐" : "添加套餐"}
+        onClose={() => {
+          if (!busy) onClose();
         }}
       >
-        {error && <Alert>{error}</Alert>}
-        {plan && (
-          <Alert kind="info">
-            当前有效权益 {plan.active_count}，剩余{" "}
-            {plan.remaining_capacity === null
-              ? "不限"
-              : plan.remaining_capacity}
-            。降低上限不会撤销已有权益；有效用户续费不会重复占位。
-          </Alert>
-        )}
-        <div className="form-grid">
-          <Field label="套餐名称">
-            <Input
-              name="name"
-              required
-              maxLength={100}
-              defaultValue={plan?.name ?? ""}
-              placeholder="例如：标准套餐"
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            void submit(e);
+          }}
+        >
+          {error && <Alert>{error}</Alert>}
+          <div className="form-grid">
+            <Field label="套餐名称">
+              <Input
+                name="name"
+                required
+                maxLength={100}
+                defaultValue={plan?.name ?? ""}
+                placeholder="请输入套餐名称"
+              />
+            </Field>
+            <TagsField
+              label="标签"
+              placeholder="输入标签后按回车确认"
+              value={tags}
+              onChange={setTags}
+              disabled={busy}
             />
-          </Field>
-          <Field label="权限分组">
-            <select
-              name="group_id"
-              required
-              defaultValue={plan?.group_id ?? groups[0]?.id}
-            >
-              {groups.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name}
+            <div className="field">
+              <div className="plan-group-label">
+                <label htmlFor={groupSelect}>服务器分组</label>
+                <button
+                  type="button"
+                  ref={addGroupButton}
+                  className="button button-ghost"
+                  onClick={() => setCreatingGroup(true)}
+                >
+                  添加分组
+                </button>
+              </div>
+              <select
+                id={groupSelect}
+                name="group_id"
+                required
+                value={groupId}
+                onChange={(event) => setGroupId(Number(event.target.value))}
+              >
+                <option value="" disabled>
+                  请选择服务器分组
                 </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="套餐流量（GiB）">
-            <Input
+                {groups.map((group) => (
+                  <option key={group.id} value={group.id}>
+                    {group.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <PlanNumberField
+              label="流量"
+              unit="GB"
               name="traffic"
-              type="number"
+              placeholder="请输入流量限制"
               min="0.001"
               step="0.001"
               required
               defaultValue={plan ? plan.transfer_enable / 1024 ** 3 : 100}
             />
-          </Field>
-          <Field label="速率上限（Mbps）" hint="0 表示不限速率。">
-            <Input
+            <PlanNumberField
+              label="速度限制"
+              unit="Mbps"
               name="speed_limit"
-              type="number"
+              placeholder="请输入速度限制"
               min="0"
               max="100000"
               step="1"
               required
               defaultValue={plan?.speed_limit ?? 0}
             />
-          </Field>
-          <Field
-            label="在线设备额度"
-            hint="0 表示不限，按节点支持的在线 IP 策略执行。"
-          >
-            <Input
+            <PlanNumberField
+              label="设备限制"
+              unit="台"
               name="device_limit"
-              type="number"
+              placeholder="请输入设备限制"
               min="0"
               max="10000"
               step="1"
               required
               defaultValue={plan?.device_limit ?? 0}
             />
-          </Field>
-          <Field label="流量重置" hint={resetPolicyDescriptions[resetPolicy]}>
-            <select
-              name="reset"
-              value={resetPolicy}
-              onChange={(event) =>
-                setResetPolicy(event.target.value as PlanResetPolicy)
-              }
-            >
-              {Object.entries(planResetPolicyNames).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field
-            label="套餐名额上限"
-            hint="留空表示不限；0 表示不再分配新的有效权益。现有有效用户续费不重复占位，过期用户续费需重新占用名额。"
-          >
-            <Input
+            <PlanNumberField
+              label="容量限制"
+              unit="人"
               name="capacity_limit"
-              type="number"
+              placeholder="请输入容量限制"
+              hint="留空表示不限。0 表示已满。"
               min="0"
               max="2147483647"
               step="1"
               defaultValue={plan?.capacity_limit ?? ""}
-              placeholder="不限名额"
-              disabled={busy}
             />
-          </Field>
-          <Field label="排序权重">
-            <Input
-              name="sort"
-              type="number"
-              min="0"
-              step="1"
-              required
-              defaultValue={plan?.sort ?? 0}
-            />
-          </Field>
-
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              name="renew"
-              defaultChecked={plan ? !!plan.renew : true}
-            />
-            允许使用续费码延长权益
-          </label>
-
-          <div className="span-2">
-            <Field label="套餐说明">
-              <textarea
-                name="content"
-                maxLength={4000}
-                defaultValue={plan?.content ?? ""}
-                placeholder="向用户说明套餐内容与适用场景。"
+            <Field label="流量重置方式">
+              <select
+                name="reset"
+                value={resetPolicy}
+                onChange={(event) =>
+                  setResetPolicy(event.target.value as PlanResetPolicy)
+                }
+              >
+                {Object.entries(planResetPolicyNames).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="排序权重">
+              <Input
+                name="sort"
+                type="number"
+                min="0"
+                step="1"
+                required
+                defaultValue={plan?.sort ?? 0}
               />
             </Field>
+
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                name="renew"
+                defaultChecked={plan ? !!plan.renew : true}
+              />
+              允许使用续费码延长权益
+            </label>
+
+            <div className="field span-2">
+              <div className="plan-group-label">
+                <label htmlFor={groupSelect + "-content"}>套餐说明</label>
+                <div className="row-wrap">
+                  <Button
+                    variant="secondary"
+                    title="使用默认模板"
+                    onClick={() => setContent(planDescriptionTemplate)}
+                  >
+                    使用模板
+                  </Button>
+                  <Button
+                    aria-expanded={preview}
+                    variant="secondary"
+                    onClick={() => setPreview(!preview)}
+                  >
+                    {preview ? "隐藏预览" : "显示预览"}
+                  </Button>
+                </div>
+              </div>
+              <div
+                className={"plan-description" + (preview ? " has-preview" : "")}
+              >
+                <textarea
+                  name="content"
+                  id={groupSelect + "-content"}
+                  maxLength={4000}
+                  value={content}
+                  onChange={(event) => setContent(event.target.value)}
+                  placeholder="请输入套餐说明"
+                />
+                {preview && (
+                  <div className="plan-preview" aria-label="预览">
+                    <MarkdownContent>{content}</MarkdownContent>
+                  </div>
+                )}
+              </div>
+              <small className="muted">支持 Markdown 格式</small>
+            </div>
           </div>
-        </div>
-        <p className="tiny muted">
-          自动重置统一采用 UTC
-          日历；不限时套餐不自动重置。同策略续费保留原重置日，策略变更在新权益生效时应用。
-        </p>
-        <div className="modal-actions">
-          <Button variant="secondary" disabled={busy} onClick={onClose}>
-            取消
-          </Button>
-          <Button type="submit" loading={busy}>
-            保存套餐
-          </Button>
-        </div>
-      </form>
-    </EditorDialog>
+          <div className="modal-actions">
+            <Button variant="secondary" disabled={busy} onClick={onClose}>
+              取消
+            </Button>
+            <Button type="submit" loading={busy}>
+              提交
+            </Button>
+          </div>
+        </form>
+      </EditorDialog>
+      {creatingGroup && (
+        <GroupEditor
+          reloadGroups={reloadGroups}
+          onSaved={setCreatedName}
+          onClose={() => {
+            setCreatingGroup(false);
+            requestAnimationFrame(() => addGroupButton.current?.focus());
+          }}
+        />
+      )}
+    </>
   );
 }
 export function PlansPage() {
   const [page, setPage] = useState(1),
-    query = useQuery<AdminPlan[]>(ADMIN + "/plan/fetch?page=" + page),
+    [search, setSearch] = useState(""),
+    query = useQuery<AdminPlan[]>(
+      ADMIN +
+        "/plan/fetch?" +
+        new URLSearchParams({ page: String(page), search }),
+    ),
     groups = useQuery<Group[]>(ADMIN + "/server/group/fetch?all=1"),
     [drop, setDrop] = useState<AdminPlan | null>(null),
     [edit, setEdit] = useState<AdminPlan | null | undefined>(undefined);
@@ -253,22 +370,39 @@ export function PlansPage() {
       />
       <div className="admin-list-toolbar">
         <div className="row-wrap">
-          <Button variant="secondary" onClick={query.reload}>
-            刷新库存
-          </Button>
           <Button
             variant="secondary"
             onClick={() => setEdit(null)}
-            disabled={!groups.data?.length}
+            disabled={!groups.data}
           >
             <Icon name="plus" size={16} />
             添加套餐
           </Button>
+          <Input
+            className="catalog-list-search"
+            aria-label="搜索套餐"
+            type="search"
+            maxLength={100}
+            placeholder="搜索套餐..."
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setPage(1);
+            }}
+          />
+          {search && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setSearch("");
+                setPage(1);
+              }}
+            >
+              重置
+            </Button>
+          )}
         </div>
       </div>
-      {!groups.loading && !groups.data?.length && (
-        <Alert kind="info">请先在「权限分组」创建一个分组，再添加套餐。</Alert>
-      )}
       <Panel className="admin-list-panel">
         <QueryState
           loading={query.loading}
@@ -284,7 +418,13 @@ export function PlansPage() {
                 <thead role="rowgroup">
                   <tr role="row">
                     <th role="columnheader" scope="col">
-                      套餐
+                      ID
+                    </th>
+                    <th role="columnheader" scope="col">
+                      名称
+                    </th>
+                    <th role="columnheader" scope="col">
+                      统计
                     </th>
                     <th role="columnheader" scope="col">
                       权限组
@@ -293,7 +433,7 @@ export function PlansPage() {
                       流量 / 设备
                     </th>
                     <th role="columnheader" scope="col">
-                      名额
+                      容量限制
                     </th>
                     <th
                       role="columnheader"
@@ -309,14 +449,37 @@ export function PlansPage() {
                     <tr role="row" key={p.id}>
                       <td
                         role="cell"
-                        data-label="套餐"
+                        data-label="ID"
+                        className="admin-card-grid"
+                      >
+                        <div className="admin-card-value">{p.id}</div>
+                      </td>
+                      <td
+                        role="cell"
+                        data-label="名称"
                         className="admin-card-primary"
                       >
                         <div className="admin-card-value">
                           <strong className="table-main">{p.name}</strong>
                           <div className="table-secondary">
-                            #{p.id} ·{" "}
                             {planResetPolicyNames[p.reset_traffic_method]}
+                          </div>
+                        </div>
+                      </td>
+                      <td
+                        role="cell"
+                        data-label="统计"
+                        className="admin-card-grid"
+                      >
+                        <div className="admin-card-value">
+                          <span title="所有使用该套餐的用户（包括已过期）">
+                            总用户数 {p.users_count}
+                          </span>
+                          <div
+                            className="table-secondary"
+                            title="当前仍在有效期内的活跃用户"
+                          >
+                            有效期内用户 {p.active_count}
                           </div>
                         </div>
                       </td>
@@ -342,7 +505,7 @@ export function PlansPage() {
                       </td>
                       <td
                         role="cell"
-                        data-label="名额"
+                        data-label="容量限制"
                         className="admin-card-grid"
                       >
                         <div className="admin-card-value">
@@ -353,9 +516,6 @@ export function PlansPage() {
                                 ? "名额已满"
                                 : `剩余 ${p.remaining_capacity}`}
                           </Badge>
-                          <div className="table-secondary">
-                            有效 {p.active_count}
-                          </div>
                           {p.capacity_limit !== null && (
                             <div className="table-secondary">
                               名额上限 {p.capacity_limit}
@@ -388,10 +548,7 @@ export function PlansPage() {
               </table>
             </div>
           ) : (
-            <Empty
-              title="还没有套餐"
-              description="添加套餐模板后，在用户管理中分配权益。"
-            />
+            <Empty title="暂无数据" />
           )}
           <Pager
             page={page}
@@ -412,6 +569,7 @@ export function PlansPage() {
         <PlanEditor
           plan={edit}
           groups={groups.data ?? []}
+          reloadGroups={groups.reload}
           onClose={() => setEdit(undefined)}
           onSaved={query.reload}
         />

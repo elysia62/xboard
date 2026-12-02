@@ -211,7 +211,7 @@ try {
     const page = await context.newPage(),
       errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(server.origin + "/admin/app-config");
+    await page.goto(server.origin + "/admin/config/system/app");
     await expect(
       page.getByRole("heading", { name: "APP设置", exact: true }),
     ).toBeVisible();
@@ -223,7 +223,7 @@ try {
     ).toHaveAccessibleDescription("Android客户端下载链接");
     await page.getByLabel("应用名称").fill("Browser Client");
     await page
-      .getByRole("button", { name: "保存客户端配置", exact: true })
+      .getByRole("button", { name: "保存设置", exact: true })
       .click();
     await expect(
       page.getByRole("status").filter({ hasText: "客户端配置已保存" }),

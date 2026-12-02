@@ -13,7 +13,7 @@ export function GroupEditor({
   group?: Group | null;
   onClose: () => void;
   reloadGroups: () => void;
-  onSaved: () => void;
+  onSaved: (name: string) => void;
 }) {
   const [name, setName] = useState(group?.name ?? "");
   const [busy, setBusy] = useState(false);
@@ -34,7 +34,7 @@ export function GroupEditor({
         name: validation.data,
       });
       reloadGroups();
-      onSaved();
+      onSaved(validation.data);
       onClose();
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {

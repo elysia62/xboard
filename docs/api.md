@@ -96,6 +96,8 @@
 
 系统设置的 GET/POST `/subscribe/template/editor` 按六个客户端读取原文、校验并自动保存。提交需带当前 `id`、`revision`，首次保存两项均为 null。模板管理还提供 GET `/subscribe/template/fetch?id?` 和 POST `/subscribe/template/save`、`validate`、`activate`、`drop`。同格式只启用一个模板，更新/切换/删除必须带 revision，缓存键包含模板全局版本。完整 JSON 合同见 [订阅模板](subscription-templates.md)。
 
+公告与知识库后台列表按标题搜索，返回 `data.items` 和 `data.total`。两者均接受 `page` 和 `page_size`，公告默认每页 50 条，知识库默认每页 10 条。列表只读取摘要，编辑时按 ID 获取正文。两者的 `GET /sort` 和 `POST /sort` 分别读取和保存排序。
+
 公告现已支持 `/notice/show`（显式 show）、`/notice/drop` 和 `/notice/sort`，编辑/显隐/删除需当前 revision，排序提交 ids 及对应 revisions。保存可配置 HTTPS 图片 `img_url`、标签 `tags` 和弹窗 `popup`，用户 `/notice/fetch?popup=1` 读取已发布的弹窗公告。删除保留历史 ID，失败不会写成功审计；详见 [公告管理](notices.md)。
 
 ## 订阅与节点
@@ -128,4 +130,4 @@ V1 为 `/api/v1/server/UniProxy`；V2 为 `/api/v2/server`。支持 config/user/
 
 VLESS XHTTP 的高级参数为 `protocol_settings.transport.extra`，使用受校验的 Xray camelCase 字段；节点 V1/V2 对应 `networkSettings.extra`。默认空对象，旧记录无需迁移；非 XHTTP 不允许非空 extra。下载连接的 endpoint/TLS 必须显式填写，禁止递归和私钥字段。保存仍执行 revision/CAS、父子传播与订阅缓存更新；完整字段、范围与客户端过滤见 [XHTTP 高级配置](xhttp-advanced.md)。
 
-用户的 Telegram 绑定引导由 `GET /api/v1/user/comm/config` 与 `GET /api/v1/user/telegram/getBotInfo` 提供。管理员保存机器人与讨论组配置后，在「系统设置 → Telegram 设置」注册 Webhook。命令、回调地址、鉴权和响应字段见 [Telegram 配置](telegram.md)。
+用户的 Telegram 绑定引导由 `GET /api/v1/user/comm/config` 与 `GET /api/v1/user/telegram/getBotInfo` 提供。管理员保存机器人与讨论组配置后，在「系统设置 → Telegram设置」注册 Webhook。命令、回调地址、鉴权和响应字段见 [Telegram 配置](telegram.md)。

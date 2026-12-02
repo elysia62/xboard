@@ -9,7 +9,7 @@ import { DynamicRateFields, NodeRoutesFields } from "./NodeOperationFields";
 import { NodeConfigFields } from "./NodeConfigFields";
 import { GroupEditor } from "./GroupEditor";
 import {
-  NodeTagsField,
+  TagsField,
   NodeGroupsField,
   parseNodeTags,
 } from "./ServerCollectionFields";
@@ -309,7 +309,13 @@ function ServerEditor({
                 />
               </div>
             </div>
-            <NodeTagsField value={tags} onChange={setTags} disabled={busy} />
+            <TagsField
+              label="节点标签"
+              placeholder="输入后回车添加标签"
+              value={tags}
+              onChange={setTags}
+              disabled={busy}
+            />
             <NodeGroupsField
               groups={groups.data ?? []}
               value={parent?.group_ids ?? selected}
@@ -414,9 +420,7 @@ function ServerEditor({
             </div>
           </section>
           {parent ? (
-            <p className="muted">
-              协议配置继承自「{parent.name}」，请编辑父节点修改。
-            </p>
+            <p className="muted">协议配置继承自「{parent.name}」。</p>
           ) : type ? (
             <ProtocolEditor
               key={type}
@@ -664,9 +668,7 @@ function Preview({
   return (
     <Modal title="客户端配置预览" wide onClose={onClose}>
       <div className="stack">
-        <Alert kind="info">
-          使用示例凭据预览所有已启用且可见的节点，仅用于检查格式。用户实际订阅由套餐权限与账户凭据生成。
-        </Alert>
+        <Alert kind="info">使用示例凭据预览当前可见节点。</Alert>
         <div className="row">
           <select
             disabled={busy}
@@ -1321,10 +1323,7 @@ export function ServersPage() {
               </table>
             </div>
           ) : (
-            <Empty
-              title="还没有节点"
-              description="添加节点并配置节点端接入信息，开始提供服务。"
-            />
+            <Empty title="暂无数据" />
           )}
           <Pager
             page={page}
@@ -1335,21 +1334,6 @@ export function ServersPage() {
             }}
           />
         </QueryState>
-      </Panel>
-      <Panel title="节点端接入" className="section-gap">
-        <div className="stack-sm">
-          <p className="text-small muted">
-            使用 API 域名与节点编号接入
-            UniProxy。每个节点可生成独立密钥，未配置独立密钥时使用部署时设置的共享密钥。
-          </p>
-          <code>
-            /api/v1/server/UniProxy/config?node_id=节点编号&amp;node_type=协议&amp;token=节点密钥
-          </code>
-          <p className="tiny muted">
-            节点端需支持对应协议。在线统计使用节点上报的在线
-            IP；请遵循系统设置下发的间隔，默认每 120 秒上报。
-          </p>
-        </div>
       </Panel>
       {edit !== undefined && (
         <ServerEditor
@@ -1403,7 +1387,7 @@ export function ServersPage() {
             ) : (
               <>
                 <p className="text-small">
-                  生成独立密钥后，此节点只接受新密钥。请在操作后更新节点端配置，原密钥将失效。
+                  旧密钥将立即失效，请更新节点端配置。
                 </p>
                 <Button
                   loading={busy}

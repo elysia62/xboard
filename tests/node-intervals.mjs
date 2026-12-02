@@ -174,10 +174,12 @@ try {
     ]);
     const page = await context.newPage();
     page.on("pageerror", (error) => failures.push(error.message));
-    await page.goto(server.origin + "/admin/settings");
-    await page.getByRole("button", { name: "节点设置", exact: true }).click();
-    const push = page.getByLabel("节点上报间隔（秒）", { exact: true });
-    const pull = page.getByLabel("节点拉取间隔（秒）", { exact: true });
+    await page.goto(server.origin + "/admin/config/system");
+    await page
+      .getByRole("combobox", { name: "系统设置分类", exact: true })
+      .selectOption({ label: "节点配置" });
+    const push = page.getByLabel("节点推送动作轮询间隔", { exact: true });
+    const pull = page.getByLabel("节点拉取动作轮询间隔", { exact: true });
     await expect(push).toHaveValue("120");
     await expect(pull).toHaveValue("180");
     await push.fill("300");
@@ -194,7 +196,9 @@ try {
       page.getByText("系统设置已保存。", { exact: true }),
     ).toBeVisible();
     await page.reload();
-    await page.getByRole("button", { name: "节点设置", exact: true }).click();
+    await expect(
+      page.getByRole("combobox", { name: "系统设置分类" }),
+    ).toHaveValue("/config/system/server");
     await expect(push).toHaveValue("90");
     await expect(pull).toHaveValue("120");
     assert.deepEqual((await (await config(node.id)).json()).base_config, {

@@ -1029,6 +1029,7 @@ async function main(): Promise<void> {
         "sell",
       ]);
       const parsed = planInput.parse({
+        tags: list(r.take("tags") ?? [], r.path + ".tags"),
         id,
         group_id: group,
         name: r.take("name"),
@@ -1063,6 +1064,7 @@ async function main(): Promise<void> {
         plans,
         {
           ...parsed,
+          tags: JSON.stringify(parsed.tags ?? []),
           reset_policy: parsed.reset_traffic_method,
           reset_traffic_method:
             parsed.reset_traffic_method === "never" ? "never" : "monthly",

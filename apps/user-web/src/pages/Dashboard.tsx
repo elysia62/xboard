@@ -6,7 +6,7 @@ import {
   type Plan,
   type SiteConfig,
 } from "@xboard/api-client";
-import { useQuery, Panel, Button, Icon, QueryState, Empty } from "@xboard/ui";
+import { useQuery, Panel, Button, Icon, QueryState } from "@xboard/ui";
 import "./UserPages.css";
 import { AnnouncementCarousel } from "./AnnouncementCarousel";
 import { userDate } from "./user-date";
@@ -26,10 +26,9 @@ export function Dashboard({
   const site = useQuery<SiteConfig>("/api/v1/guest/comm/config");
   const plan = plans.data?.find((item) => item.id === user.plan_id);
   const used = user.u + user.d;
-  const percent = Math.min(
-    100,
-    Math.floor((used / Math.max(user.transfer_enable, 1)) * 100),
-  );
+  const percent = user.transfer_enable
+    ? Math.floor((used / user.transfer_enable) * 100)
+    : 0;
   const expired =
     user.expired_at !== null && user.expired_at <= Date.now() / 1000;
   return (
@@ -71,11 +70,12 @@ export function Dashboard({
                 aria-label="本周期流量使用比例"
                 aria-valuemin={0}
                 aria-valuemax={100}
-                aria-valuenow={Math.round(percent)}
+                aria-valuenow={Math.min(percent, 100)}
+                aria-valuetext={percent + "%"}
               >
                 <span
                   style={{
-                    width: `${percent}%`,
+                    width: `${Math.min(percent, 100)}%`,
                     background:
                       percent >= 100
                         ? "#d03050"
@@ -101,12 +101,7 @@ export function Dashboard({
             )}
           </>
         ) : (
-          <div className="user-empty-subscription">
-            <Empty title="暂无套餐" description="请联系管理员开通套餐权益。" />
-            <Button variant="secondary" onClick={() => navigate("/knowledge")}>
-              查看使用指南
-            </Button>
-          </div>
+          <div className="user-empty-subscription">请联系管理员开通订阅。</div>
         )}
       </Panel>
       <Panel title="捷径" className="user-shortcuts-panel section-gap">

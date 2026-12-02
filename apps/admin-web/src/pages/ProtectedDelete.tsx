@@ -15,8 +15,7 @@ export function ProtectedDelete({
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const request = useRequestId(),
-    noun = kind === "plan" ? "套餐" : "权限组";
+  const request = useRequestId();
   const remove = async () => {
     const payload = { id: item.id, name: item.name };
     setBusy(true);
@@ -36,8 +35,8 @@ export function ProtectedDelete({
   };
   return (
     <Modal
-      title={kind === "group" ? "确认删除" : `删除${noun}`}
-      className={kind === "group" ? "group-delete-dialog" : ""}
+      title="确认删除"
+      className="group-delete-dialog"
       onClose={() => {
         if (!busy) close();
       }}
@@ -47,25 +46,25 @@ export function ProtectedDelete({
         <p>
           {kind === "group"
             ? "此操作将永久删除该权限组，删除后无法恢复。确定要继续吗？"
-            : `确认删除「${item.name}」？`}
+            : "此操作将永久删除该订阅，删除后无法恢复。确定要继续吗？"}
         </p>
         <Alert kind="info">
           {kind === "group"
-            ? `权限组「${item.name}」受到引用保护，有用户权益、节点、续费码或历史记录引用时无法删除。`
-            : "有用户权益、节点、续费码或历史操作记录引用的套餐无法删除。操作不会撤销用户权益，也不会清理历史记录。"}
+            ? `权限组「${item.name}」存在引用时无法删除。`
+            : `套餐「${item.name}」存在引用时无法删除。`}
         </Alert>
         <div className="modal-actions">
           <Button variant="secondary" disabled={busy} onClick={close}>
             取消
           </Button>
           <Button
-            variant={kind === "group" ? "danger" : "primary"}
+            variant="danger"
             loading={busy}
             onClick={() => {
               void remove();
             }}
           >
-            {kind === "group" ? "删除" : "确认删除"}
+            删除
           </Button>
         </div>
       </div>

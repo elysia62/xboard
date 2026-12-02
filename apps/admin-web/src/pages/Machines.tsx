@@ -1,12 +1,15 @@
 import { EditorDialog } from "./EditorDialog";
 import "./ResponsiveTable.css";
+import "./MachineList.css";
+import { DataTablePager } from "./DataTablePager";
 import { TableAction } from "./TableAction";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   ADMIN,
   api,
   type Machine,
   type MachineCredential,
+  type MachineDirectory,
   type MachineNode,
   type MachineLoadSample,
 } from "@xboard/api-client";
@@ -18,13 +21,14 @@ import {
   Empty,
   Field,
   Input,
+  Icon,
   Modal,
   PageHeader,
-  Pager,
   Panel,
   QueryState,
   date,
   messageOf,
+  bytes,
   useQuery,
 } from "@xboard/ui";
 
@@ -110,9 +114,7 @@ function Editor({
           />
           启用服务器
         </label>
-        <p className="tiny muted">
-          停用后，机器凭据立即失效。已配置的独立节点密钥和共享节点密钥继续可用；若需停止所有接入，请同时停用对应节点。
-        </p>
+        <p className="tiny muted">禁用后 xboard-node 将不再使用此服务器。</p>
         <div className="modal-actions">
           <Button variant="secondary" onClick={onClose} disabled={busy}>
             取消
@@ -138,10 +140,10 @@ function Details({
       base + `/history?machine_id=${machine.id}&range_hours=${hours}&limit=60`,
     );
   return (
-    <Modal title={machine.name + " · 节点与负载"} wide onClose={onClose}>
+    <Modal title="服务器详情" description={machine.name} wide onClose={onClose}>
       <div className="stack">
         <div className="row-between">
-          <h3>绑定节点</h3>
+          <h3>关联节点</h3>
           <Button
             variant="secondary"
             onClick={() => {
@@ -193,10 +195,7 @@ function Details({
               </table>
             </div>
           ) : (
-            <Empty
-              title="尚未绑定节点"
-              description="在节点管理中编辑节点并选择所属机器。"
-            />
+            <Empty title="暂无绑定节点。" />
           )}
         </QueryState>
         <div className="row-between">
@@ -213,10 +212,7 @@ function Details({
             ))}
           </select>
         </div>
-        <p className="tiny muted">
-          每分钟采样一次，最多保留 24 小时。此处显示范围内最近 60
-          次采样，时间按升序排列。
-        </p>
+
         <QueryState
           loading={history.loading}
           error={history.error}
@@ -266,20 +262,115 @@ function Details({
               </table>
             </div>
           ) : (
-            <Empty
-              title="暂无负载采样"
-              description="接入机器后，上报的 CPU、内存、磁盘和网速将在这里显示。"
-            />
+            <Empty title="暂无历史负载数据" />
           )}
         </QueryState>
       </div>
     </Modal>
   );
 }
+const statusOptions = {
+  online: "在线",
+  offline: "离线",
+  inactive: "已禁用",
+  never: "从未上报",
+};
+const nodeOptions = {
+  with_nodes: "已承载节点",
+  idle_nodes: "空闲服务器",
+  high_load: "高负载",
+};
+function MachineFilter({
+  label,
+  options,
+  selected,
+  onChange,
+}: {
+  label: string;
+  options: Record<string, string>;
+  selected: string[];
+  onChange: (values: string[]) => void;
+}) {
+  return (
+    <details
+      className="machine-filter"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget))
+          event.currentTarget.open = false;
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector("summary")?.focus();
+        }
+      }}
+    >
+      <summary aria-label={label}>
+        <Icon name="plus" size={14} />
+        {label}
+        {selected.length > 0 && <span>{selected.length}</span>}
+      </summary>
+      <div className="machine-filter-options" role="group" aria-label={label}>
+        {Object.entries(options).map(([value, text]) => (
+          <label key={value} className="checkbox">
+            <input
+              type="checkbox"
+              checked={selected.includes(value)}
+              onChange={(event) =>
+                onChange(
+                  event.target.checked
+                    ? [...selected, value]
+                    : selected.filter((item) => item !== value),
+                )
+              }
+            />
+            {text}
+          </label>
+        ))}
+      </div>
+    </details>
+  );
+}
 export function MachinesPage() {
-  const [page, setPage] = useState(1),
-    query = useQuery<Machine[]>(base + "/fetch?page=" + page),
-    [edit, setEdit] = useState<Machine | null | undefined>(),
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [search, setSearch] = useState("");
+  const [statuses, setStatuses] = useState<string[]>([]);
+  const [nodeStates, setNodeStates] = useState<string[]>([]);
+  const params = new URLSearchParams({
+    details: "1",
+    page: String(page),
+    page_size: String(pageSize),
+    search,
+  });
+  for (const status of statuses) params.append("status", status);
+  for (const nodeState of nodeStates) params.append("nodes", nodeState);
+  const query = useQuery<MachineDirectory>(base + "/fetch?" + params);
+  const [summary, setSummary] = useState<MachineDirectory["summary"] | null>(
+    null,
+  );
+  useEffect(() => {
+    if (query.data) setSummary(query.data.summary);
+  }, [query.data]);
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible") query.reload();
+    };
+    const interval = window.setInterval(refresh, 60000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [query.reload]);
+  const total = query.data?.total;
+  useEffect(() => {
+    if (total !== undefined && !query.loading)
+      setPage((current) =>
+        Math.min(current, Math.max(1, Math.ceil(total / pageSize))),
+      );
+  }, [total, pageSize, query.loading]);
+  const [edit, setEdit] = useState<Machine | null | undefined>(),
     [details, setDetails] = useState<Machine | null>(null),
     [action, setAction] = useState<{
       machine: Machine;
@@ -314,33 +405,112 @@ export function MachinesPage() {
         title="服务器管理"
         description="用于查看服务器健康、负载与承载节点，并从运维视角快捷发起节点操作。"
       />
-      <div className="admin-list-toolbar">
+      {summary && (
+        <div className="machine-summary" aria-label="服务器统计">
+          {(
+            [
+              ["total", "服务器总数", "grid"],
+              ["online", "在线服务器", "check"],
+              ["offline", "离线/失联", "close"],
+              ["high_load", "高负载", "chart"],
+              ["nodes", "节点数", "layers"],
+            ] as const
+          ).map(([key, label, icon]) => (
+            <div key={key} data-metric={key}>
+              <div>
+                <span>{label}</span>
+                <strong>{summary[key]}</strong>
+              </div>
+              <i aria-hidden="true">
+                <Icon name={icon} size={14} />
+              </i>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="admin-list-toolbar machine-toolbar">
         <Button variant="secondary" onClick={() => setEdit(null)}>
           添加服务器
         </Button>
+        <Input
+          type="search"
+          maxLength={255}
+          aria-label="搜索服务器"
+          placeholder="搜索服务器名称、备注或 SID..."
+          value={search}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            setPage(1);
+          }}
+        />
+        <MachineFilter
+          label="状态"
+          options={statusOptions}
+          selected={statuses}
+          onChange={(values) => {
+            setStatuses(values);
+            setPage(1);
+          }}
+        />
+        <MachineFilter
+          label="节点"
+          options={nodeOptions}
+          selected={nodeStates}
+          onChange={(values) => {
+            setNodeStates(values);
+            setPage(1);
+          }}
+        />
+        {(search || statuses.length > 0 || nodeStates.length > 0) && (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setSearch("");
+              setStatuses([]);
+              setNodeStates([]);
+              setPage(1);
+            }}
+          >
+            重置
+          </Button>
+        )}
+        {summary && (
+          <div className="machine-toolbar-counts">
+            <Badge>
+              在线: {summary.online}/{summary.total}
+            </Badge>{" "}
+            <Badge>高负载: {summary.high_load}</Badge>
+          </div>
+        )}
       </div>
+      <p className="machine-list-hint">
+        适合集中查看服务器在线情况、承载节点数量与资源压力。
+      </p>
       <Panel className="admin-list-panel">
         <QueryState
           loading={query.loading}
           error={query.error}
           retry={query.reload}
         >
-          {query.data?.length ? (
+          {query.data?.items.length ? (
             <div className="table-scroll">
               <table role="table" className="data-table admin-responsive-table">
                 <thead role="rowgroup">
                   <tr role="row">
                     <th role="columnheader" scope="col">
-                      机器
+                      服务器名称
+                    </th>
+                    <th role="columnheader" scope="col">
+                      状态
+                    </th>
+                    <th role="columnheader" scope="col">
+                      负载
                     </th>
                     <th role="columnheader" scope="col">
                       节点数
                     </th>
                     <th role="columnheader" scope="col">
-                      连接状态
-                    </th>
-                    <th role="columnheader" scope="col">
-                      最近负载
+                      最后心跳
                     </th>
                     <th
                       role="columnheader"
@@ -352,63 +522,43 @@ export function MachinesPage() {
                   </tr>
                 </thead>
                 <tbody role="rowgroup">
-                  {query.data.map((machine) => (
+                  {query.data.items.map((machine) => (
                     <tr role="row" key={machine.id}>
                       <td
                         role="cell"
-                        data-label="机器"
+                        data-label="服务器名称"
                         className="admin-card-primary"
                       >
                         <div className="admin-card-value">
                           <strong className="table-main">{machine.name}</strong>
                           <div className="table-secondary">
-                            #{machine.id} · {machine.notes || "无备注"}
+                            SID:{machine.id}
+                            {machine.notes && " · " + machine.notes}
                           </div>
                         </div>
                       </td>
                       <td
                         role="cell"
-                        data-label="节点数"
-                        className="admin-card-grid"
-                      >
-                        <div className="admin-card-value">
-                          {machine.servers_count}
-                        </div>
-                      </td>
-                      <td
-                        role="cell"
-                        data-label="连接状态"
+                        data-label="状态"
                         className="admin-card-grid"
                       >
                         <div className="admin-card-value">
                           <Badge
                             tone={
-                              !machine.is_active
-                                ? "neutral"
-                                : machine.last_seen_at &&
-                                    machine.last_seen_at >
-                                      Date.now() / 1000 - 180
-                                  ? "green"
+                              machine.status === "online"
+                                ? "green"
+                                : machine.status === "inactive"
+                                  ? "neutral"
                                   : "amber"
                             }
                           >
-                            {!machine.is_active
-                              ? "已停用"
-                              : machine.last_seen_at &&
-                                  machine.last_seen_at > Date.now() / 1000 - 180
-                                ? "在线"
-                                : "无近期心跳"}
+                            {statusOptions[machine.status]}
                           </Badge>
-                          <div className="table-secondary">
-                            {machine.last_seen_at
-                              ? date(machine.last_seen_at, true)
-                              : "尚未连接"}
-                          </div>
                         </div>
                       </td>
                       <td
                         role="cell"
-                        data-label="最近负载"
+                        data-label="负载"
                         className="admin-card-grid"
                       >
                         <div className="admin-card-value">
@@ -422,11 +572,41 @@ export function MachinesPage() {
                                 )}
                               </span>
                               <div className="table-secondary">
-                                {date(machine.load_status.updated_at, true)}
+                                DISK {bytes(machine.load_status.disk.used)} /{" "}
+                                {bytes(machine.load_status.disk.total)}
                               </div>
                             </>
                           ) : (
-                            "暂无上报"
+                            "暂无负载数据"
+                          )}
+                        </div>
+                      </td>
+                      <td
+                        role="cell"
+                        data-label="节点数"
+                        className="admin-card-grid"
+                      >
+                        <div className="admin-card-value">
+                          {machine.servers_count}
+                          <div className="table-secondary">
+                            {machine.servers_count ? "已承载节点" : "暂无承载"}
+                          </div>
+                        </div>
+                      </td>
+                      <td
+                        role="cell"
+                        data-label="最后心跳"
+                        className="admin-card-grid"
+                      >
+                        <div className="admin-card-value">
+                          {machine.last_seen_at
+                            ? date(machine.last_seen_at, true)
+                            : "从未上报"}
+                          {machine.load_status && (
+                            <div className="table-secondary">
+                              负载上报:{" "}
+                              {date(machine.load_status.updated_at, true)}
+                            </div>
                           )}
                         </div>
                       </td>
@@ -443,12 +623,12 @@ export function MachinesPage() {
                           />
                           <TableAction
                             icon="details"
-                            label="节点 / 负载"
+                            label="服务器详情"
                             onClick={() => setDetails(machine)}
                           />
                           <TableAction
                             icon="key"
-                            label="轮换密钥"
+                            label="重置 Token"
                             onClick={() => {
                               setAction({ machine, kind: "rotate" });
                               setError("");
@@ -470,30 +650,23 @@ export function MachinesPage() {
               </table>
             </div>
           ) : (
-            <Empty
-              title="还没有机器"
-              description="添加服务器并把节点关联到它，配置节点端的机器模式。"
+            <Empty title="暂无数据" />
+          )}
+          {query.data && (
+            <DataTablePager
+              page={page}
+              pageSize={pageSize}
+              total={query.data.total}
+              selected={0}
+              pageSizes={[10, 20, 30, 40, 50, 100, 500]}
+              onPageChange={setPage}
+              onPageSizeChange={(next) => {
+                setPageSize(next);
+                setPage(1);
+              }}
             />
           )}
-          <Pager
-            page={page}
-            count={query.data?.length ?? 0}
-            onChange={setPage}
-          />
         </QueryState>
-      </Panel>
-      <Panel title="机器模式接入" className="section-gap">
-        <div className="stack-sm">
-          <p className="text-small muted">
-            节点端配置 API 域名、机器编号和机器 token；可通过 POST
-            /api/v2/server/machine/nodes 获取已启用线路。请使用 HTTPS，优先把
-            token 放在请求正文或 Authorization 请求头。
-          </p>
-          <p className="tiny muted">
-            创建和轮换时显示一次密钥，关闭后无法找回。绑定机器不会撤销现有节点凭据。WebSocket
-            通知暂未提供，节点端按 60 秒轮询同步。
-          </p>
-        </div>
       </Panel>
       {edit !== undefined && (
         <Editor
@@ -511,7 +684,9 @@ export function MachinesPage() {
       )}
       {action && (
         <Modal
-          title={action.kind === "rotate" ? "轮换机器密钥" : "删除机器"}
+          title={
+            action.kind === "rotate" ? "确认重置 Token？" : "确认删除服务器？"
+          }
           onClose={() => {
             if (!busy) setAction(null);
           }}
@@ -520,8 +695,8 @@ export function MachinesPage() {
             {error && <Alert>{error}</Alert>}
             <p>
               {action.kind === "rotate"
-                ? `轮换 ${action.machine.name} 的密钥后，旧机器凭据立即失效，请更新节点端配置。`
-                : `删除 ${action.machine.name} 将解除 ${action.machine.servers_count} 个节点的绑定并删除负载历史，节点本身和独立凭据保留。`}
+                ? "旧 Token 将立即失效，xboard-node 需要重新配置新 Token。"
+                : `「${action.machine.name}」的关联节点将自动解绑（不会被删除），此操作不可撤销。`}
             </p>
             <div className="modal-actions">
               <Button
@@ -537,17 +712,17 @@ export function MachinesPage() {
                   void execute();
                 }}
               >
-                {action.kind === "rotate" ? "确认轮换" : "确认删除"}
+                {action.kind === "rotate" ? "重置 Token" : "删除"}
               </Button>
             </div>
           </div>
         </Modal>
       )}
       {credential && (
-        <Modal title="保存机器密钥" onClose={() => setCredential(null)}>
+        <Modal title="服务器 Token" onClose={() => setCredential(null)}>
           <div className="stack">
             <Alert kind="success">
-              机器 #{credential.id} 的密钥已生成。请复制保存并配置到节点端。
+              服务器 #{credential.id} 的 Token 已生成。
             </Alert>
             <div className="subscription-link">
               <input
@@ -558,10 +733,12 @@ export function MachinesPage() {
               />
               <CopyButton value={credential.token} />
             </div>
-            <p className="tiny muted">此密钥只显示一次，关闭后不能再次查看。</p>
+            <p className="tiny muted">
+              此 Token 仅显示一次，请复制后妥善保管。
+            </p>
             <Field
               label="安装命令"
-              hint="在目标 Linux 服务器执行，安装 xboard-node 并绑定这台服务器。"
+              hint="需要 root 或 sudo 权限，且目标服务器需为支持 systemd 的 Linux。"
             >
               <textarea
                 aria-label="机器安装命令"

@@ -159,7 +159,7 @@ export async function runTemplateBrowser(
         width,
         height: width === 1440 ? 1000 : 844,
       });
-      await page.goto(origin + "/admin/settings");
+      await page.goto(origin + "/admin/config/system");
       if (width === 1440) {
         await page
           .getByRole("navigation", { name: "系统设置分类" })
@@ -168,7 +168,7 @@ export async function runTemplateBrowser(
       } else {
         await page
           .getByRole("combobox", { name: "系统设置分类" })
-          .selectOption("templates");
+          .selectOption({ label: "订阅模板" });
       }
       await expect(page).toHaveURL(
         origin + "/admin/config/system/subscribe-template",

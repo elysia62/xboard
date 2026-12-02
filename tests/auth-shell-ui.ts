@@ -24,6 +24,11 @@ await h.run(
   hash_password(password, randomBytes(16)),
 );
 await h.grant(2);
+const description = "使用文档与订阅服务";
+await h.run(
+  "INSERT OR REPLACE INTO v2_settings(key,value) VALUES('site_description',?)",
+  JSON.stringify(description),
+);
 const errors: string[] = [];
 const server = await serveWorker({
   worker: () => h.mf,
@@ -79,6 +84,10 @@ try {
           36,
         );
       } else {
+        await expect(page).toHaveTitle("登录页 | Xboard Edge");
+        await expect(
+          page.getByText(description, { exact: true }),
+        ).toBeVisible();
         await expect(
           page.getByRole("heading", { name: "登录", exact: true }),
         ).toHaveCount(0);
@@ -133,6 +142,10 @@ try {
         path: join(artifacts, key + ".png"),
         fullPage: true,
       });
+      if (!admin) {
+        await page.getByRole("button", { name: "登入", exact: true }).click();
+        await expect(page.getByRole("alert")).toHaveText("请输入用户名和密码");
+      }
       await email.fill(admin ? "user1@example.test" : "user2@example.test");
       await secret.fill(password);
       await page.getByRole("button", { name: "显示密码", exact: true }).click();
@@ -146,6 +159,7 @@ try {
         exact: true,
       });
       await expect(trigger).toBeVisible();
+      if (!admin) await expect(page).toHaveTitle("仪表盘 | Xboard Edge");
       const menu = page.getByRole("group", { name: "账户操作" });
       if (width === 390) {
         await trigger.tap();

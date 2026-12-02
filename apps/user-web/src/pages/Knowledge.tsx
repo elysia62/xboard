@@ -2,7 +2,7 @@ import "./UserPages.css";
 import { useState } from "react";
 import { DocumentDrawer } from "./DocumentDrawer";
 import { USER, type KnowledgeArticle } from "@xboard/api-client";
-import { useQuery, Panel, Input, Button, QueryState, Empty } from "@xboard/ui";
+import { useQuery, Panel, Input, Button, QueryState } from "@xboard/ui";
 
 export function Knowledge() {
   const [search, setSearch] = useState("");
@@ -41,7 +41,7 @@ export function Knowledge() {
           error={query.error}
           retry={query.reload}
         >
-          {items.length ? (
+          {items.length > 0 && (
             <div className="user-documents">
               {[...new Set(items.map((article) => article.category))].map(
                 (group) => (
@@ -78,8 +78,6 @@ export function Knowledge() {
                 ),
               )}
             </div>
-          ) : (
-            <Empty title={keyword ? "没有匹配的文档" : "暂无使用文档"} />
           )}
         </QueryState>
       </div>

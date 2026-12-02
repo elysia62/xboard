@@ -4,7 +4,7 @@
 
 ## 管理操作
 
-- `GET /api/v2/admin/server/route/fetch?page=1`：每页 50 条；`all=1` 最多 2000 条。`POST .../save` 接收 `id?`、`revision?`、`request_id`、`remarks`、`match: string[]`、`action`、`action_value`；`.../drop` 接收 `id`、`revision`、`request_id`。修改已有规则必须带版本。正在绑定的规则不能删除。
+- `GET /api/v2/admin/server/route/fetch?page=1`：每页 50 条。`search` 按备注字面匹配后分页，`all=1` 最多 2000 条。`POST .../save` 接收 `id?`、`revision?`、`request_id`、`remarks`、`match: string[]`、`action`、`action_value`；`.../drop` 接收 `id`、`revision`、`request_id`。修改已有规则必须带版本。正在绑定的规则不能删除。
 - `POST /api/v2/admin/server/manage/save` 创建时由数据库分配数字主键。表单的“自定义节点ID”写入可选文本 `code`，最长 255 个字符，在同一协议的现有节点中唯一。编辑请求同时提交 `id` 和当前 `revision`，可修改标识或用 `null` 清空。保存成功返回 `data: true`。同协议标识冲突返回 409 和 `node_code_conflict`。
 - `POST .../batchUpdate`：`{request_id,nodes:[{id,revision,sort?}],enabled?,show?}`；最多 100 个节点，只有明确提交的字段会修改。任一版本冲突都会回滚整批操作。
 - `POST .../copy` 接受 `{id,revision,request_id,name}`。副本的自定义标识为空。副本默认停用、隐藏，解除父节点及机器绑定。接入密钥、Reality、SS2022、启用的 Hy2 混淆密钥及 VLESS 认证链中的每对密钥都会重新生成。启用前修改地址并生成可用的接入密钥。

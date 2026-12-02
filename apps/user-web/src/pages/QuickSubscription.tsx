@@ -52,14 +52,29 @@ export function QuickSubscription({
   const nodes = useQuery<SubscriptionNode[]>(USER + "/server/fetch");
   const site = useQuery<SiteConfig>("/api/v1/guest/comm/config");
   const [qr, setQr] = useState(false);
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[] | null>(null);
   const [qrError, setQrError] = useState("");
+  const [failedLogo, setFailedLogo] = useState("");
+  const logo =
+    site.data?.logo && site.data.logo !== failedLogo ? site.data.logo : "";
   const canvas = useRef<HTMLCanvasElement>(null);
   const available = new Set(nodes.data?.map((node) => node.protocol));
   const types = (
     Object.keys(qrProtocols) as (keyof typeof qrProtocols)[]
   ).filter((type) => available.has(type));
-  const url = subscriptionQrUrl(info.data?.subscribe_url ?? "", selected);
+  const all = !!selected?.includes("all");
+  const url = subscriptionQrUrl(info.data?.subscribe_url ?? "", selected ?? []);
+  const toggleType = (type: string) => {
+    const current = all
+      ? types
+      : (selected ?? []).filter((item) => item !== "auto");
+    const next = current.includes(type)
+      ? current.filter((item) => item !== type)
+      : [...current, type];
+    setSelected(
+      next.length === types.length ? ["all"] : next.length ? next : ["auto"],
+    );
+  };
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
@@ -72,7 +87,7 @@ export function QuickSubscription({
     void QRCode.toCanvas(canvas.current, url, {
       width: 140,
       margin: 0,
-      errorCorrectionLevel: "M",
+      errorCorrectionLevel: logo ? "H" : "M",
       color: { dark: "#316c72", light: "#ffffff" },
     }).catch(() => {
       if (active) setQrError("二维码生成失败，请复制订阅地址。");
@@ -80,7 +95,7 @@ export function QuickSubscription({
     return () => {
       active = false;
     };
-  }, [qr, url]);
+  }, [qr, url, logo]);
   const go = (path: string) => {
     onClose();
     navigate(path);
@@ -123,51 +138,57 @@ export function QuickSubscription({
             <div className="user-qr-content">
               <strong>选择协议:</strong>
               <div className="user-qr-protocols">
-                <button
-                  type="button"
-                  aria-pressed={!selected.length}
-                  onClick={() => setSelected([])}
-                >
-                  自动
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={
-                    !!types.length && selected.length === types.length
-                  }
-                  onClick={() =>
-                    setSelected(selected.length === types.length ? [] : types)
-                  }
-                >
-                  全部
-                </button>
-                {types.map((type) => (
-                  <button
-                    key={type}
-                    type="button"
-                    aria-pressed={selected.includes(type)}
-                    onClick={() =>
-                      setSelected(
-                        selected.includes(type)
-                          ? selected.filter((item) => item !== type)
-                          : [...selected, type],
-                      )
-                    }
-                  >
-                    {qrProtocols[type]}
-                  </button>
+                {[
+                  { type: "auto", label: "自动" },
+                  { type: "all", label: "全部" },
+                  ...types.map((type) => ({ type, label: qrProtocols[type] })),
+                ].map(({ type, label }) => (
+                  <label key={type}>
+                    <input
+                      type="checkbox"
+                      checked={
+                        type === "auto"
+                          ? selected === null || selected.includes("auto")
+                          : all || !!selected?.includes(type)
+                      }
+                      onChange={() => {
+                        if (type === "auto") setSelected(["auto"]);
+                        else if (type === "all")
+                          setSelected([all ? "auto" : "all"]);
+                        else toggleType(type);
+                      }}
+                    />
+                    <span>{label}</span>
+                  </label>
                 ))}
               </div>
               {nodes.error && <Alert>{nodes.error}</Alert>}
               {qrError && <Alert>{qrError}</Alert>}
-              <canvas
-                ref={canvas}
-                aria-label="订阅二维码"
-                role="img"
-                hidden={!!qrError}
-              />
+              <div className="user-qr-image" hidden={!!qrError}>
+                <canvas ref={canvas} aria-label="订阅二维码" role="img" />
+                {logo && (
+                  <img
+                    key={logo}
+                    src={logo}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    onLoad={(event) => {
+                      event.currentTarget.hidden = false;
+                    }}
+                    onError={() => setFailedLogo(logo)}
+                    hidden
+                  />
+                )}
+              </div>
               <p>使用支持扫码的客户端进行订阅</p>
-              {qrError && <CopyButton value={url} label="复制订阅地址" />}
+              {qrError && (
+                <CopyButton
+                  value={url}
+                  label="复制订阅地址"
+                  successLabel="复制成功"
+                  manualCopyLabel="订阅地址"
+                />
+              )}
             </div>
           ) : (
             <>
@@ -180,6 +201,8 @@ export function QuickSubscription({
                         "hysteria2",
                       ])}
                       label="复制HY2订阅地址"
+                      successLabel="复制成功"
+                      manualCopyLabel="HY2订阅地址"
                     />
                   </div>
                 )}
@@ -195,7 +218,12 @@ export function QuickSubscription({
                 </button>
                 <div className="user-client-copy">
                   <Icon name="copy" size={30} />
-                  <CopyButton value={url} label="复制订阅地址" />
+                  <CopyButton
+                    value={url}
+                    label="复制订阅地址"
+                    successLabel="复制成功"
+                    manualCopyLabel="订阅地址"
+                  />
                 </div>
                 {importClients
                   .filter((client) => client.platforms.includes(platform()))

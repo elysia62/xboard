@@ -106,7 +106,6 @@ export function OverviewPage({ navigate }: { navigate: (to: string) => void }) {
       <div className="grid-2 section-gap">
         <Panel
           title="节点状态"
-          description="基于节点最近的流量或状态上报。"
           action={
             <Badge>
               {stats.data?.online_servers ?? 0} / {stats.data?.servers ?? 0}{" "}
@@ -155,7 +154,6 @@ export function OverviewPage({ navigate }: { navigate: (to: string) => void }) {
             ) : (
               <Empty
                 title="尚未添加节点"
-                description="先创建权限分组，再添加你的第一条线路。"
                 action={
                   <Button
                     variant="secondary"

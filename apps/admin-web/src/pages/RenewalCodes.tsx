@@ -206,10 +206,7 @@ function GenerateCodes({
                   placeholder="例如：春季续费 30 天"
                 />
               </Field>
-              <Field
-                label="适用套餐"
-                hint="仅延长用户当前同套餐，不能用代码首次开通或切换套餐。"
-              >
+              <Field label="适用套餐" hint="用户可用此码续订所选套餐。">
                 <select
                   name="plan_id"
                   required
@@ -274,10 +271,7 @@ function GenerateCodes({
                   disabled={busy}
                 />
               </Field>
-              <Field
-                label="绑定用户编号（选填）"
-                hint="留空可由符合套餐要求的用户兑换；填写后仅此用户可用。"
-              >
+              <Field label="绑定用户编号（选填）" hint="填写后仅此用户可兑换。">
                 <Input
                   name="bound_user_id"
                   type="number"
@@ -290,10 +284,7 @@ function GenerateCodes({
               <Field label="开始时间（UTC，选填）">
                 <Input name="starts_at" type="datetime-local" disabled={busy} />
               </Field>
-              <Field
-                label="截止时间（UTC，选填）"
-                hint="留空表示续费码没有截止日期。"
-              >
+              <Field label="截止时间（UTC，选填）">
                 <Input name="ends_at" type="datetime-local" disabled={busy} />
               </Field>
             </div>
@@ -301,9 +292,7 @@ function GenerateCodes({
               <input type="checkbox" name="reset_traffic" disabled={busy} />
               有效套餐兑换时也清零已用流量
             </label>
-            <p className="tiny muted">
-              套餐已到期时，重新开通会自动清零用量并重启流量周期。有效套餐默认保留用量、自定义额度、权限组与使用限制。生成代码不预占套餐名额，兑换时检查容量。
-            </p>
+            <p className="tiny muted">已到期套餐兑换时会自动清零已用流量。</p>
             <div className="modal-actions">
               <Button variant="secondary" disabled={busy} onClick={onClose}>
                 取消
@@ -415,10 +404,7 @@ function UsageRecords({
             </table>
           </div>
         ) : (
-          <Empty
-            title="暂无兑换记录"
-            description="用户成功兑换后会显示在这里。"
-          />
+          <Empty title="暂无兑换记录" />
         )}
         <Pager page={page} count={query.data?.length ?? 0} onChange={setPage} />
       </QueryState>
@@ -773,10 +759,7 @@ export function RenewalCodesPage() {
               </table>
             </div>
           ) : (
-            <Empty
-              title={filter ? "该批次暂无续费码" : "还没有续费码"}
-              description="先为用户分配套餐，再生成相同套餐的续费码。生成结果仅展示一次明文。"
-            />
+            <Empty title={filter ? "该批次暂无续费码" : "还没有续费码"} />
           )}
           <Pager
             page={page}

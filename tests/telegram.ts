@@ -256,9 +256,9 @@ try {
         page.getByRole("heading", { name: "Telegram 讨论组" }),
       ).toHaveCount(0);
       await logIn(1);
-      await page.goto(server.origin + "/admin/settings");
+      await page.goto(server.origin + "/admin/config/system");
       await page
-        .getByRole("button", { name: "Telegram 设置", exact: true })
+        .getByRole("button", { name: "Telegram设置", exact: true })
         .click();
       await page.getByLabel("机器人令牌", { exact: true }).fill(token);
       await page.getByLabel("启用Telegram绑定引导").check();

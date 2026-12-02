@@ -55,7 +55,7 @@ export function App() {
     currentPath === "/renewal" ? (
       <Renewal user={user} onChange={session.refresh} />
     ) : currentPath === "/node" ? (
-      <Nodes />
+      <Nodes canRenew={user.plan_id !== null && user.expired_at !== null} />
     ) : currentPath === "/traffic" ? (
       <Traffic user={user} onChange={session.refresh} />
     ) : currentPath === "/knowledge" ? (

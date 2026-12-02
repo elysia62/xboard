@@ -1,8 +1,9 @@
+import { contentOrderRoutes } from "./content-order";
 import { Hono } from "hono";
 import { z } from "zod";
 import { id, noticeImageUrl, noticeTags } from "@xboard/contracts";
 import type { AppEnv, Env } from "../env";
-import { ApiError, audit, body, db, page, queryId } from "../lib";
+import { ApiError, audit, body, db, queryId } from "../lib";
 import {
   noticeColumns as columns,
   noticeView,
@@ -59,13 +60,48 @@ noticeAdminRoutes.get("/notice/fetch", async (c) => {
     if (!result) throw new ApiError(404, "公告不存在或已删除");
     return c.json({ data: noticeView(result) });
   }
+  const search = z
+    .string()
+    .trim()
+    .max(120)
+    .parse(c.req.query("search") ?? "");
+  const pageNumber = z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(10000)
+    .default(1)
+    .parse(c.req.query("page"));
+  const pageSize = z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(500)
+    .default(50)
+    .parse(c.req.query("page_size"));
+  const where =
+    "FROM v2_notice WHERE deleted_at IS NULL AND instr(lower(title),lower(?))>0";
+  const d = db(c.env);
+  const [items, count] = await d.batch([
+    d.statement(
+      `SELECT id,title,sort,tags,show,revision ${where} ORDER BY sort,COALESCE(sort_tie,id) DESC,id DESC LIMIT ? OFFSET ?`,
+      [search, pageSize, (pageNumber - 1) * pageSize],
+    ),
+    d.statement(`SELECT COUNT(*) AS total ${where}`, [search]),
+  ]);
+  const entries = items!.results as Pick<
+    NoticeRow,
+    "id" | "title" | "sort" | "tags" | "show" | "revision"
+  >[];
+  const total = (count!.results[0] as { total: number }).total;
   return c.json({
-    data: (
-      await db(c.env).all<NoticeRow>(
-        `SELECT ${columns} FROM v2_notice WHERE deleted_at IS NULL ORDER BY sort,id DESC LIMIT 50 OFFSET ?`,
-        [page(c)],
-      )
-    ).map(noticeView),
+    data: {
+      items: entries.map((row) => ({
+        ...row,
+        tags: noticeTags.parse(JSON.parse(row.tags)),
+      })),
+      total,
+    },
   });
 });
 noticeAdminRoutes.post("/notice/save", async (c) => {
@@ -157,45 +193,4 @@ noticeAdminRoutes.post("/notice/drop", async (c) => {
   if (!deleted!.results.length) return failedMutation(c.env, value.id);
   return c.json({ data: true });
 });
-noticeAdminRoutes.post("/notice/sort", async (c) => {
-  const value = await body(
-    c,
-    z
-      .strictObject({
-        ids: z.array(id).min(1).max(100),
-        revisions: z.array(revision).min(1).max(100),
-      })
-      .refine(
-        (v) =>
-          v.ids.length === v.revisions.length &&
-          new Set(v.ids).size === v.ids.length,
-        "每个公告必须提供唯一 ID 与对应 revision",
-      ),
-  );
-  const rows = value.ids.map((id, index) => ({
-      id,
-      revision: value.revisions[index],
-      sort: index + 1,
-    })),
-    d = db(c.env);
-  const [updated] = await d.batch([
-    d.statement(
-      `WITH expected AS MATERIALIZED (SELECT json_extract(value,'$.id') AS id,json_extract(value,'$.revision') AS revision,json_extract(value,'$.sort') AS sort FROM json_each(?)),
-      valid AS MATERIALIZED (SELECT COUNT(*) AS n FROM expected e JOIN v2_notice n ON n.id=e.id AND n.revision=e.revision AND n.deleted_at IS NULL)
-      UPDATE v2_notice SET sort=(SELECT sort FROM expected WHERE expected.id=v2_notice.id),revision=revision+1,updated_at=unixepoch()
-      WHERE id IN(SELECT id FROM expected) AND (SELECT n FROM valid)=? RETURNING id,revision`,
-      [JSON.stringify(rows), rows.length],
-    ),
-    d.statement(
-      "INSERT INTO audit_log(actor_id,action,target,detail) SELECT ?,'notice.sort','batch',? WHERE changes()>0",
-      [c.get("user").id, JSON.stringify({ ids: value.ids })],
-    ),
-  ]);
-  if (!updated!.results.length)
-    throw new ApiError(
-      409,
-      "公告列表已变化，请刷新后重新排序",
-      "notice_changed",
-    );
-  return c.json({ data: true });
-});
+noticeAdminRoutes.route("/notice", contentOrderRoutes("notice"));

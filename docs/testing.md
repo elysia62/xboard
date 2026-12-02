@@ -13,6 +13,7 @@ bun tests/user-ui-alignment.ts
 node tests/admin-ui.ts
 node tests/machines.mjs --browser
 bun run test:admin-template-browser
+bun run test:admin-catalog-browser
 node tests/node-telemetry.mjs --browser
 node tests/node-operations.mjs --browser
 node tests/node-traffic.mjs --browser

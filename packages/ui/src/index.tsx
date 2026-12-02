@@ -52,15 +52,19 @@ export const dateUtc = (value: number | null | undefined) =>
     : new Date(value * 1000).toISOString().slice(0, 16).replace("T", " ") +
       " UTC";
 export const resetPolicyNames: Record<ResetPolicy, string> = {
-  monthly: "按订阅日每月重置",
-  first_day_month: "每月 1 日重置",
-  first_day_year: "每年 1 月 1 日重置",
-  yearly: "按订阅日期每年重置",
-  never: "不自动重置",
+  first_day_month: "每月1号",
+  monthly: "按月重置",
+  never: "不重置",
+  first_day_year: "每年1月1号",
+  yearly: "按年重置",
 };
 export const planResetPolicyNames: Record<PlanResetPolicy, string> = {
-  ...resetPolicyNames,
-  inherit: "跟随系统默认",
+  inherit: "跟随系统设置",
+  first_day_month: "每月首日",
+  monthly: "每月购买日",
+  never: "不重置",
+  first_day_year: "每年首日",
+  yearly: "每年购买日",
 };
 export const resetPolicyDescriptions: Record<PlanResetPolicy, string> = {
   monthly:
@@ -506,7 +510,7 @@ export function Loading() {
 }
 export function Empty({
   title = "暂无数据",
-  description = "数据准备好后会显示在这里。",
+  description,
   action,
 }: {
   title?: string;
@@ -519,7 +523,7 @@ export function Empty({
         <Icon name="layers" size={28} />
       </div>
       <h3>{title}</h3>
-      <p>{description}</p>
+      {description && <p>{description}</p>}
       {action}
     </div>
   );
@@ -665,9 +669,13 @@ export function Pager({
 export function CopyButton({
   value,
   label = "复制",
+  successLabel = "已复制",
+  manualCopyLabel,
 }: {
   value: string;
   label?: string;
+  successLabel?: string;
+  manualCopyLabel?: string;
 }) {
   const [copied, setCopied] = useState(false),
     [error, setError] = useState("");
@@ -699,9 +707,21 @@ export function CopyButton({
         }}
       >
         <Icon name={copied ? "check" : "copy"} size={16} />
-        {copied ? "已复制" : label}
+        {copied ? successLabel : label}
       </Button>
-      {error && <small role="alert">{error}</small>}
+      {error && (
+        <div className="copy-error">
+          <small role="alert">{error}</small>
+          {manualCopyLabel && (
+            <Input
+              aria-label={manualCopyLabel}
+              readOnly
+              value={value}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+          )}
+        </div>
+      )}
     </>
   );
 }
@@ -940,8 +960,8 @@ export function Shell({
     };
   }, [open, mobile]);
   useEffect(() => {
-    document.title = `${title} · ${site.data?.site_name || "Xboard"}`;
-  }, [title, site.data?.site_name]);
+    document.title = `${title} ${admin ? "·" : "|"} ${site.data?.site_name || "Xboard"}`;
+  }, [admin, title, site.data?.site_name]);
   useEffect(() => {
     const sync = () => setFullscreen(!!document.fullscreenElement);
     document.addEventListener("fullscreenchange", sync);
@@ -1390,9 +1410,9 @@ export function Shell({
                 </div>
               )}
               <a
-                href={appHref(admin ? "/settings" : "/profile", basePath)}
+                href={appHref(admin ? "/config/system" : "/profile", basePath)}
                 onClick={(event) => {
-                  follow(event, admin ? "/settings" : "/profile");
+                  follow(event, admin ? "/config/system" : "/profile");
                   if (event.defaultPrevented)
                     document.getElementById(accountId)?.hidePopover();
                 }}
@@ -1485,17 +1505,27 @@ export function AuthScreen({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const config = useQuery<SiteConfig>("/api/v1/guest/comm/config");
+  useEffect(() => {
+    if (!admin)
+      document.title = `登录页 | ${config.data?.site_name || "Xboard"}`;
+  }, [admin, config.data?.site_name]);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const email = String(form.get("email") ?? "").trim();
+    const password = String(form.get("password") ?? "");
+    if (!admin && (!email || !password)) {
+      setError("请输入用户名和密码");
+      return;
+    }
     setBusy(true);
     setError("");
-    const form = new FormData(event.currentTarget);
     try {
       const result = await api.post<{ user: UserProfile; is_admin: boolean }>(
         PASSPORT + "/login",
         {
-          email: String(form.get("email") ?? "").trim(),
-          password: String(form.get("password") ?? ""),
+          email,
+          password,
         },
       );
       if (admin && !result.is_admin) {
@@ -1537,13 +1567,17 @@ export function AuthScreen({
               ) : (
                 <>
                   {brand}
-                  <p className="auth-description" aria-hidden="true">
-                    &nbsp;
+                  <p
+                    className="auth-description"
+                    aria-hidden={!config.data?.site_description}
+                  >
+                    {config.data?.site_description || "\u00a0"}
                   </p>
                 </>
               )}
             </div>
             <form
+              noValidate={!admin}
               onSubmit={(event) => {
                 void submit(event);
               }}

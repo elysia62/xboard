@@ -29,8 +29,7 @@ export function MultiplexFields({
       {value.enabled && (
         <>
           <p className="tiny muted">
-            节点须支持 Sing-box multiplex，Xray Mux.Cool 不兼容。仅提供 Mihomo /
-            Sing-box 订阅，其他格式会跳过此线路。
+            通过单条 TCP 连接传输多个流，降低握手延迟
           </p>
           <div className="form-grid">
             <Field label="复用协议">
@@ -110,9 +109,7 @@ export function MultiplexFields({
           {value.brutal.enabled && (
             <>
               <p className="tiny muted">
-                须使用 TCP 传输，节点 Linux 内核已安装 Brutal 模块。Brutal
-                使用单个复用连接，连接数与流数阈值保持
-                0。带宽按用户上传、下载方向填写，面板会换算节点方向。
+                节点需安装 Brutal 内核模块。请按用户上传和下载方向填写带宽。
               </p>
               <div className="form-grid">
                 {(

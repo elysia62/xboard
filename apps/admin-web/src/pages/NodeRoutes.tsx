@@ -1,5 +1,7 @@
 import { EditorDialog } from "./EditorDialog";
 import "./ResponsiveTable.css";
+import "./Groups.css";
+import "./PlanEditor.css";
 import { TableAction } from "./TableAction";
 import { useState, type FormEvent } from "react";
 import { api, ADMIN } from "@xboard/api-client";
@@ -21,7 +23,12 @@ import {
   useRequestId,
 } from "@xboard/ui";
 
-const actions = { block: "阻断", direct: "直连", dns: "DNS", proxy: "代理" };
+const actions = {
+  block: "禁止访问",
+  dns: "指定DNS服务器进行解析",
+  direct: "直连",
+  proxy: "转发",
+};
 function RouteEditor({
   route,
   close,
@@ -88,17 +95,16 @@ function RouteEditor({
         <Field label="备注">
           <Input
             name="remarks"
+            placeholder="请输入备注"
             required
             maxLength={200}
             defaultValue={route?.remarks ?? ""}
           />
         </Field>
-        <Field
-          label="匹配规则"
-          hint="每行一条，最多 100 条。保留节点端支持的 Xboard / XrayR 匹配语法，例如 geosite:category-ads-all；请按实际节点内核确认规则。"
-        >
+        <Field label="匹配规则">
           <textarea
             name="match"
+            placeholder={"example.com\n*.example.com"}
             required
             rows={5}
             defaultValue={route?.match.join("\n") ?? ""}
@@ -119,25 +125,24 @@ function RouteEditor({
         {(action === "dns" || action === "proxy") && (
           <Field
             label={action === "dns" ? "DNS服务器" : "转发标签 (Outbound Tag)"}
-            hint="按节点端的 action_value 格式填写。面板会原样下发，不会请求此地址。"
           >
             <Input
               name="action_value"
+              placeholder={
+                action === "dns" ? "请输入DNS服务器" : "请输入转发标签"
+              }
               required
               maxLength={2000}
               defaultValue={route?.action_value ?? ""}
             />
           </Field>
         )}
-        <Alert kind="info">
-          保存后，绑定此规则的独立节点会在下一次拉取配置时收到更新。节点按绑定顺序处理规则，面板不会将不支持的规则转换为其他动作。
-        </Alert>
         <div className="modal-actions">
           <Button variant="secondary" disabled={busy} onClick={close}>
             取消
           </Button>
           <Button type="submit" loading={busy}>
-            提交
+            确认
           </Button>
         </div>
       </form>
@@ -146,7 +151,12 @@ function RouteEditor({
 }
 export function NodeRoutesPage() {
   const [page, setPage] = useState(1),
-    query = useQuery<NodeRoute[]>(ADMIN + "/server/route/fetch?page=" + page),
+    [search, setSearch] = useState(""),
+    query = useQuery<NodeRoute[]>(
+      ADMIN +
+        "/server/route/fetch?" +
+        new URLSearchParams({ page: String(page), search }),
+    ),
     [edit, setEdit] = useState<NodeRoute | null | undefined>(undefined),
     [drop, setDrop] = useState<NodeRoute | null>(null),
     [busy, setBusy] = useState(false),
@@ -180,6 +190,29 @@ export function NodeRoutesPage() {
         <Button variant="secondary" onClick={() => setEdit(null)}>
           添加路由
         </Button>
+        <Input
+          type="search"
+          aria-label="搜索路由"
+          placeholder="搜索路由..."
+          maxLength={100}
+          className="catalog-list-search"
+          value={search}
+          onChange={(event) => {
+            setPage(1);
+            setSearch(event.target.value);
+          }}
+        />
+        {search && (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setSearch("");
+              setPage(1);
+            }}
+          >
+            重置
+          </Button>
+        )}
       </div>
       <Panel className="admin-list-panel">
         <QueryState
@@ -193,16 +226,16 @@ export function NodeRoutesPage() {
                 <thead role="rowgroup">
                   <tr role="row">
                     <th role="columnheader" scope="col">
-                      规则
+                      组ID
                     </th>
                     <th role="columnheader" scope="col">
-                      匹配条件
+                      备注
+                    </th>
+                    <th role="columnheader" scope="col">
+                      动作值
                     </th>
                     <th role="columnheader" scope="col">
                       动作
-                    </th>
-                    <th role="columnheader" scope="col">
-                      绑定节点
                     </th>
                     <th
                       role="columnheader"
@@ -218,46 +251,36 @@ export function NodeRoutesPage() {
                     <tr role="row" key={route.id}>
                       <td
                         role="cell"
-                        data-label="规则"
+                        data-label="组ID"
                         className="admin-card-primary"
                       >
-                        <div className="admin-card-value">
-                          <strong>{route.remarks}</strong>
-                          <div className="table-secondary">
-                            #{route.id} · 版本 {route.revision}
-                          </div>
+                        {route.id}
+                      </td>
+                      <td role="cell" data-label="备注">
+                        <strong>{route.remarks}</strong>
+                        <div className="table-secondary">
+                          匹配{route.match.length}条规则
                         </div>
                       </td>
-                      <td role="cell" data-label="匹配规则">
-                        <div className="admin-card-value">
-                          {route.match.slice(0, 3).map((v) => (
-                            <div key={v} className="mono text-small">
-                              {v}
-                            </div>
-                          ))}
-                          {route.match.length > 3 && (
-                            <span className="tiny muted">
-                              另有 {route.match.length - 3} 条
-                            </span>
-                          )}
-                        </div>
+                      <td
+                        role="cell"
+                        data-label="动作值"
+                        className="admin-card-grid"
+                      >
+                        {route.action === "dns"
+                          ? "DNS: " + route.action_value
+                          : route.action === "proxy"
+                            ? "转发 (" + route.action_value + ")"
+                            : route.action === "block"
+                              ? "阻止访问"
+                              : "直连"}
                       </td>
                       <td
                         role="cell"
                         data-label="动作"
                         className="admin-card-grid"
                       >
-                        <div className="admin-card-value">
-                          <Badge>{actions[route.action]}</Badge>
-                          <div className="table-secondary">
-                            {route.action_value}
-                          </div>
-                        </div>
-                      </td>
-                      <td role="cell" data-label="绑定节点">
-                        <div className="admin-card-value">
-                          {route.nodes_count}
-                        </div>
+                        <Badge>{actions[route.action]}</Badge>
                       </td>
                       <td
                         role="cell"
@@ -274,6 +297,11 @@ export function NodeRoutesPage() {
                             icon="delete"
                             label="删除"
                             disabled={route.nodes_count > 0}
+                            {...(route.nodes_count
+                              ? {
+                                  title: `已被 ${route.nodes_count} 个节点使用`,
+                                }
+                              : {})}
                             onClick={() => {
                               setDrop(route);
                               setError("");
@@ -287,10 +315,7 @@ export function NodeRoutesPage() {
               </table>
             </div>
           ) : (
-            <Empty
-              title="还没有服务端路由"
-              description="创建规则后，在独立节点中选择要下发的路由。"
-            />
+            <Empty title="暂无数据" />
           )}
           <Pager
             page={page}
@@ -308,17 +333,15 @@ export function NodeRoutesPage() {
       )}
       {drop && (
         <Modal
-          title="删除服务端路由"
+          title="确认删除"
+          className="group-delete-dialog"
           onClose={() => {
             if (!busy) setDrop(null);
           }}
         >
           <div className="stack">
             {error && <Alert>{error}</Alert>}
-            <p>
-              删除「{drop.remarks}
-              」。如果有节点在此期间绑定了该规则，删除会被阻止。
-            </p>
+            <p>此操作将永久删除该路由组，删除后无法恢复。确定要继续吗？</p>
             <div className="modal-actions">
               <Button
                 variant="secondary"
@@ -328,12 +351,13 @@ export function NodeRoutesPage() {
                 取消
               </Button>
               <Button
+                variant="danger"
                 loading={busy}
                 onClick={() => {
                   void remove();
                 }}
               >
-                确认删除
+                删除
               </Button>
             </div>
           </div>

@@ -535,3 +535,30 @@
     border-radius: 12px 12px 0 0;
   }
 }
+
+.admin-list-panel .empty {
+  display: grid;
+  place-content: center;
+  min-height: 96px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.admin-list-panel .empty-icon {
+  display: none;
+}
+.admin-list-panel .empty h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 400;
+}
+.user-traffic-tabs {
+  display: flex;
+  width: fit-content;
+  padding: 3px;
+  background: var(--surface);
+  border-radius: 6px;
+}
+.user-traffic-tabs [aria-pressed="true"] {
+  background: var(--card);
+}

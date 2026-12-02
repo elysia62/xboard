@@ -28,7 +28,8 @@ export function EchFields({
   return (
     <div className="stack">
       <p className="tiny muted">
-        加密 TLS 握手中的服务器名称，需要节点与客户端支持 ECH。
+        为支持的 TLS 客户端启用 Encrypted Client Hello。留空配置时会尝试通过 DNS
+        查询。
       </p>
       <div className="form-grid">
         <Field label="ECH 公共域名" hint="用于生成密钥，留空使用 SNI。">
@@ -43,7 +44,7 @@ export function EchFields({
         </Field>
         <Field
           label="ECH 查询域名"
-          hint="通过 DNS 获取配置时使用，留空使用 SNI。"
+          hint="覆盖用于 ECH HTTPS 记录查询的域名，留空时默认使用 server_name。"
         >
           <Input
             value={ech.query_server_name}
@@ -53,7 +54,7 @@ export function EchFields({
             autoComplete="off"
             spellCheck={false}
             maxLength={253}
-            placeholder="可选"
+            placeholder="可选，用于覆盖 HTTPS 记录查询域名"
           />
         </Field>
       </div>
@@ -79,7 +80,7 @@ export function EchFields({
           spellCheck={false}
           autoComplete="off"
           maxLength={16384}
-          placeholder="-----BEGIN ECH CONFIGS-----"
+          placeholder="粘贴 PEM 格式的 ECH 配置，每行一段内容"
         />
       </Field>
       <div className="row-wrap">
@@ -96,7 +97,7 @@ export function EchFields({
         <div className="stack">
           <Field
             label="ECH 服务端密钥"
-            hint="ECH KEYS PEM，与下方文件路径二选一。仅用于受认证的节点配置。"
+            hint="填写 ECH KEYS PEM 或下方文件路径。"
           >
             <textarea
               className="json-editor"
@@ -115,10 +116,7 @@ export function EchFields({
               placeholder="-----BEGIN ECH KEYS-----"
             />
           </Field>
-          <Field
-            label="ECH 服务端密钥文件"
-            hint="填写节点上的绝对路径，与内联密钥二选一。文件需预先放置在节点机器。"
-          >
+          <Field label="ECH 服务端密钥文件" hint="填写节点上的绝对路径。">
             <Input
               value={value.ech_key_path}
               onChange={(event) =>
@@ -131,7 +129,7 @@ export function EchFields({
               maxLength={4096}
               autoComplete="off"
               spellCheck={false}
-              placeholder="/etc/xboard/ech.pem"
+              placeholder="/etc/sing-box/ech.key"
             />
           </Field>
         </div>
@@ -162,11 +160,7 @@ export function VlessEncryptionFields({
     onChange({ ...value, encryption: { ...value.encryption, ...patch } });
   return (
     <div className="stack">
-      <p className="tiny muted">
-        使用 VLESS 新加密，需要节点端支持 mlkem768x25519plus。当前提供 Mihomo
-        配置与通用 URI，Sing-box 和其它专用格式会跳过此线路。
-      </p>
-      <Field label="生成密钥对数" hint="默认生成 native、0-RTT 和 600 秒票据。">
+      <Field label="生成密钥对数">
         <select
           value={keyTypes.length}
           onChange={(event) => {
@@ -213,7 +207,7 @@ export function VlessEncryptionFields({
       </div>
       <Field
         label="VLESS 客户端加密配置"
-        hint="可粘贴已有配置。填充段位于公钥前，公钥顺序须与服务端私钥一致。"
+        hint="公钥与服务端私钥的排列顺序须一致。"
       >
         <textarea
           className="json-editor"
@@ -238,10 +232,7 @@ export function VlessEncryptionFields({
         </Button>
       </div>
       {showKey && (
-        <Field
-          label="VLESS 服务端解密配置"
-          hint="可独立设置服务端填充。私钥仅下发给已认证的节点。"
-        >
+        <Field label="VLESS 服务端解密配置" hint="私钥仅用于节点端。">
           <textarea
             className="json-editor"
             rows={3}

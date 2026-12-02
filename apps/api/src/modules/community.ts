@@ -14,7 +14,7 @@ communityRoutes.get("/notice/fetch", async (c) => {
   )
     throw new ApiError(409, "登录账户已变化，请刷新页面", "identity_changed");
   const rows = await db(c.env).all<NoticeRow>(
-    `SELECT ${noticeColumns} FROM v2_notice WHERE show=1 AND deleted_at IS NULL ${popup ? "AND popup=1" : ""} ORDER BY sort,id DESC LIMIT 50 OFFSET ?`,
+    `SELECT ${noticeColumns} FROM v2_notice WHERE show=1 AND deleted_at IS NULL ${popup ? "AND popup=1" : ""} ORDER BY sort,COALESCE(sort_tie,id) DESC,id DESC LIMIT 50 OFFSET ?`,
     [popup ? 0 : page(c)],
   );
   c.header("Cache-Control", "private, no-store");

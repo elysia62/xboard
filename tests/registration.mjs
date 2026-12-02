@@ -36,6 +36,15 @@ try {
   const count = async (table) =>
     (await one(`SELECT COUNT(*) AS n FROM ${table}`)).n;
   const publicConfig = () => api("/api/v1/guest/comm/config");
+  await save({ site_description: "  浏览器登录说明  " });
+  assert.equal((await publicConfig()).site_description, "浏览器登录说明");
+  assert.equal(
+    (await api(A + "/config/fetch", undefined, 200, 1)).site_description,
+    "浏览器登录说明",
+  );
+  await save({ site_description: "x".repeat(501) }, 422);
+  await save({ site_description: "" });
+  assert.equal((await publicConfig()).site_description, "");
   await register("Baseline@Example.test");
   const baseline = await one(
     "SELECT * FROM v2_user WHERE email='baseline@example.test'",

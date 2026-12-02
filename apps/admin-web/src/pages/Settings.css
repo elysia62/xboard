@@ -119,3 +119,25 @@
     gap: 4px;
   }
 }
+
+.settings-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.settings-toggle label {
+  font-weight: 500;
+}
+.settings-toggle small {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+.settings-toggle .admin-status-switch {
+  flex-shrink: 0;
+}

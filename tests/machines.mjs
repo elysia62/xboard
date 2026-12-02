@@ -608,15 +608,20 @@ try {
     await row.getByRole("button", { name: "编辑", exact: true }).click();
     await page.getByRole("checkbox", { name: "启用服务器" }).uncheck();
     await page.getByRole("button", { name: "更新", exact: true }).click();
-    await expect(row.getByText("已停用", { exact: true })).toBeVisible();
-    await row.getByRole("button", { name: "轮换密钥", exact: true }).click();
-    await page.getByRole("button", { name: "确认轮换", exact: true }).click();
+    await expect(row.getByText("已禁用", { exact: true })).toBeVisible();
+    await row.getByRole("button", { name: "重置 Token", exact: true }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "重置 Token", exact: true })
+      .click();
     await expect(
       page.getByRole("textbox", { name: "新机器密钥" }),
     ).toBeVisible();
     await page.getByRole("button", { name: "我已保存", exact: true }).click();
-    await row.getByRole("button", { name: "节点 / 负载", exact: true }).click();
-    await expect(page.getByText("尚未绑定节点", { exact: true })).toBeVisible();
+    await row.getByRole("button", { name: "服务器详情", exact: true }).click();
+    await expect(
+      page.getByText("暂无绑定节点。", { exact: true }),
+    ).toBeVisible();
     await page.getByRole("button", { name: "关闭", exact: true }).click();
     // The node editor must persist a binding and return it after a refresh.
     const uiMachine = await one(
@@ -642,7 +647,10 @@ try {
     await page.goto(origin + "/admin/machines");
     await expect(row).toBeVisible();
     await row.getByRole("button", { name: "删除", exact: true }).click();
-    await page.getByRole("button", { name: "确认删除", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "确认删除服务器？" })
+      .getByRole("button", { name: "删除", exact: true })
+      .click();
     await expect(row).toHaveCount(0);
     assert.equal(
       (await one("SELECT machine_id FROM v2_server WHERE id=4")).machine_id,

@@ -117,7 +117,7 @@ export function TasksPage() {
     <>
       <PageHeader
         title="后台任务"
-        description="查看自动任务最近的执行结果、积压数量与异常。必要时可手动执行一个有限批次。"
+        description="查看任务执行记录和待处理数量。"
         action={
           <Button variant="secondary" onClick={query.reload}>
             刷新任务状态
@@ -143,7 +143,7 @@ export function TasksPage() {
             {names[result.job]}：{statuses[result.status]}。
             {result.status === "skipped"
               ? "任务可能正在执行或处于 30 秒冷却期，请稍后刷新状态。"
-              : "本次只执行一个批次，请结合积压数量核对后续进展。"}
+              : "已执行一个批次。"}
             {result.error_code && ` 错误分类：${result.error_code}`}
             <div className="tiny">{countSummary(result.counts)}</div>
           </Alert>
@@ -156,7 +156,7 @@ export function TasksPage() {
       >
         <Panel
           title="待处理数量"
-          description="数字为当前扫描结果；带 + 表示达到统计上限，实际积压可能更多。"
+          description="“+”表示还有更多待处理记录。"
           className="section-gap"
         >
           <div className="queue-grid">
@@ -280,10 +280,7 @@ export function TasksPage() {
               </table>
             </div>
           ) : (
-            <Empty
-              title="暂无后台任务"
-              description="任务配置后，会在这里显示执行状态。"
-            />
+            <Empty title="暂无后台任务" />
           )}
         </Panel>
       </QueryState>

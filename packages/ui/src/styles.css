@@ -2084,6 +2084,7 @@ textarea {
   font-size: 14px;
   line-height: 20px;
   font-weight: 400;
+  overflow-wrap: anywhere;
   margin: 24.12px 0 0;
 }
 .user-auth .auth-form .stack {

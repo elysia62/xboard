@@ -191,10 +191,7 @@ export function UserService({
               </article>
             ))
           ) : (
-            <Empty
-              title="暂无人工权益调整"
-              description="每次人工赠送、调整或撤销权益都会记录操作人、原因和调整前后状态。"
-            />
+            <Empty title="暂无人工权益调整" />
           )}
           <Pager
             page={page}
@@ -463,10 +460,7 @@ function ServiceForm({
             </div>
           )}
           <form className="stack" onSubmit={prepare}>
-            <Field
-              label="权益所属套餐"
-              hint="切换套餐只改变归属，不会自动覆盖下方自定义额度、分组和限制。"
-            >
+            <Field label="权益所属套餐" hint="选择套餐后可载入默认值。">
               <select
                 value={draft.planId}
                 onChange={(event) => patch("planId", event.target.value)}
@@ -483,9 +477,6 @@ function ServiceForm({
             {draft.planId ? (
               <>
                 <div className="row-between">
-                  <p className="tiny muted">
-                    可手动填写，或明确载入所选套餐的额度、分组、限制和重置策略。期限与已用流量不会随默认值改变。
-                  </p>
                   <Button
                     variant="secondary"
                     disabled={
@@ -525,7 +516,7 @@ function ServiceForm({
                   </Field>
                   <Field
                     label="权益流量额度（GiB）"
-                    hint="0 表示没有可用流量。保存时换算为整数 bytes。"
+                    hint="0 表示没有可用流量。"
                   >
                     <Input
                       type="number"
@@ -552,10 +543,7 @@ function ServiceForm({
                       disabled={locked}
                     />
                   </Field>
-                  <Field
-                    label="权益在线设备额度"
-                    hint="0 表示不限，按在线 IP 额度执行。"
-                  >
+                  <Field label="权益在线设备额度" hint="0 表示不限。">
                     <Input
                       type="number"
                       min="0"
@@ -567,10 +555,7 @@ function ServiceForm({
                       disabled={locked}
                     />
                   </Field>
-                  <Field
-                    label="权益到期时间（UTC）"
-                    hint="按 UTC 填写，页面不会根据浏览器时区换算。"
-                  >
+                  <Field label="权益到期时间（UTC）">
                     <Input
                       type="datetime-local"
                       step="1"
@@ -635,18 +620,12 @@ function ServiceForm({
                   {draft.resetUsage
                     ? "保存后已用流量归零。"
                     : `保留已用流量 ${bytes(current.u + current.d)}；如新额度低于已用流量，订阅会因流量耗尽而不可用。`}{" "}
-                  同套餐、同重置策略且保留用量时，维持当前重置日期；其他情况从生效时重新计算。
                 </p>
               </>
             ) : (
-              <Alert>
-                保存将撤销套餐，清空权限组、额度、速率、设备限制及已用流量，停止自动重置。账户仍可登录并联系服务支持。
-              </Alert>
+              <Alert>撤销后，用户的套餐权益和已用流量将清空。</Alert>
             )}
-            <Field
-              label="权益调整原因"
-              hint="至少 5 个字符，供管理员审计与核对。"
-            >
+            <Field label="权益调整原因" hint="至少 5 个字符，仅管理员可见。">
               <textarea
                 minLength={5}
                 maxLength={500}

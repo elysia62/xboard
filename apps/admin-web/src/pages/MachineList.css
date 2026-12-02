@@ -1,0 +1,116 @@
+.machine-summary {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin: 16px 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.machine-summary > div {
+  flex: 1 1 130px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 20%, var(--card));
+}
+.machine-summary > div > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.machine-summary i {
+  display: grid;
+  place-items: center;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.machine-summary [data-metric="online"] i {
+  color: var(--success);
+}
+.machine-summary [data-metric="offline"] i,
+.machine-summary [data-metric="high_load"] i {
+  color: var(--warning);
+}
+.machine-summary span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.machine-summary strong {
+  font-size: 20px;
+  line-height: 1;
+}
+.machine-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.machine-toolbar .input {
+  width: min(280px, 100%);
+  min-width: 150px;
+}
+.machine-toolbar-counts {
+  margin-inline-start: auto;
+}
+.machine-list-hint {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 0 0 12px;
+}
+.machine-filter {
+  position: relative;
+}
+.machine-filter summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  padding: 6px 12px;
+  list-style: none;
+  font-size: 12px;
+}
+.machine-filter summary::-webkit-details-marker {
+  display: none;
+}
+.machine-filter summary span {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: 6px;
+}
+.machine-filter-options {
+  position: absolute;
+  left: 0;
+  top: 100%;
+  min-width: 9rem;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  z-index: 5;
+  box-shadow: 0 2px 8px #0002;
+}
+.machine-filter-options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+  cursor: pointer;
+}
+@media (max-width: 639px) {
+  .machine-toolbar .input {
+    flex-basis: 100%;
+    width: 100%;
+  }
+  .machine-toolbar-counts {
+    flex-basis: 100%;
+    margin-inline-start: 0;
+  }
+}

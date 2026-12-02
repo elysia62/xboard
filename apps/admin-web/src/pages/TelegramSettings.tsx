@@ -1,3 +1,4 @@
+import { StatusSwitch } from "./StatusSwitch";
 import { useState, type FormEvent } from "react";
 import { ADMIN, api, type TelegramConfig } from "@xboard/api-client";
 import {
@@ -109,7 +110,7 @@ function TelegramForm({ initial }: { initial: TelegramConfig }) {
         </Field>
         <Field
           label="Webhook Base URL"
-          hint="只填写基础地址。留空时使用当前站点网址。"
+          hint="这里只填写基础地址，系统会自动拼接 Telegram 的完整 Webhook 回调路径。留空时默认使用站点网址。"
         >
           <Input
             type="url"
@@ -119,15 +120,21 @@ function TelegramForm({ initial }: { initial: TelegramConfig }) {
             onChange={(event) => setBase(event.target.value)}
           />
         </Field>
-        <label className="checkbox">
-          <input
-            type="checkbox"
+        <div className="settings-toggle">
+          <div>
+            <label htmlFor="telegram-guide">启用Telegram绑定引导</label>
+            <small id="telegram-guide-hint">
+              开启后将在用户端显示Telegram绑定引导，帮助用户绑定Telegram账户以接收通知。
+            </small>
+          </div>
+          <StatusSwitch
+            id="telegram-guide"
+            aria-describedby="telegram-guide-hint"
             checked={enabled}
             onChange={(event) => setEnabled(event.target.checked)}
           />
-          启用Telegram绑定引导
-        </label>
-        <Field label="群组链接" hint="填写后在用户个人中心显示。">
+        </div>
+        <Field label="群组链接" hint="填写后将在用户端显示或在需要的地方使用。">
           <Input
             type="url"
             value={discuss}
@@ -148,7 +155,7 @@ function TelegramForm({ initial }: { initial: TelegramConfig }) {
               ? "请先保存设置。"
               : current.webhook_registered
                 ? "Webhook 已设置。"
-                : "设置后，机器人即可接收命令。"}
+                : "设置机器人的webhook，不设置将无法收到Telegram通知。"}
           </small>
           <Button
             type="button"

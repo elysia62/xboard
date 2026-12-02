@@ -218,7 +218,103 @@ async function requireMachine(
   if (!row) throw new ApiError(404, "机器不存在");
   return row;
 }
+// Keep the dashboard and its filters on the same heartbeat and load definitions.
+const machineDirectory = `WITH directory AS (
+  SELECT m.id,m.name,m.notes,m.is_active,m.last_seen_at,m.load_status,m.created_at,m.updated_at,
+    (SELECT count(*) FROM v2_server s WHERE s.machine_id=m.id AND s.deleted_at IS NULL AND s.parent_id IS NULL) AS servers_count,
+    CASE WHEN m.is_active=0 THEN 'inactive' WHEN coalesce(m.last_seen_at,0)=0 THEN 'never'
+         WHEN m.last_seen_at>? THEN 'online' ELSE 'offline' END AS status,
+    CASE WHEN json_extract(m.load_status,'$.cpu')>=85
+           OR (json_extract(m.load_status,'$.mem.total')>0 AND json_extract(m.load_status,'$.mem.used')>=0.90*json_extract(m.load_status,'$.mem.total'))
+           OR (json_extract(m.load_status,'$.disk.total')>0 AND json_extract(m.load_status,'$.disk.used')>=0.90*json_extract(m.load_status,'$.disk.total'))
+         THEN 1 ELSE 0 END AS high_load
+  FROM v2_server_machine m)`;
+const directoryStatus = z.enum(["online", "offline", "inactive", "never"]);
+const nodeCondition = {
+  with_nodes: "servers_count > 0",
+  idle_nodes: "servers_count = 0",
+  high_load: "high_load = 1",
+} as const;
+const directoryFilters = z.object({
+  search: z.string().trim().max(255).default(""),
+  status: z.array(directoryStatus).max(4),
+  nodes: z.array(z.enum(["with_nodes", "idle_nodes", "high_load"])).max(3),
+  page: z.coerce.number().int().min(1).max(10000).default(1),
+  page_size: z.coerce.number().int().min(1).max(500).default(10),
+});
+type MachineListRow = Omit<MachineRow, "token_hash" | "last_load_at"> & {
+  servers_count: number;
+  status: z.infer<typeof directoryStatus>;
+  high_load: number;
+};
 machineAdminRoutes.get(prefix + "/fetch", async (c) => {
+  if (c.req.query("details") === "1") {
+    const filter = directoryFilters.parse({
+      ...c.req.query(),
+      status: c.req.queries("status") ?? [],
+      nodes: c.req.queries("nodes") ?? [],
+    });
+    const cutoff = now() - 300;
+    const predicates: string[] = [];
+    const bindings: SqlValue[] = [cutoff];
+    if (filter.search) {
+      predicates.push(
+        "instr(lower(name || ' ' || coalesce(notes, '') || ' sid:' || id || ' ' || id), lower(?)) > 0",
+      );
+      bindings.push(filter.search);
+    }
+    if (filter.status.length) {
+      predicates.push(
+        "status IN (" + filter.status.map(() => "?").join(",") + ")",
+      );
+      bindings.push(...filter.status);
+    }
+    if (filter.nodes.length) {
+      predicates.push(
+        "(" +
+          filter.nodes.map((value) => nodeCondition[value]).join(" OR ") +
+          ")",
+      );
+    }
+    const where = predicates.length ? " WHERE " + predicates.join(" AND ") : "";
+    const d = db(c.env);
+    const [summary, count, result] = await d.batch([
+      d.statement(
+        machineDirectory +
+          ` SELECT count(*) AS total, count(*) FILTER(WHERE status='online') AS online,
+        count(*) FILTER(WHERE status IN('offline','never')) AS offline, coalesce(sum(high_load),0) AS high_load, coalesce(sum(servers_count),0) AS nodes FROM directory`,
+        [cutoff],
+      ),
+      d.statement(
+        machineDirectory + " SELECT count(*) AS total FROM directory" + where,
+        bindings,
+      ),
+      d.statement(
+        machineDirectory +
+          " SELECT * FROM directory" +
+          where +
+          " ORDER BY id DESC LIMIT ? OFFSET ?",
+        [...bindings, filter.page_size, (filter.page - 1) * filter.page_size],
+      ),
+    ]);
+    const items = (result!.results as MachineListRow[]).map((row) => ({
+      ...row,
+      is_active: !!row.is_active,
+      high_load: !!row.high_load,
+      load_status: row.load_status
+        ? (JSON.parse(row.load_status) as unknown)
+        : null,
+    }));
+    return c.json({
+      data: {
+        summary: summary!.results[0],
+        items,
+        total: (count!.results[0] as { total: number }).total,
+        page: filter.page,
+        per_page: filter.page_size,
+      },
+    });
+  }
   const all = c.req.query("all") === "1";
   const rows = await db(c.env).all<MachineRow & { servers_count: number }>(
     "SELECT m.*,(SELECT COUNT(*) FROM v2_server s WHERE s.machine_id=m.id AND s.deleted_at IS NULL AND s.parent_id IS NULL) AS servers_count FROM v2_server_machine m ORDER BY m.id LIMIT ? OFFSET ?",

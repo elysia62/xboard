@@ -37,7 +37,7 @@
 
 用户记录需要 id、email、受支持的 password、uuid 和十六进制 token；权益包括 plan_id、group_id、transfer_enable、u、d、expired_at、next_reset_at、speed_limit、device_limit 等。UUID 和订阅 token 原样保留，拒绝重复、无效引用与不安全数值。用户邮箱规范为小写。
 
-套餐流量按 GiB 精确转成字节，节点倍率转成 rate_bps（10000 为一倍），不四舍五入。时间为 UTC Unix 秒，拒绝毫秒和日期字符串。源时区必须显式声明；首次计划重置时刻保留，后续日历使用 UTC，非 UTC 源会产生待审阅提示。重置枚举 0/1/2/3/4 映射为月初 / 按月 / 不重置 / 年初 / 按年，套餐 null 跟随导出系统默认。
+套餐标签从 `tags` 数组或 JSON 数组字符串导入。套餐流量按 GiB 精确转成字节，节点倍率转成 rate_bps（10000 为一倍），不四舍五入。时间为 UTC Unix 秒，拒绝毫秒和日期字符串。源时区必须显式声明；首次计划重置时刻保留，后续日历使用 UTC，非 UTC 源会产生待审阅提示。重置枚举 0/1/2/3/4 映射为月初 / 按月 / 不重置 / 年初 / 按年，套餐 null 跟随导出系统默认。
 
 旧信封中的 currency、units.money、units.plan_prices 可存在但不会导入。套餐 prices、旧 *_price、show、sell 和用户 balance、commission_balance、invite_user_id 等字段被明确排除，仅在报告的 excluded_fields 中计数，不保存其数值。导入不创建钱包流水或邀请关系；这些业务的完整历史应留在源数据库的备份中。
 

@@ -15,6 +15,7 @@ CREATE TABLE v2_plan (
   group_id INTEGER NOT NULL REFERENCES v2_server_group(id),
   name TEXT NOT NULL,
   content TEXT NOT NULL DEFAULT '',
+  tags TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(tags) AND json_type(tags)='array' AND json_array_length(tags)<=20),
   transfer_enable INTEGER NOT NULL CHECK(transfer_enable BETWEEN 1 AND 9007199254740991),
   speed_limit INTEGER NOT NULL DEFAULT 0 CHECK(speed_limit>=0),
   device_limit INTEGER NOT NULL DEFAULT 0 CHECK(device_limit>=0),
@@ -440,6 +441,7 @@ CREATE TABLE v2_notice (
   show INTEGER NOT NULL DEFAULT 1 CHECK(show IN (0,1)),
   created_at INTEGER NOT NULL DEFAULT (unixepoch()),
   sort INTEGER NOT NULL DEFAULT 0 CHECK(sort BETWEEN 0 AND 100000),
+  sort_tie INTEGER,
   revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>0),
   updated_at INTEGER NOT NULL DEFAULT(unixepoch()),
   deleted_at INTEGER,
@@ -458,6 +460,7 @@ CREATE TABLE v2_knowledge (
   created_at INTEGER NOT NULL DEFAULT(unixepoch()),
   updated_at INTEGER NOT NULL DEFAULT(unixepoch()),
   language TEXT NOT NULL DEFAULT 'zh-CN' CHECK(length(language) BETWEEN 2 AND 35),
+  sort_tie INTEGER,
   revision INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0)
 ) STRICT;
 
@@ -567,7 +570,9 @@ CREATE INDEX servers_machine ON v2_server(machine_id,enabled,sort,id);
 
 CREATE INDEX operational_traffic_due ON v2_user(next_reset_at) WHERE reset_policy<>'never' AND plan_id IS NOT NULL AND banned=0;
 
-CREATE INDEX idx_knowledge_language_visible_sort ON v2_knowledge(language,show,sort,id);
+CREATE INDEX knowledge_admin_order ON v2_knowledge(sort,COALESCE(sort_tie,id) DESC,id DESC);
+
+CREATE INDEX idx_knowledge_language_visible_sort ON v2_knowledge(language,show,sort,COALESCE(sort_tie,id) DESC,id DESC);
 
 CREATE UNIQUE INDEX idx_subscribe_templates_enabled ON v2_subscribe_templates(format) WHERE enabled=1;
 
@@ -583,11 +588,11 @@ CREATE INDEX traffic_daily_day_user ON user_traffic_daily(day,user_id);
 
 CREATE INDEX traffic_daily_day_node ON user_traffic_daily(day,node_id);
 
-CREATE INDEX notices_admin_order ON v2_notice(sort,id DESC) WHERE deleted_at IS NULL;
+CREATE INDEX notices_admin_order ON v2_notice(sort,COALESCE(sort_tie,id) DESC,id DESC) WHERE deleted_at IS NULL;
 
-CREATE INDEX notices_public_order ON v2_notice(sort,id DESC) WHERE deleted_at IS NULL AND show=1;
+CREATE INDEX notices_public_order ON v2_notice(sort,COALESCE(sort_tie,id) DESC,id DESC) WHERE deleted_at IS NULL AND show=1;
 
-CREATE INDEX notices_popup_order ON v2_notice(sort,id DESC) WHERE deleted_at IS NULL AND show=1 AND popup=1;
+CREATE INDEX notices_popup_order ON v2_notice(sort,COALESCE(sort_tie,id) DESC,id DESC) WHERE deleted_at IS NULL AND show=1 AND popup=1;
 
 -- Initial policy metadata is seeded before revision triggers are installed.
 INSERT INTO revisions(key,value) VALUES ('nodes',1),('settings',1),('subscription_templates',1);

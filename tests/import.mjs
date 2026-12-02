@@ -106,6 +106,7 @@ const fixture = {
       group_id: 4,
       name: "旧月付",
       content: "A quote: ' safely stays data",
+      tags: JSON.stringify(["专线", "标准"]),
       transfer_enable: "100.5",
       month_price: "1200",
       year_price: 12000,
@@ -1683,6 +1684,7 @@ try {
     0,
   );
   assert.equal(plan.content, fixture.plans[0].content);
+  assert.deepEqual(JSON.parse(plan.tags), ["专线", "标准"]);
   assert.equal(
     (
       await db

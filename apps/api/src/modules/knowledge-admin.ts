@@ -1,11 +1,14 @@
+import { contentOrderRoutes } from "./content-order";
 import { Hono } from "hono";
 import { z } from "zod";
 import { id } from "@xboard/contracts";
 import type { AppEnv } from "../env";
-import { ApiError, audit, body, db, page, queryId } from "../lib";
+import { ApiError, audit, body, db, queryId } from "../lib";
 import { knowledgeLanguage } from "../knowledge-language";
 
 export const knowledgeAdminRoutes = new Hono<AppEnv>();
+const articleColumns =
+  "id,title,category,content,show,sort,created_at,updated_at,language,revision";
 const revision = z
   .number()
   .int()
@@ -29,9 +32,10 @@ const editInput = z
   });
 knowledgeAdminRoutes.get("/knowledge/fetch", async (c) => {
   if (c.req.query("id") !== undefined) {
-    const row = await db(c.env).first("SELECT * FROM v2_knowledge WHERE id=?", [
-      queryId(c),
-    ]);
+    const row = await db(c.env).first(
+      `SELECT ${articleColumns} FROM v2_knowledge WHERE id=?`,
+      [queryId(c)],
+    );
     if (!row) throw new ApiError(404, "文章不存在");
     return c.json({ data: row });
   }
@@ -39,23 +43,53 @@ knowledgeAdminRoutes.get("/knowledge/fetch", async (c) => {
     .object({
       language: knowledgeLanguage.optional(),
       category: z.string().trim().max(60).optional(),
+      search: z.string().trim().max(150),
     })
     .parse({
       language: c.req.query("language"),
       category: c.req.query("category"),
+      search: c.req.query("search") ?? "",
     });
-  return c.json({
-    data: await db(c.env).all(
-      "SELECT * FROM v2_knowledge WHERE (? IS NULL OR language=?) AND (? IS NULL OR category=?) ORDER BY sort,id DESC LIMIT 50 OFFSET ?",
-      [
-        input.language ?? null,
-        input.language ?? null,
-        input.category ?? null,
-        input.category ?? null,
-        page(c),
-      ],
+  const pageNumber = z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(10000)
+    .default(1)
+    .parse(c.req.query("page"));
+  const pageSize = z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(500)
+    .default(10)
+    .parse(c.req.query("page_size"));
+  const where =
+    "FROM v2_knowledge WHERE (? IS NULL OR language=?) AND (? IS NULL OR category=?) AND instr(lower(title),lower(?))>0";
+  const filters = [
+    input.language ?? null,
+    input.language ?? null,
+    input.category ?? null,
+    input.category ?? null,
+    input.search,
+  ];
+  const params = [...filters, pageSize, (pageNumber - 1) * pageSize];
+  const d = db(c.env);
+  const [items, count] = await d.batch([
+    d.statement(
+      `SELECT id,title,category,show,revision ${where} ORDER BY sort,COALESCE(sort_tie,id) DESC,id DESC LIMIT ? OFFSET ?`,
+      params,
     ),
-  });
+    d.statement(`SELECT COUNT(*) AS total ${where}`, filters),
+  ]);
+  const total = (count!.results[0] as { total: number }).total;
+  return c.json({ data: { items: items!.results, total } });
+});
+knowledgeAdminRoutes.get("/knowledge/getLanguages", async (c) => {
+  const rows = await db(c.env).all<{ language: string }>(
+    "SELECT DISTINCT language FROM v2_knowledge ORDER BY language",
+  );
+  return c.json({ data: rows.map((row) => row.language) });
 });
 knowledgeAdminRoutes.get("/knowledge/getCategory", async (c) => {
   const language = knowledgeLanguage.optional().parse(c.req.query("language"));
@@ -154,9 +188,12 @@ knowledgeAdminRoutes.post("/knowledge/drop", async (c) => {
   return c.json({ data: true });
 });
 knowledgeAdminRoutes.get("/knowledge/detail", async (c) => {
-  const row = await db(c.env).first("SELECT * FROM v2_knowledge WHERE id=?", [
-    queryId(c),
-  ]);
+  const row = await db(c.env).first(
+    `SELECT ${articleColumns} FROM v2_knowledge WHERE id=?`,
+    [queryId(c)],
+  );
   if (!row) throw new ApiError(404, "文章不存在");
   return c.json({ data: row });
 });
+
+knowledgeAdminRoutes.route("/knowledge", contentOrderRoutes("knowledge"));

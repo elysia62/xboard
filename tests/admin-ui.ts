@@ -353,12 +353,12 @@ try {
     .getByRole("button", { name: "搜索菜单和功能", exact: true })
     .click();
   const navigation = page.getByRole("dialog", {
-    name: "搜索菜单和功能",
+    name: "菜单导航",
     exact: true,
   });
   await expect(navigation).toBeVisible();
   await navigation.getByLabel("搜索菜单", { exact: true }).fill("不存在的页面");
-  await expect(navigation).toContainText("未找到匹配的菜单");
+  await expect(navigation).toContainText("未找到结果");
   await page.keyboard.press("Escape");
   await expect(navigation).toBeHidden();
   await page.keyboard.press("Control+k");

@@ -53,6 +53,7 @@ export interface UserRow {
   created_at: number;
 }
 export interface PlanRow {
+  tags: string;
   id: number;
   name: string;
   content: string;

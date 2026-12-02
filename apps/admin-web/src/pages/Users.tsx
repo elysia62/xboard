@@ -457,7 +457,7 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
                               disabled={u.archived_at !== null}
                               onClick={() => setTraffic(u)}
                             >
-                              流量管理
+                              重置流量
                             </Button>
                             <Button
                               variant="secondary"
@@ -490,12 +490,7 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
               </div>
             </>
           ) : (
-            <Empty
-              title={keyword ? "没有匹配的用户" : "暂无用户"}
-              description={
-                keyword ? "试试其他邮箱关键词。" : "新用户注册后会显示在这里。"
-              }
-            />
+            <Empty />
           )}
           <DataTablePager
             page={page}

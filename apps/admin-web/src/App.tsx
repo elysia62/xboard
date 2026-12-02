@@ -18,7 +18,6 @@ import { UsersPage } from "./pages/Users";
 import { PlansPage, GroupsPage } from "./pages/Plans";
 import { ServersPage } from "./pages/Servers";
 import { NodeRoutesPage } from "./pages/NodeRoutes";
-import { AppConfigPage } from "./pages/AppConfig";
 import { MachinesPage } from "./pages/Machines";
 import "./pages/AdminPages.css";
 import { RenewalCodesPage } from "./pages/RenewalCodes";
@@ -26,13 +25,14 @@ import {
   TrafficPage,
   NoticesPage,
   SettingsPage,
+  settingsMenu,
   AuditPage,
 } from "./pages/Operations";
 
 const nav: NavItem[] = [
   { path: "/", label: "仪表盘", icon: "grid" },
   {
-    path: "/settings",
+    path: "/config/system",
     label: "系统配置",
     icon: "settings",
     group: "系统管理",
@@ -43,12 +43,6 @@ const nav: NavItem[] = [
     path: "/knowledge",
     label: "知识库管理",
     icon: "layers",
-    group: "系统管理",
-  },
-  {
-    path: "/app-config",
-    label: "APP设置",
-    icon: "settings",
     group: "系统管理",
   },
   {
@@ -137,9 +131,9 @@ export function App() {
         </Button>
       </div>
     );
-  const templatePage = path === "/config/system/subscribe-template";
-  const currentPath = templatePage
-    ? "/settings"
+  const settingsPage = settingsMenu.some((item) => item.path === path);
+  const currentPath = settingsPage
+    ? "/config/system"
     : nav.some((item) => item.path === path)
       ? path
       : "/";
@@ -168,10 +162,8 @@ export function App() {
       <NoticesPage />
     ) : currentPath === "/tasks" ? (
       <TasksPage />
-    ) : currentPath === "/settings" ? (
-      <SettingsPage templatePage={templatePage} navigate={navigate} />
-    ) : currentPath === "/app-config" ? (
-      <AppConfigPage />
+    ) : currentPath === "/config/system" ? (
+      <SettingsPage path={path} navigate={navigate} />
     ) : currentPath === "/audit" ? (
       <AuditPage />
     ) : (
@@ -180,7 +172,20 @@ export function App() {
   return (
     <Shell
       admin
-      headerContent={<NavigationSearch items={nav} navigate={navigate} />}
+      headerContent={
+        <NavigationSearch
+          items={[
+            ...nav,
+            ...settingsMenu.slice(1).map((item) => ({
+              path: item.path,
+              label: item.title,
+              icon: item.icon,
+              group: "系统配置",
+            })),
+          ]}
+          navigate={navigate}
+        />
+      }
       basePath="/admin"
       nav={nav}
       path={currentPath}

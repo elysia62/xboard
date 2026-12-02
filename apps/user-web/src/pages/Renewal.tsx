@@ -17,7 +17,6 @@ import {
   Button,
   Alert,
   QueryState,
-  Empty,
   Pager,
   Badge,
   Modal,
@@ -103,9 +102,9 @@ export function Renewal({
     requestId = useRequestId();
   const unavailable =
     user.plan_id === null
-      ? "尚未分配套餐。请先联系管理员开通套餐权益，再使用续费码。"
+      ? "尚未分配套餐，请联系管理员。"
       : user.expired_at === null
-        ? "当前为不限时套餐，无需延长有效期。如需调整权益，请联系管理员。"
+        ? "当前为不限时套餐，无需续费。"
         : "";
   const check = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -158,135 +157,108 @@ export function Renewal({
   };
   return (
     <div className="user-page user-renewal">
-      <div className="user-page-columns">
-        <Panel
-          title="使用续费码"
-          description="续费码仅适用于已分配的同一套餐。"
+      <Panel title="使用续费码">
+        <form
+          className="stack"
+          onSubmit={(event) => {
+            void check(event);
+          }}
         >
-          <form
-            className="stack"
-            onSubmit={(event) => {
-              void check(event);
-            }}
-          >
-            {unavailable && (
-              <Alert kind="info">
-                {unavailable}
-                联系管理员
-              </Alert>
-            )}
-            {error && <Alert>{error}</Alert>}
-            {result && (
-              <Alert kind="success">
-                续费成功，有效期已延长至 {dateUtc(result.new_expired_at)}
-                （UTC）。
-                {result.reset_traffic
-                  ? "本周期已用流量已清零。"
-                  : "原已用流量保持不变。"}
-              </Alert>
-            )}
-            <Field
-              label="续费码"
-              hint="请完整粘贴管理员提供的代码，先核对再兑换。"
-            >
-              <Input
-                value={code}
-                onChange={(event) => {
-                  setCode(event.target.value);
-                  setPreview(null);
-                  setResult(null);
-                  setError("");
-                }}
-                required
-                maxLength={128}
-                disabled={busy || !!unavailable}
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="输入续费码"
-              />
-            </Field>
-            <Button
-              loading={busy}
-              disabled={!!unavailable || !code.trim()}
-              type="submit"
-            >
-              核对续费码
-            </Button>
-          </form>
-          {preview && (
-            <div className="stack section-gap">
-              <dl className="detail-list">
-                <div>
-                  <dt>续费内容</dt>
-                  <dd>{preview.code_info.name}</dd>
-                </div>
-                <div>
-                  <dt>适用套餐</dt>
-                  <dd>{preview.code_info.plan_name}</dd>
-                </div>
-                <div>
-                  <dt>延长天数</dt>
-                  <dd>{preview.code_info.days} 天</dd>
-                </div>
-                <div>
-                  <dt>当前到期（UTC）</dt>
-                  <dd>{dateUtc(user.expired_at)}</dd>
-                </div>
-                <div>
-                  <dt>预计续费后到期（UTC）</dt>
-                  <dd>
-                    {preview.reward_preview.expired_at === null
-                      ? "当前不可续费"
-                      : dateUtc(preview.reward_preview.expired_at)}
-                  </dd>
-                </div>
-                <div>
-                  <dt>本周期流量</dt>
-                  <dd>
-                    {preview.reward_preview.reset_package
-                      ? "兑换时清零已用流量"
-                      : "保留已用流量"}
-                  </dd>
-                </div>
-                {preview.code_info.expires_at !== null && (
-                  <div>
-                    <dt>续费码有效至（UTC）</dt>
-                    <dd>{dateUtc(preview.code_info.expires_at)}</dd>
-                  </div>
-                )}
-              </dl>
-              {!preview.can_redeem && (
-                <Alert>
-                  {preview.reason ?? "当前账户无法使用此续费码，请联系管理员。"}
-                </Alert>
-              )}
-              <Button
-                disabled={!preview.can_redeem}
-                loading={busy}
-                onClick={() => {
-                  void redeem();
-                }}
-              >
-                确认兑换续费
-              </Button>
-            </div>
+          {unavailable && <Alert kind="info">{unavailable}</Alert>}
+          {error && <Alert>{error}</Alert>}
+          {result && (
+            <Alert kind="success">
+              续费成功，有效期已延长至 {dateUtc(result.new_expired_at)}
+              （UTC）。
+              {result.reset_traffic
+                ? "本周期已用流量已清零。"
+                : "原已用流量保持不变。"}
+            </Alert>
           )}
-        </Panel>
-        <Panel title="续费说明">
-          <div className="stack text-small muted">
-            <p>
-              套餐有效时，从原到期时间继续延长；已到期时，从兑换时间重新开始。每一天按
-              UTC 的 24 小时计算。
-            </p>
-            <p>
-              有效套餐续费保留管理员设定的流量额度、分组、速率和设备限制。只有续费码明确包含流量重置，或套餐已经到期重新开通时，才清空已用流量。
-            </p>
-            <p>
-              核对不会消耗次数。实际兑换时会再次检查名额、账户状态和续费码有效期；如状态变化，请重新核对。
-            </p>
+          <Field label="续费码">
+            <Input
+              value={code}
+              onChange={(event) => {
+                setCode(event.target.value);
+                setPreview(null);
+                setResult(null);
+                setError("");
+              }}
+              required
+              maxLength={128}
+              disabled={busy || !!unavailable}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="输入续费码"
+            />
+          </Field>
+          <Button
+            loading={busy}
+            disabled={!!unavailable || !code.trim()}
+            type="submit"
+          >
+            核对续费码
+          </Button>
+        </form>
+        {preview && (
+          <div className="stack section-gap">
+            <dl className="detail-list">
+              <div>
+                <dt>续费内容</dt>
+                <dd>{preview.code_info.name}</dd>
+              </div>
+              <div>
+                <dt>适用套餐</dt>
+                <dd>{preview.code_info.plan_name}</dd>
+              </div>
+              <div>
+                <dt>延长天数</dt>
+                <dd>{preview.code_info.days} 天</dd>
+              </div>
+              <div>
+                <dt>当前到期（UTC）</dt>
+                <dd>{dateUtc(user.expired_at)}</dd>
+              </div>
+              <div>
+                <dt>预计续费后到期（UTC）</dt>
+                <dd>
+                  {preview.reward_preview.expired_at === null
+                    ? "当前不可续费"
+                    : dateUtc(preview.reward_preview.expired_at)}
+                </dd>
+              </div>
+              <div>
+                <dt>本周期流量</dt>
+                <dd>
+                  {preview.reward_preview.reset_package
+                    ? "兑换时清零已用流量"
+                    : "保留已用流量"}
+                </dd>
+              </div>
+              {preview.code_info.expires_at !== null && (
+                <div>
+                  <dt>续费码有效至（UTC）</dt>
+                  <dd>{dateUtc(preview.code_info.expires_at)}</dd>
+                </div>
+              )}
+            </dl>
+            {!preview.can_redeem && (
+              <Alert>
+                {preview.reason ?? "当前账户无法使用此续费码，请联系管理员。"}
+              </Alert>
+            )}
+            <Button
+              disabled={!preview.can_redeem}
+              loading={busy}
+              onClick={() => {
+                void redeem();
+              }}
+            >
+              确认兑换续费
+            </Button>
           </div>
-        </Panel>
-      </div>
+        )}
+      </Panel>
       <Panel
         title="我的续费记录"
         className="section-gap"
@@ -343,10 +315,7 @@ export function Renewal({
               </table>
             </div>
           ) : (
-            <Empty
-              title="暂无续费记录"
-              description="成功兑换后，将在这里记录有效期和流量处理结果。"
-            />
+            <p className="muted">暂无续费记录</p>
           )}
           <Pager
             page={page}

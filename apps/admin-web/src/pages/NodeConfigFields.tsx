@@ -43,7 +43,7 @@ export function NodeConfigFields({
         {value.custom_routes.length} 条原生路由 · 证书：
         {value.cert_config?.cert_mode ?? "节点本地管理"}
       </p>
-      <p className="tiny muted">内核类型须与节点一致；修改后由节点应用。</p>
+
       {!editing ? (
         <Button
           variant="secondary"
@@ -65,7 +65,7 @@ export function NodeConfigFields({
           </Alert>
           <Field
             label="节点配置（JSON）"
-            hint="kernel_type 为 singbox 或 xray；custom_outbounds 为出站列表，custom_routes 为该内核的原生规则。cert_config 为 null 或明确模式的对象。每个路由目标须引用已声明出站或 direct/block；规则按列表顺序应用。"
+            hint="选择 singbox 或 xray 内核。路由目标须填写已定义的出站、direct 或 block。"
           >
             <textarea
               className="json-editor"
@@ -168,10 +168,7 @@ export function NodeConfigFields({
             </Button>
           </div>
           <p className="tiny muted">
-            证书还支持
-            self（domain）、http（domain/email/http_port）、dns（domain/email/dns_provider/dns_env）、content（cert_content/key_content）和
-            none。DNS 当前支持 Cloudflare；路径指节点上的文件。PEM
-            形状校验不证明证书与私钥配对，节点加载结果才决定是否生效。
+            证书文件填写节点上的路径。DNS 验证支持 Cloudflare。
           </p>
           {error && <Alert>{error}</Alert>}
           <div className="row-wrap">

@@ -35,11 +35,53 @@ const notices = [
 const tg = "https://t.me/xboard_fixture_group";
 const nodeHints = ["五分钟内节点在线情况", "使用的流量将乘以倍率进行扣除"];
 const qrLabels = ["自动", "全部", "Anytls", "Vless", "Hy2"];
+type Bounds = { x: number; y: number; width: number; height: number };
+const qrMeasurements: Record<string, Record<string, Bounds>> = {};
+
+async function measureQr(page: Page, upstream = false) {
+  const panel = page
+    .locator(upstream ? ".n-modal:visible" : "dialog[open]")
+    .filter({
+      has: page.getByText("选择协议:", { exact: true }),
+    });
+  await panel.evaluate(async (element) => {
+    await Promise.allSettled(
+      element
+        .getAnimations({ subtree: true })
+        .map((animation) => animation.finished),
+    );
+  });
+  const boxes = {
+    dialog: (await panel.boundingBox())!,
+    firstCheckbox: (await panel
+      .locator(upstream ? ".n-checkbox-box" : "input[type=checkbox]")
+      .first()
+      .boundingBox())!,
+    qr: (await panel
+      .locator(upstream ? ".n-qr-code" : ".user-qr-image")
+      .boundingBox())!,
+    caption: (await panel
+      .getByText("使用支持扫码的客户端进行订阅", { exact: true })
+      .boundingBox())!,
+  };
+  const width = page.viewportSize()!.width;
+  if (!upstream) {
+    qrMeasurements[width] = boxes;
+    return;
+  }
+  for (const [name, box] of Object.entries(boxes)) {
+    for (const key of ["x", "y", "width", "height"] as const)
+      assert.ok(
+        Math.abs(qrMeasurements[width]![name]![key] - box[key]) < 0.25,
+        `QR ${width}px ${name}.${key}: ${qrMeasurements[width]![name]![key]} / ${box[key]}`,
+      );
+  }
+}
 
 async function checkQrLabels(page: Page, upstream = false) {
   await expect(page.getByText("选择协议:", { exact: true })).toBeVisible();
   const labels = page.locator(
-    upstream ? ".n-modal .n-checkbox__label" : ".user-qr-protocols button",
+    upstream ? ".n-modal .n-checkbox__label" : ".user-qr-protocols label span",
   );
   await expect(labels).toHaveText(qrLabels);
   await expect(
@@ -77,6 +119,7 @@ async function checkTelegramGuide(
       await page.evaluate(() => navigator.clipboard.readText()),
       await command.innerText(),
     );
+    await expect(page.getByText("复制成功", { exact: true })).toBeVisible();
   }
   const width = page.viewportSize()!.width;
   await screenshot(
@@ -114,6 +157,46 @@ async function checkNodeHints(page: Page, mobile: boolean, upstream = false) {
     await expect(hint).toBeHidden();
   }
 }
+const trafficFormula = "公式：(实际上行 + 实际下行) x 扣费倍率 = 扣除流量";
+async function checkTrafficFormula(
+  page: Page,
+  mobile: boolean,
+  upstream = false,
+) {
+  const trigger = upstream
+    ? page.locator("th:last-child svg").first()
+    : page.getByRole("button", { name: trafficFormula });
+  if (mobile && !upstream) await trigger.tap();
+  else await trigger.hover();
+  const tip = page.getByText(trafficFormula, { exact: true });
+  await expect(tip).toBeVisible();
+  if (!upstream) {
+    const rect = (await tip.boundingBox())!;
+    assert.ok(rect.x >= 0 && rect.x + rect.width <= page.viewportSize()!.width);
+  }
+  if (mobile && !upstream)
+    await page.getByText("流量明细仅保留近一个月数据以供查询。").tap();
+  else await page.mouse.move(0, 0);
+  await expect(tip).toBeHidden();
+}
+
+async function checkNoDocuments(page: Page, upstream = false) {
+  const input = page.getByPlaceholder("使用文档");
+  await input.fill("没有此文档");
+  await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().includes("/knowledge/fetch?") &&
+        new URL(response.url()).searchParams.get("keyword") === "没有此文档",
+    ),
+    input.press("Enter"),
+  ]);
+  const content = page.locator(upstream ? "body" : "main");
+  await expect(content.getByText("客户端使用说明")).toHaveCount(0);
+  await expect(content.getByText("搜索", { exact: true })).toBeVisible();
+  await expect(content).not.toContainText(/暂无使用文档|没有匹配的文档/);
+}
+
 async function noOverflow(page: Page) {
   await expect
     .poll(() =>
@@ -277,8 +360,10 @@ const innerMeasurements: Record<
   string,
   Record<string, Awaited<ReturnType<typeof measureInnerPage>>>
 > = { local: {}, upstream: {} };
-async function decodedCanvas(page: Page) {
-  const canvas = page.getByRole("img", { name: "订阅二维码" });
+async function decodedCanvas(page: Page, upstream = false) {
+  const canvas = upstream
+    ? page.locator(".n-qr-code canvas:visible")
+    : page.getByRole("img", { name: "订阅二维码" });
   await expect(canvas).toBeVisible();
   const box = (await canvas.boundingBox())!;
   const raster = await page.screenshot({
@@ -527,6 +612,9 @@ try {
     page.getByRole("dialog", { name: "一键订阅", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "复制订阅地址", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "复制成功", exact: true }),
+  ).toBeVisible();
   assert.equal(
     await page.evaluate(() => navigator.clipboard.readText()),
     issued,
@@ -537,6 +625,7 @@ try {
   await expect.poll(() => decodedCanvas(page)).toBe(issued);
   await checkQrLabels(page);
   await screenshot(page, "local-qr-desktop");
+  await measureQr(page);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "切换深色模式", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -553,10 +642,36 @@ try {
   await page
     .getByRole("button", { name: "扫描二维码订阅", exact: true })
     .click();
-  await page.getByRole("button", { name: "Hy2", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Hy2", exact: true }).click();
   const hy2 = new URL(issued);
   hy2.searchParams.set("types", "hysteria2");
   await expect.poll(() => decodedCanvas(page)).toBe(hy2.toString());
+  const feed = async (url: string) => {
+    const address = new URL(url);
+    const response = await h.request(address.pathname + address.search, 0);
+    assert.equal(response.status, 200);
+    return Buffer.from(await response.text(), "base64").toString();
+  };
+  const allNodes = await feed(issued);
+  assert.match(allNodes, /vless:\/\//);
+  assert.match(allNodes, /anytls:\/\//);
+  assert.doesNotMatch(await feed(hy2.toString()), /vless:\/\//);
+  for (const [label, type] of [
+    ["全部", "all"],
+    ["自动", "auto"],
+  ]) {
+    await page.getByRole("checkbox", { name: label, exact: true }).click();
+    const encoded = new URL(issued);
+    encoded.searchParams.set("types", type!);
+    await expect.poll(() => decodedCanvas(page)).toBe(encoded.toString());
+    assert.equal(await feed(encoded.toString()), allNodes);
+  }
+  const invalid = new URL(issued);
+  invalid.searchParams.set("types", "auto,vless");
+  assert.equal(
+    (await h.request(invalid.pathname + invalid.search, 0)).status,
+    422,
+  );
   await page.keyboard.press("Escape");
   await quick().click();
   await page
@@ -566,6 +681,25 @@ try {
     await page.evaluate(() => navigator.clipboard.readText()),
     hy2.toString(),
   );
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: undefined,
+    }),
+  );
+  await page.getByRole("button", { name: "复制订阅地址", exact: true }).click();
+  const manual = page.getByRole("textbox", { name: "订阅地址", exact: true });
+  await expect(manual).toHaveValue(issued);
+  await manual.click();
+  await expect(manual).toBeFocused();
+  assert.equal(
+    await manual.evaluate(
+      (input: HTMLInputElement) =>
+        (input.selectionEnd ?? 0) - (input.selectionStart ?? 0),
+    ),
+    issued.length,
+  );
+  await page.evaluate(() => Reflect.deleteProperty(navigator, "clipboard"));
   await page.keyboard.press("Escape");
 
   await nav(page, "节点状态");
@@ -639,6 +773,7 @@ try {
   await screenshot(page, "local-knowledge-desktop");
   await page.keyboard.press("Escape");
   await nav(page, "流量明细");
+  await checkTrafficFormula(page, false);
   await screenshot(page, "local-traffic-desktop");
   assert.deepEqual(
     await page.locator(".user-traffic-table th").allTextContents(),
@@ -693,12 +828,14 @@ try {
     await nav(page, name!);
     await expect(page.locator(".sidebar")).toHaveAttribute("inert", "");
     if (file === "nodes") await checkNodeHints(page, true);
+    if (file === "traffic") await checkTrafficFormula(page, true);
     await screenshot(page, `local-${file}-mobile`);
     if (["profile", "knowledge", "traffic"].includes(file!))
       innerMeasurements.local![file + "-390"] = await measureInnerPage(
         page,
         file!,
       );
+    if (file === "knowledge") await checkNoDocuments(page);
   }
   await nav(page, "仪表盘");
   await expect(page.locator(".user-announcement")).toBeVisible();
@@ -745,7 +882,31 @@ try {
   await expect.poll(() => decodedCanvas(page)).toBe(issued);
   await checkQrLabels(page);
   await screenshot(page, "local-qr-mobile");
+  await measureQr(page);
   await page.keyboard.press("Escape");
+  const logo = "https://branding.example.test/qr-test-logo.svg";
+  await context.route(logo, (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#316c72"/><circle cx="20" cy="20" r="12" fill="#fff"/></svg>',
+    }),
+  );
+  await h.run(
+    "INSERT OR REPLACE INTO v2_settings(key,value) VALUES('logo',?)",
+    JSON.stringify(logo),
+  );
+  await page.reload();
+  await page
+    .getByRole("button", { name: "一键订阅 快速将节点导入对应客户端进行使用" })
+    .click();
+  await page
+    .getByRole("button", { name: "扫描二维码订阅", exact: true })
+    .click();
+  await expect(page.locator(".user-qr-image img")).toBeVisible();
+  await expect.poll(() => decodedCanvas(page)).toBe(issued);
+  await screenshot(page, "local-qr-logo-mobile");
+  await page.keyboard.press("Escape");
+  await h.run("DELETE FROM v2_settings WHERE key='logo'");
   await h.run("UPDATE v2_notice SET show=0");
   await page.reload();
   await expect(page.getByText("标准订阅", { exact: true })).toBeVisible();
@@ -756,6 +917,54 @@ try {
   );
   await page.goto(server.origin + "/profile");
   await checkTelegramGuide(page, new URL(issued).origin);
+  await h.run("UPDATE v2_knowledge SET show=0");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 1100 });
+    await h.grant(3, {
+      expired_at: now() - 86400,
+      transfer_enable: 100 * 1024,
+    });
+    await h.run("UPDATE v2_user SET u=204800,d=0,telegram_id=12345 WHERE id=3");
+    await context.addCookies([
+      { name: "xboard_session", value: h.tokens[2], url: server.origin },
+    ]);
+    await page.goto(server.origin);
+    await expect(page.getByText("已过期", { exact: true })).toBeVisible();
+    await expect(page.getByText("200%", { exact: true })).toBeVisible();
+    await page.goto(server.origin + "/node");
+    await page.locator("main").getByRole("link", { name: "兑换续费" }).click();
+    await expect(page.getByLabel("续费码", { exact: true })).toBeEnabled();
+    await expect(page.getByText("暂无续费记录", { exact: true })).toBeVisible();
+    await h.run("UPDATE v2_user SET expired_at=NULL WHERE id=3");
+    await page.goto(server.origin);
+    await expect(
+      page.getByText("该订阅长期有效", { exact: true }),
+    ).toBeVisible();
+    await page.goto(server.origin + "/profile");
+    await expect(
+      page.getByRole("button", { name: "已绑定", exact: true }),
+    ).toBeDisabled();
+    await h.run("UPDATE v2_user SET plan_id=NULL,group_id=NULL WHERE id=3");
+    await page.goto(server.origin);
+    await expect(
+      page.getByText("请联系管理员开通订阅。", { exact: true }),
+    ).toBeVisible();
+    await page.goto(server.origin + "/renewal");
+    await expect(page.getByLabel("续费码", { exact: true })).toBeDisabled();
+    await expect(page.locator("main")).toContainText(
+      "尚未分配套餐，请联系管理员。",
+    );
+    await expect(page.locator("main")).not.toContainText("续费说明");
+    await page.goto(server.origin + "/node");
+    await expect(page.locator("main")).toHaveText(
+      "没有可用节点，如果您未订阅或已过期请联系管理员。",
+    );
+    await page.goto(server.origin + "/knowledge");
+    await expect(page.locator("main")).toHaveText("搜索");
+    await page.goto(server.origin + "/traffic");
+    await expect(page.getByText("无数据", { exact: true })).toBeVisible();
+    await screenshot(page, "local-traffic-empty-" + width);
+  }
   await context.close();
 
   const upstreamPath = process.env.XBOARD_UPSTREAM_BUNDLE;
@@ -811,6 +1020,9 @@ try {
       },
     ];
     const mockedPaths: string[] = [];
+    let referenceEmpty = false,
+      referenceGuest = false;
+    const description = "使用文档与订阅服务";
     await upstream.route("**/*", (route) => {
       const url = new URL(route.request().url());
       if (url.origin !== "http://upstream.test") {
@@ -862,20 +1074,27 @@ try {
           data = upstreamNotices;
         else if (url.pathname.endsWith("/user/getStat")) data = [0, 0, 0];
         else if (url.pathname.endsWith("/user/server/fetch"))
-          data = referenceNodes;
+          data = referenceEmpty ? [] : referenceNodes;
         else if (url.pathname.endsWith("/user/knowledge/fetch"))
-          data = {
-            使用文档: [{ id: 1, title: "客户端使用说明", updated_at: now() }],
-          };
+          data =
+            referenceEmpty || url.searchParams.get("keyword")
+              ? {}
+              : {
+                  使用文档: [
+                    { id: 1, title: "客户端使用说明", updated_at: now() },
+                  ],
+                };
         else if (url.pathname.endsWith("/user/stat/getTrafficLog"))
-          data = [
-            {
-              record_at: Math.floor(now() / 86400) * 86400,
-              u: 1572864,
-              d: 6291456,
-              server_rate: 1.5,
-            },
-          ];
+          data = referenceEmpty
+            ? []
+            : [
+                {
+                  record_at: Math.floor(now() / 86400) * 86400,
+                  u: 1572864,
+                  d: 6291456,
+                  server_rate: 1.5,
+                },
+              ];
         else if (url.pathname.endsWith("/comm/config"))
           data = { telegram_discuss_link: tg, is_telegram: 1 };
         return route.fulfill({
@@ -885,7 +1104,7 @@ try {
       }
       return route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><script>window.settings={title:"Xboard Edge",assets_path:"/assets",logo:"",theme:{color:"default"}};localStorage.setItem("VUE_NAIVE_ACCESS_TOKEN",JSON.stringify({value:"reference-token",time:Date.now(),expire:null}));</script><script type="module" src="/assets/umi.js"></script></body></html>`,
+        body: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><script>window.settings={title:"Xboard Edge",description:${JSON.stringify(description)},assets_path:"/assets",logo:"",theme:{color:"default"}};${referenceGuest ? 'localStorage.removeItem("VUE_NAIVE_ACCESS_TOKEN");' : 'localStorage.setItem("VUE_NAIVE_ACCESS_TOKEN",JSON.stringify({value:"reference-token",time:Date.now(),expire:null}));'}</script><script type="module" src="/assets/umi.js"></script></body></html>`,
       });
     });
     const reference = await upstream.newPage();
@@ -987,6 +1206,24 @@ try {
             );
         });
       await screenshot(reference, `upstream-qr-${width}`);
+      await measureQr(reference, true);
+      const referenceUrl = new URL(
+        "http://upstream.test/feed-custom/disposable-reference-token",
+      );
+      await expect
+        .poll(() => decodedCanvas(reference, true))
+        .toBe(referenceUrl.toString());
+      for (const [choice, types] of [
+        ["全部", "all"],
+        ["自动", "auto"],
+        ["Hy2", "hysteria2"],
+      ] as const) {
+        await reference.getByText(choice, { exact: true }).click();
+        referenceUrl.searchParams.set("types", types);
+        await expect
+          .poll(() => decodedCanvas(reference, true))
+          .toBe(referenceUrl.toString());
+      }
       await reference.reload();
       await expect(
         reference.getByText("标准订阅", { exact: true }),
@@ -1045,6 +1282,9 @@ try {
         innerMeasurements.upstream![kind + "-" + width] =
           await measureInnerPage(reference, kind, true);
         await screenshot(reference, `upstream-${kind}-${width}`);
+        if (kind === "traffic")
+          await checkTrafficFormula(reference, width === 390, true);
+        if (kind === "knowledge") await checkNoDocuments(reference, true);
       }
     }
     await writeFile(
@@ -1084,6 +1324,41 @@ try {
       });
       await reference.goto("http://upstream.test/#/profile");
       await checkTelegramGuide(reference, "http://upstream.test", true);
+    }
+    referenceEmpty = true;
+    for (const width of [1440, 390]) {
+      await reference.setViewportSize({
+        width,
+        height: width === 390 ? 844 : 1100,
+      });
+      await reference.goto("http://upstream.test/#/traffic");
+      await expect(
+        reference.getByText("无数据", { exact: true }),
+      ).toBeVisible();
+      await screenshot(reference, "upstream-traffic-empty-" + width);
+      await reference.goto("http://upstream.test/#/node");
+      await expect(reference.getByRole("alert")).toContainText(
+        "没有可用节点，如果您未订阅或已过期请",
+      );
+    }
+    referenceGuest = true;
+    for (const width of [1440, 390]) {
+      await reference.setViewportSize({
+        width,
+        height: width === 390 ? 844 : 1100,
+      });
+      await reference.goto("http://upstream.test/#/login");
+      await reference.reload();
+      await expect(reference).toHaveTitle("登录页 | Xboard Edge");
+      await expect(
+        reference.getByText(description, { exact: true }),
+      ).toBeVisible();
+      await reference
+        .getByRole("button", { name: "登入", exact: true })
+        .click();
+      await expect(
+        reference.getByText("请输入用户名和密码", { exact: true }),
+      ).toBeVisible();
     }
     measurements.reference = {
       sha256: createHash("sha256").update(source).digest("hex"),

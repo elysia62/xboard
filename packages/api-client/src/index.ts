@@ -130,6 +130,7 @@ export interface UserProfile extends User {
 
 export interface SiteConfig {
   site_name: string;
+  site_description: string;
   logo: string;
   registration_open: boolean;
   email_whitelist_enable?: boolean;
@@ -297,6 +298,7 @@ export interface GroupDetail extends Group {
 }
 
 export interface AdminPlan extends Plan {
+  users_count: number;
   group_id: number;
   reset_traffic_method: PlanResetPolicy;
   renew: number;
@@ -429,6 +431,22 @@ export interface Machine {
   servers_count: number;
   created_at: number;
   updated_at: number;
+}
+export interface MachineDirectory {
+  summary: {
+    total: number;
+    online: number;
+    offline: number;
+    high_load: number;
+    nodes: number;
+  };
+  items: (Machine & {
+    status: "online" | "offline" | "inactive" | "never";
+    high_load: boolean;
+  })[];
+  total: number;
+  page: number;
+  per_page: number;
 }
 export interface MachineCredential {
   id: number;

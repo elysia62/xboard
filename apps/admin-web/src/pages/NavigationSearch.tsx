@@ -53,7 +53,7 @@ export function NavigationSearch({
       <dialog
         ref={dialog}
         className="admin-search-dialog"
-        aria-label="搜索菜单和功能"
+        aria-label="菜单导航"
         onClick={(event) => {
           if (event.target === event.currentTarget) {
             const r = event.currentTarget.getBoundingClientRect();
@@ -72,7 +72,7 @@ export function NavigationSearch({
           <input
             ref={search}
             aria-label="搜索菜单"
-            placeholder="输入菜单或功能名称..."
+            placeholder="搜索菜单和功能..."
             value={keyword}
             onChange={(event) => {
               setKeyword(event.target.value);
@@ -122,7 +122,7 @@ export function NavigationSearch({
               </button>
             ))
           ) : (
-            <p>未找到匹配的菜单</p>
+            <p>未找到结果</p>
           )}
         </div>
       </dialog>

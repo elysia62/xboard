@@ -100,9 +100,10 @@ export function DynamicRateFields({
       </label>
       {enabled && (
         <>
-          <p className="tiny muted">
-            按 UTC 时间生效，未匹配时使用基础倍率。跨午夜请拆分规则。
-          </p>
+          <h4>时间段规则</h4>
+          {!ranges.length && (
+            <p className="tiny muted">暂无规则，点击下方按钮添加</p>
+          )}
           {ranges.map((range, index) => (
             <div className="form-grid" key={index}>
               <Field label={`时段 ${index + 1} 开始（UTC）`}>

@@ -319,18 +319,18 @@ try {
   await admin.getByRole("button", { name: "添加套餐", exact: true }).click();
   await admin.getByLabel("套餐名称", { exact: true }).fill("Assigned plan");
   await admin
-    .getByLabel("权限分组", { exact: true })
+    .getByLabel("服务器分组", { exact: true })
     .selectOption({ label: "Service-group" });
-  await admin.getByLabel("套餐流量（GiB）", { exact: true }).fill("10");
-  await admin.getByLabel("流量重置", { exact: true }).selectOption("monthly");
-  await admin.getByLabel("套餐名额上限", { exact: true }).fill("1");
+  await admin.getByLabel("流量", { exact: true }).fill("10");
+  await admin.getByLabel("流量重置方式", { exact: true }).selectOption("monthly");
+  await admin.getByLabel("容量限制", { exact: true }).fill("1");
   await expect(
     admin.getByLabel("周期价格（JSON）", { exact: true }),
   ).toHaveCount(0);
   await expect(
     admin.getByLabel("允许使用续费码延长权益", { exact: true }),
   ).toBeChecked();
-  await admin.getByRole("button", { name: "保存套餐", exact: true }).click();
+  await admin.getByRole("button", { name: "提交", exact: true }).click();
   await expect(admin.getByRole("dialog")).toBeHidden();
   const plan = await first("SELECT * FROM v2_plan WHERE name='Assigned plan'");
   assert.equal(plan.renew, 1);
@@ -415,7 +415,7 @@ try {
   await expect(user.getByLabel("续费码", { exact: true })).toBeDisabled();
   await user.goto(userOrigin + "/plans");
   await expect(
-    user.getByRole("button", { name: "查看使用指南", exact: true }).first(),
+    user.getByText("请联系管理员开通订阅。", { exact: true }),
   ).toBeVisible();
   await expect(
     user.getByRole("heading", { name: "购买套餐", exact: true }),
@@ -836,6 +836,7 @@ try {
       "zh-CN",
     );
     await admin.getByLabel("标题", { exact: true }).fill(article.title);
+    await admin.getByLabel("分类", { exact: true }).fill("使用入门");
     await admin
       .getByLabel("语言", { exact: true })
       .selectOption(article.language);
@@ -843,6 +844,14 @@ try {
     await admin.getByRole("button", { name: "提交", exact: true }).click();
     await expect(admin.getByRole("dialog")).toBeHidden();
   }
+  await admin.getByRole("textbox", {name:"搜索知识"}).fill("CONNECTION");
+  await expect(admin.locator("tbody tr")).toHaveCount(1);
+  await expect(admin.locator("tbody tr")).toContainText("Connection guide");
+  await admin.getByRole("button", { name: "重置", exact:true }).click();
+  await admin.getByRole("button", { name: "编辑排序", exact:true }).click();
+  await admin.getByRole("button", { name: "上移 连接入门", exact:true }).click();
+  await admin.getByRole("button", { name: "保存排序", exact:true }).click();
+  await expect(admin.locator("tbody tr").first()).toContainText("连接入门");
   const articleRow = admin.getByRole("row").filter({ hasText: "连接入门" });
   await articleRow.getByRole("button", { name: "编辑", exact: true }).click();
   await admin
@@ -853,7 +862,7 @@ try {
   assert.equal(
     (await first("SELECT revision FROM v2_knowledge WHERE title='连接入门'"))
       .revision,
-    2,
+    3,
   );
   await nav(user, "使用文档");
   await expect(
@@ -917,22 +926,19 @@ try {
     .getByRole("button", { name: `操作 ${userEmail}`, exact: true })
     .click();
   await userRow()
-    .getByRole("button", { name: "流量管理", exact: true })
+    .getByRole("button", { name: "重置流量", exact: true })
     .click();
   await admin
-    .getByRole("button", { name: "人工重置流量", exact: true })
-    .click();
-  await admin
-    .getByLabel("流量重置原因", { exact: true })
+    .getByLabel("重置原因", { exact: true })
     .fill("Browser administrator flow reset");
   await admin
     .getByLabel("我已核对账户，确认清空本周期用量", { exact: true })
     .check();
   await admin
-    .getByRole("button", { name: "确认人工重置", exact: true })
+    .getByRole("button", { name: "确认重置", exact: true })
     .click();
   await expect(
-    admin.getByText("流量已重置，套餐有效期和下次重置时间保持不变。", {
+    admin.getByText("流量重置成功", {
       exact: true,
     }),
   ).toBeVisible();
