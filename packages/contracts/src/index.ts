@@ -801,6 +801,15 @@ export interface Plan {
   remaining_capacity: number | null;
   is_full: boolean;
 }
+export interface PublishedKnowledgeArticle {
+  id: number;
+  category: string;
+  title: string;
+  body: string;
+  updated_at: number;
+}
+export type KnowledgeCatalog = Record<string, PublishedKnowledgeArticle[]> | [];
+
 export interface Notice {
   id: number;
   title: string;

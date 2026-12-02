@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Notice } from "@xboard/api-client";
 import { noticeImageUrl } from "@xboard/contracts";
-import { Modal, NoticeContent } from "@xboard/ui";
+import { Modal, MarkdownContent } from "@xboard/ui";
 import { userDate } from "./user-date";
 import noticeBackground from "./notice-background.svg";
 
@@ -56,8 +56,8 @@ function Carousel({ notices }: { notices: Notice[] }) {
   const [slide, setSlide] = useState(looping ? 1 : 0);
   const [animated, setAnimated] = useState(true);
   const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
   const [drag, setDrag] = useState(0);
+  const [touching, setTouching] = useState(false);
   const [selected, setSelected] = useState<Notice | null>(null);
   const [visible, setVisible] = useState(
     document.visibilityState === "visible",
@@ -74,13 +74,13 @@ function Carousel({ notices }: { notices: Notice[] }) {
     return () => document.removeEventListener("visibilitychange", update);
   }, []);
   useEffect(() => {
-    if (!looping || hovered || focused || selected || !visible || drag) return;
+    if (!looping || hovered || touching || selected || !visible) return;
     const timer = setTimeout(
       () => setSlide((value) => Math.min(count + 1, value + 1)),
       INTERVAL,
     );
     return () => clearTimeout(timer);
-  }, [looping, hovered, focused, selected, visible, slide, drag, count]);
+  }, [looping, hovered, touching, selected, visible, slide, count]);
   useEffect(() => {
     if (animated) return;
     // Paint the duplicate's matching real slide before allowing another move.
@@ -108,6 +108,7 @@ function Carousel({ notices }: { notices: Notice[] }) {
     const start = touch.current;
     touch.current = null;
     if (!start) return;
+    setTouching(false);
     const elapsed = Math.max(1, Date.now() - start.at);
     if (
       !cancelled &&
@@ -126,12 +127,11 @@ function Carousel({ notices }: { notices: Notice[] }) {
         className="user-announcement"
         aria-label="站点公告"
         aria-roledescription="轮播"
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
-        onFocus={() => setFocused(true)}
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget))
-            setFocused(false);
+        onPointerEnter={(event) => {
+          if (event.pointerType === "mouse") setHovered(true);
+        }}
+        onPointerLeave={(event) => {
+          if (event.pointerType === "mouse") setHovered(false);
         }}
         onPointerDown={(event) => {
           if (!looping || event.pointerType !== "touch" || !animated) return;
@@ -140,6 +140,7 @@ function Carousel({ notices }: { notices: Notice[] }) {
             at: Date.now(),
             width: event.currentTarget.clientWidth,
           };
+          setTouching(true);
           suppressClick.current = false;
         }}
         onPointerMove={(event) => {
@@ -186,24 +187,30 @@ function Carousel({ notices }: { notices: Notice[] }) {
             </div>
           ))}
         </div>
-        <div className="user-announcement-dots" aria-label="选择公告">
-          {notices.map((notice, index) => (
-            <button
-              key={notice.id}
-              type="button"
-              aria-label={`第 ${index + 1} 条公告：${notice.title}`}
-              aria-current={current === index ? "true" : undefined}
-              onClick={() => {
-                setAnimated(true);
-                setSlide(looping ? index + 1 : 0);
-              }}
-            />
-          ))}
-        </div>
+        {looping && (
+          <div className="user-announcement-dots" aria-label="选择公告">
+            {notices.map((notice, index) => (
+              <button
+                key={notice.id}
+                type="button"
+                aria-label={`第 ${index + 1} 条公告：${notice.title}`}
+                aria-current={current === index ? "true" : undefined}
+                onClick={() => {
+                  setAnimated(true);
+                  setSlide(index + 1);
+                }}
+              />
+            ))}
+          </div>
+        )}
       </section>
       {selected && (
-        <Modal title={selected.title} wide onClose={() => setSelected(null)}>
-          <NoticeContent notice={selected} />
+        <Modal
+          title={selected.title}
+          className="user-announcement-detail"
+          onClose={() => setSelected(null)}
+        >
+          <MarkdownContent>{selected.content}</MarkdownContent>
         </Modal>
       )}
     </>

@@ -11,7 +11,7 @@ import {
 } from "@xboard/contracts";
 import type { AppEnv } from "../env";
 import { ApiError, body, db, digest, randomToken } from "../lib";
-import { applyServiceChangeSql, adminUserFilterWhere } from "./user-admin";
+import { applyServiceChangeSql, adminUserFilters } from "./user-admin";
 
 export const userOperationsAdminRoutes = new Hono<AppEnv>();
 function operationError(error: unknown): never {
@@ -318,14 +318,15 @@ userOperationsAdminRoutes.post("/user/dumpCSV", async (c) => {
   if (input.scope === "selected" && !input.user_ids.length)
     throw new ApiError(422, "请选择要导出的用户");
   const filtered = input.scope === "filtered";
-  const query = adminUserFilterWhere(
+  const { conditions, bindings } = adminUserFilters(
     filtered ? input.search : "",
     JSON.stringify(filtered ? input.filters : []),
   );
   if (input.scope === "selected") {
-    query.where += " AND u.id IN (SELECT value FROM json_each(?))";
-    query.bindings.push(JSON.stringify(input.user_ids));
+    conditions.push("u.id IN (SELECT value FROM json_each(?))");
+    bindings.push(JSON.stringify(input.user_ids));
   }
+  conditions.push("u.id>?", "u.id<=?");
   const max = await d.first<{ id: number }>(
     "SELECT COALESCE(MAX(id),0) AS id FROM v2_user",
   );
@@ -362,8 +363,8 @@ userOperationsAdminRoutes.post("/user/dumpCSV", async (c) => {
         }>(
           `SELECT u.id,u.email,u.transfer_enable,MAX(0,u.transfer_enable-u.u-u.d) AS remaining,u.expired_at,
           COALESCE((SELECT name FROM v2_plan WHERE id=u.plan_id),'无订阅') AS plan,u.token
-         ${query.where} AND u.id>? AND u.id<=? ORDER BY u.id LIMIT 500`,
-          [...query.bindings, cursor, max?.id ?? 0],
+         FROM v2_user u WHERE ${conditions.join(" AND ")} ORDER BY u.id LIMIT 500`,
+          [...bindings, cursor, max?.id ?? 0],
         );
         if (rows.length) {
           controller.enqueue(

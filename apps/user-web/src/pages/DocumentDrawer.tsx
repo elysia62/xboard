@@ -1,18 +1,17 @@
 import { useEffect, useId, useRef } from "react";
-import { USER, type KnowledgeArticle } from "@xboard/api-client";
-import { Icon, MarkdownContent, QueryState, useQuery } from "@xboard/ui";
+import type { PublishedKnowledgeArticle } from "@xboard/api-client";
+import { Icon, MarkdownContent } from "@xboard/ui";
 
 export function DocumentDrawer({
-  id,
+  article,
   onClose,
 }: {
-  id: number;
+  article: PublishedKnowledgeArticle;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const backdropPress = useRef(false);
   const titleId = useId();
-  const query = useQuery<KnowledgeArticle>(USER + "/knowledge/fetch?id=" + id);
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
@@ -51,7 +50,7 @@ export function DocumentDrawer({
       }}
     >
       <header className="user-document-drawer-heading">
-        <h2 id={titleId}>{query.data?.title ?? "使用文档"}</h2>
+        <h2 id={titleId}>{article.title}</h2>
         <button
           type="button"
           className="icon-button"
@@ -62,17 +61,7 @@ export function DocumentDrawer({
         </button>
       </header>
       <div className="user-document-drawer-content">
-        <QueryState
-          loading={query.loading}
-          error={query.error}
-          retry={query.reload}
-        >
-          {query.data && (
-            <>
-              <MarkdownContent>{query.data.content}</MarkdownContent>
-            </>
-          )}
-        </QueryState>
+        <MarkdownContent>{article.body}</MarkdownContent>
       </div>
     </dialog>
   );

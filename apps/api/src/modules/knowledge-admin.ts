@@ -64,15 +64,23 @@ knowledgeAdminRoutes.get("/knowledge/fetch", async (c) => {
     .max(500)
     .default(10)
     .parse(c.req.query("page_size"));
+  const conditions: string[] = [];
+  const filters: string[] = [];
+  if (input.language !== undefined) {
+    conditions.push("language=?");
+    filters.push(input.language);
+  }
+  if (input.category !== undefined) {
+    conditions.push("category=?");
+    filters.push(input.category);
+  }
+  if (input.search) {
+    conditions.push("instr(lower(title),lower(?))>0");
+    filters.push(input.search);
+  }
   const where =
-    "FROM v2_knowledge WHERE (? IS NULL OR language=?) AND (? IS NULL OR category=?) AND instr(lower(title),lower(?))>0";
-  const filters = [
-    input.language ?? null,
-    input.language ?? null,
-    input.category ?? null,
-    input.category ?? null,
-    input.search,
-  ];
+    "FROM v2_knowledge" +
+    (conditions.length ? " WHERE " + conditions.join(" AND ") : "");
   const params = [...filters, pageSize, (pageNumber - 1) * pageSize];
   const d = db(c.env);
   const [items, count] = await d.batch([
@@ -94,8 +102,8 @@ knowledgeAdminRoutes.get("/knowledge/getLanguages", async (c) => {
 knowledgeAdminRoutes.get("/knowledge/getCategory", async (c) => {
   const language = knowledgeLanguage.optional().parse(c.req.query("language"));
   const rows = await db(c.env).all<{ category: string }>(
-    "SELECT DISTINCT category FROM v2_knowledge WHERE (? IS NULL OR language=?) ORDER BY category LIMIT 2000",
-    [language ?? null, language ?? null],
+    `SELECT DISTINCT category FROM v2_knowledge ${language ? "WHERE language=?" : ""} ORDER BY category LIMIT 2000`,
+    language ? [language] : [],
   );
   return c.json({ data: rows.map((row) => row.category) });
 });

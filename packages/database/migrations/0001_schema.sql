@@ -329,7 +329,7 @@ CREATE TABLE user_traffic_daily (
   raw_u INTEGER NOT NULL DEFAULT 0,
   raw_d INTEGER NOT NULL DEFAULT 0,
   rate_bps INTEGER NOT NULL DEFAULT 10000 CHECK(rate_bps BETWEEN 0 AND 1000000),
-  PRIMARY KEY(user_id,node_id,day,rate_bps)
+  PRIMARY KEY(user_id,day DESC,rate_bps,node_id)
 ) STRICT;
 
 CREATE TABLE traffic_reset_log (
@@ -531,10 +531,6 @@ CREATE INDEX attempts_expiry ON login_attempts(expires_at);
 
 CREATE INDEX group_nodes ON server_group_members(group_id,server_id);
 
-CREATE INDEX traffic_day ON user_traffic_daily(day,node_id);
-
-CREATE INDEX traffic_batch_expiry ON traffic_batch(created_at);
-
 CREATE INDEX traffic_event_expiry ON traffic_event(created_at,id);
 
 CREATE INDEX online_user ON online_device(user_id,seen_at);
@@ -610,7 +606,7 @@ CREATE TRIGGER traffic_apply AFTER INSERT ON traffic_event BEGIN
   UPDATE v2_user SET u=u+NEW.billed_u,d=d+NEW.billed_d WHERE id=NEW.user_id;
   INSERT INTO user_traffic_daily(user_id,node_id,day,u,d,raw_u,raw_d,rate_bps)
     VALUES(NEW.user_id,NEW.node_id,NEW.created_at/86400*86400,NEW.billed_u,NEW.billed_d,NEW.raw_u,NEW.raw_d,NEW.rate_bps)
-    ON CONFLICT(user_id,node_id,day,rate_bps) DO UPDATE SET
+    ON CONFLICT(user_id,day,rate_bps,node_id) DO UPDATE SET
       u=u+excluded.u,d=d+excluded.d,raw_u=raw_u+excluded.raw_u,raw_d=raw_d+excluded.raw_d;
 END;
 

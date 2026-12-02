@@ -4,9 +4,15 @@ import {
   type UserProfile,
   type Notice,
   type Plan,
-  type SiteConfig,
 } from "@xboard/api-client";
-import { useQuery, Panel, Button, Icon, QueryState } from "@xboard/ui";
+import {
+  useQuery,
+  useSiteConfig,
+  Panel,
+  Button,
+  Icon,
+  QueryState,
+} from "@xboard/ui";
 import "./UserPages.css";
 import { AnnouncementCarousel } from "./AnnouncementCarousel";
 import { userDate } from "./user-date";
@@ -23,7 +29,7 @@ export function Dashboard({
   const [quickSubscription, setQuickSubscription] = useState(false);
   const notices = useQuery<Notice[]>(USER + "/notice/fetch"),
     plans = useQuery<Plan[]>(USER + "/plan/fetch");
-  const site = useQuery<SiteConfig>("/api/v1/guest/comm/config");
+  const site = useSiteConfig();
   const plan = plans.data?.find((item) => item.id === user.plan_id);
   const used = user.u + user.d;
   const percent = user.transfer_enable
@@ -111,7 +117,7 @@ export function Dashboard({
               [
                 "/knowledge",
                 "查看教程",
-                `学习如何使用 ${site.data?.site_name ?? "Xboard"}`,
+                `学习如何使用 ${site?.site_name ?? "Xboard"}`,
                 "book",
               ],
               [

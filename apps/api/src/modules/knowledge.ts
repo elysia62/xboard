@@ -1,19 +1,13 @@
 import { Hono } from "hono";
-import { subscriptionUrl } from "@xboard/contracts";
+import {
+  subscriptionUrl,
+  type PublishedKnowledgeArticle,
+} from "@xboard/contracts";
 import { z } from "zod";
 import type { AppEnv } from "../env";
 import { ApiError, available, db, queryId, settings } from "../lib";
 import { knowledgeLanguage } from "../knowledge-language";
 
-interface Article {
-  id: number;
-  title: string;
-  category: string;
-  content: string;
-  language: string;
-  revision: number;
-  updated_at: number;
-}
 export const knowledgeRoutes = new Hono<AppEnv>();
 knowledgeRoutes.get("/knowledge/languages", async (c) =>
   c.json({
@@ -42,13 +36,11 @@ knowledgeRoutes.get("/knowledge/fetch", async (c) => {
       language: knowledgeLanguage.optional(),
       category: z.string().trim().max(60).optional(),
       keyword: z.string().trim().max(255).default(""),
-      view: z.enum(["flat", "grouped"]).default("flat"),
     })
     .parse({
       language: c.req.query("language"),
       category: c.req.query("category"),
       keyword: c.req.query("keyword"),
-      view: c.req.query("view"),
     });
   const u = c.get("user"),
     active = u && available(u);
@@ -56,21 +48,25 @@ knowledgeRoutes.get("/knowledge/fetch", async (c) => {
   // SQLite lower() only folds ASCII. Enforce the catalog limit before searching
   // so even a limit error cannot reveal restricted keyword membership.
   // Like Xboard, id selects a published article independently of the listing locale.
-  const rows = await db(c.env).all<Article>(
-    `SELECT id,title,category,content,language,revision,updated_at FROM v2_knowledge WHERE show=1
-     ${single ? "AND id=?" : "AND language=? AND (? IS NULL OR category=?)"}
-     ORDER BY sort,COALESCE(sort_tie,id) DESC,id DESC LIMIT 2001`,
-    single
-      ? [queryId(c)]
-      : [
-          input.language ?? "zh-CN",
-          input.category ?? null,
-          input.category ?? null,
-        ],
-  );
+  const columns = "id,title,category,content AS body,updated_at";
+  const d = db(c.env);
+  const rows = single
+    ? await d.all<PublishedKnowledgeArticle>(
+        `SELECT ${columns} FROM v2_knowledge WHERE show=1 AND id=?`,
+        [queryId(c)],
+      )
+    : await d.all<PublishedKnowledgeArticle>(
+        `SELECT ${columns} FROM v2_knowledge WHERE show=1 AND language=? ${input.category === undefined ? "" : "AND category=?"}
+         ORDER BY sort,COALESCE(sort_tie,id) DESC,id DESC LIMIT 2001`,
+        input.category === undefined
+          ? [input.language ?? "zh-CN"]
+          : [input.language ?? "zh-CN", input.category],
+      );
   if (single && !rows.length) throw new ApiError(404, "文章不存在");
   if (rows.length > 2000)
     throw new ApiError(422, "目录过大，请按语言和分类缩小查询范围");
+  c.header("Cache-Control", "private, no-store");
+  if (!rows.length) return c.json({ data: [] });
   const url = active
     ? subscriptionUrl(
         c.get("site").api_url,
@@ -78,7 +74,7 @@ knowledgeRoutes.get("/knowledge/fetch", async (c) => {
         c.get("site").subscribe_path,
       )
     : "";
-  const values = rows.length ? await settings(c.env) : {};
+  const values = await settings(c.env);
   const replacements: Record<string, string> = {
     siteName:
       typeof values["site_name"] === "string"
@@ -93,8 +89,11 @@ knowledgeRoutes.get("/knowledge/fetch", async (c) => {
       .replaceAll("/", "_")
       .replaceAll("=", ""),
   };
-  const data = rows.flatMap((row) => {
-    let content = row.content;
+  const grouped: Record<string, PublishedKnowledgeArticle[]> =
+    Object.create(null);
+  const keyword = input.keyword.toLowerCase();
+  for (const row of rows) {
+    let content = row.body;
     // Remove restricted sections before searching or expanding private credentials.
     if (!active)
       content = content.replace(
@@ -104,26 +103,17 @@ knowledgeRoutes.get("/knowledge/fetch", async (c) => {
     content = content.replace(/<!--access (?:start|end)-->/g, "");
     if (
       !single &&
-      input.keyword &&
-      !(row.title + "\n" + content)
-        .toLowerCase()
-        .includes(input.keyword.toLowerCase())
+      keyword &&
+      !(row.title + "\n" + content).toLowerCase().includes(keyword)
     )
-      return [];
+      continue;
     content = content.replace(
       /\{\{(siteName|subscribeUrl|urlEncodeSubscribeUrl|safeBase64SubscribeUrl)\}\}/g,
       (match: string, key: string) => replacements[key] ?? match,
     );
-    return [{ ...row, content, body: content }];
-  });
-  const grouped: Record<string, typeof data> = Object.create(null) as Record<
-    string,
-    typeof data
-  >;
-  if (input.view === "grouped")
-    for (const row of data) (grouped[row.category] ??= []).push(row);
-  c.header("Cache-Control", "private, no-store");
-  return c.json({
-    data: single ? data[0] : input.view === "grouped" ? grouped : data,
-  });
+    const article = { ...row, body: content };
+    if (single) return c.json({ data: article });
+    (grouped[row.category] ??= []).push(article);
+  }
+  return c.json({ data: Object.keys(grouped).length ? grouped : [] });
 });

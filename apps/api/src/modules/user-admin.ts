@@ -28,7 +28,7 @@ export const adminUserFields = `u.id,u.email,u.remarks,u.plan_id,u.group_id,
  (SELECT name FROM v2_server_group WHERE id=u.group_id) AS group_name,
  ${adminOnlineCount} AS online_count`;
 
-export function adminUserFilterWhere(search: string, serialized: string) {
+export function adminUserFilters(search: string, serialized: string) {
   let rawFilters: unknown;
   try {
     rawFilters = JSON.parse(serialized);
@@ -36,8 +36,12 @@ export function adminUserFilterWhere(search: string, serialized: string) {
     throw new ApiError(422, "筛选条件格式无效");
   }
   const filters = userFiltersInput.parse(rawFilters);
-  const conditions = ["instr(lower(u.email),lower(?))>0"];
-  const bindings: (string | number)[] = [search];
+  const conditions: string[] = [];
+  const bindings: (string | number)[] = [];
+  if (search) {
+    conditions.push("instr(lower(u.email),lower(?))>0");
+    bindings.push(search);
+  }
   const operators = { eq: "=", gt: ">", lt: "<" } as const;
   for (const filter of filters) {
     const column =
@@ -53,10 +57,7 @@ export function adminUserFilterWhere(search: string, serialized: string) {
     );
     bindings.push(filter.value);
   }
-  return {
-    where: `FROM v2_user u WHERE ${conditions.join(" AND ")}`,
-    bindings,
-  };
+  return { conditions, bindings };
 }
 
 /** Both single edits and creation batches apply the same entitlement and capacity rules. */
@@ -257,14 +258,20 @@ userAdminRoutes.get("/user/fetch", async (c) => {
       : input.sort === "online_count"
         ? "online_count"
         : `u.${input.sort}`;
-  const { where, bindings } = adminUserFilterWhere(input.search, input.filters);
+  const { conditions, bindings } = adminUserFilters(
+    input.search,
+    input.filters,
+  );
+  const source =
+    "FROM v2_user u" +
+    (conditions.length ? " WHERE " + conditions.join(" AND ") : "");
   const d = db(c.env);
   const [rows, count] = await d.batch([
     d.statement(
-      `SELECT ${adminUserFields} ${where} ORDER BY ${sort} ${input.direction},u.id DESC LIMIT ? OFFSET ?`,
+      `SELECT ${adminUserFields} ${source} ORDER BY ${sort} ${input.direction},u.id DESC LIMIT ? OFFSET ?`,
       [...bindings, input.per_page, (input.page - 1) * input.per_page],
     ),
-    d.statement(`SELECT COUNT(*) AS total ${where}`, bindings),
+    d.statement(`SELECT COUNT(*) AS total ${source}`, bindings),
   ]);
   return c.json({
     data: {

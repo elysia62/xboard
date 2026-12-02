@@ -318,6 +318,26 @@ try {
     ),
   );
   assert.equal((await popups()).length, 50);
+  const liveRows = (
+    await h.db
+      .prepare(
+        "SELECT id FROM v2_notice WHERE show=1 AND deleted_at IS NULL ORDER BY sort,COALESCE(sort_tie,id) DESC,id DESC",
+      )
+      .all()
+  ).results;
+  for (const current of [1, 2, Math.ceil(liveRows.length / 5), 200]) {
+    const response = await h.request(
+      U + "/notice/fetch" + (current === 1 ? "" : "?current=" + current),
+      2,
+    );
+    assert.equal(response.status, 200);
+    const { data, total } = await response.json();
+    assert.equal(total, liveRows.length);
+    assert.deepEqual(
+      data.map((row) => row.id),
+      liveRows.slice((current - 1) * 5, current * 5).map((row) => row.id),
+    );
+  }
   const firstFilteredPage = await h.api(
     base + "/fetch?page_size=10&search=Popup%20cap",
     1,
@@ -520,22 +540,19 @@ try {
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await authenticate(2);
     await page.goto(server.origin + "/");
-    await page
-      .getByRole("button", { name: "阅读公告：Browser notice", exact: true })
-      .click();
+    const noticeCard = page.getByRole("button", {
+      name: "阅读公告：Browser notice",
+      exact: true,
+    });
+    const cover = noticeCard.locator("img");
+    await expect(cover).toHaveAttribute("referrerpolicy", "no-referrer");
+    await expect(cover).toHaveJSProperty("naturalWidth", 1);
+    await noticeCard.click();
+    const detail = page.getByRole("dialog", { name: "Browser notice" });
+    await expect(detail.getByRole("img")).toHaveCount(0);
     await expect(
-      page
-        .getByRole("dialog")
-        .getByRole("img", { name: "Browser notice配图", exact: true }),
-    ).toBeVisible();
-    await expect(
-      page.getByText("<b>plain tag</b>", { exact: true }).first(),
-    ).toBeVisible();
-    const noticeImage = page
-      .getByRole("dialog")
-      .getByRole("img", { name: "Browser notice配图", exact: true });
-    await expect(noticeImage).toHaveAttribute("referrerpolicy", "no-referrer");
-    await expect(noticeImage).toHaveJSProperty("naturalWidth", 1);
+      detail.getByText("<b>plain tag</b>", { exact: true }),
+    ).toHaveCount(0);
     await expect(page.getByRole("dialog")).toContainText("Line two");
     await expect(page.getByRole("dialog").locator("script")).toHaveCount(0);
     assert.equal(await page.evaluate(() => window.noticeInjected), undefined);

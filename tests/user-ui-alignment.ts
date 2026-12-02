@@ -578,7 +578,7 @@ try {
   );
   const dots = page.locator(".user-announcement-dots button");
   await expect(dots.nth(0)).toHaveAttribute("aria-current", "true");
-  // Real timers prove production autoplay; hover and keyboard focus each pause it.
+  // Check autoplay on real timers, including resumption after using the dots.
   await page.mouse.move(5, 5);
   await expect(dots.nth(1)).toHaveAttribute("aria-current", "true", {
     timeout: 7000,
@@ -588,8 +588,10 @@ try {
   await expect(dots.nth(1)).toHaveAttribute("aria-current", "true");
   await dots.nth(0).click();
   await page.mouse.move(5, 5);
-  await page.waitForTimeout(5400);
-  await expect(dots.nth(0)).toHaveAttribute("aria-current", "true");
+  await expect(dots.nth(1)).toHaveAttribute("aria-current", "true", {
+    timeout: 7000,
+  });
+  await dots.nth(0).click();
   await page
     .locator('.user-announcement-slide[aria-hidden="false"] button')
     .click();
@@ -774,11 +776,53 @@ try {
     "knowledge",
   );
   await screenshot(page, "local-knowledge-list-desktop");
-  await page
-    .getByRole("button", { name: "阅读指南：客户端使用说明", exact: true })
-    .click();
+  const articleButton = page.getByRole("button", {
+    name: "阅读指南：客户端使用说明",
+    exact: true,
+  });
+  let releaseDetail!: () => void;
+  const detailPending = new Promise<void>((resolve) => {
+    releaseDetail = resolve;
+  });
+  const detailPattern = "**/knowledge/fetch?id=*";
+  const detailResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      url.pathname.endsWith("/knowledge/fetch") && url.searchParams.has("id")
+    );
+  });
+  await page.route(detailPattern, async (route) => {
+    await detailPending;
+    await route.continue();
+  });
+  try {
+    const requested = page.waitForRequest((request) => {
+      const url = new URL(request.url());
+      return (
+        url.pathname.endsWith("/knowledge/fetch") && url.searchParams.has("id")
+      );
+    });
+    await articleButton.click();
+    await requested;
+    await expect(articleButton).toHaveAttribute("aria-busy", "true");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  } finally {
+    releaseDetail();
+    await detailResponse;
+    await page.unroute(detailPattern);
+  }
   await expect(page.getByRole("dialog")).toContainText("开始使用");
   await screenshot(page, "local-knowledge-desktop");
+  await page.keyboard.press("Escape");
+
+  await h.run("UPDATE v2_knowledge SET show=0 WHERE title='客户端使用说明'");
+  await articleButton.click();
+  await expect(page.getByRole("alert")).toHaveText("文章不存在");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await h.run("UPDATE v2_knowledge SET show=1 WHERE title='客户端使用说明'");
+  await articleButton.click();
+  await expect(page.getByRole("dialog")).toContainText("开始使用");
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await nav(page, "流量明细");
   await checkTrafficFormula(page, false);
@@ -923,6 +967,12 @@ try {
   await screenshot(page, "local-qr-logo-mobile");
   await page.keyboard.press("Escape");
   await h.run("DELETE FROM v2_settings WHERE key='logo'");
+  await h.run("UPDATE v2_notice SET show=0 WHERE sort=1");
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "阅读公告：服务更新" }),
+  ).toBeVisible();
+  await expect(page.locator(".user-announcement-dots button")).toHaveCount(0);
   await h.run("UPDATE v2_notice SET show=0");
   await page.reload();
   await expect(page.getByText("标准订阅", { exact: true })).toBeVisible();
@@ -1392,7 +1442,7 @@ try {
   );
   assert.deepEqual(failures, []);
   console.log(
-    "✓ Real Chromium: carousel autoplay/hover/focus/read/touch swipe, light/dark QR screenshot pixel decoding/copy/custom prefix, four node columns/live state, profile/Telegram, desktop + 390px, no horizontal overflow",
+    "✓ Real Chromium: carousel autoplay/hover/dots/read/touch swipe, light/dark QR screenshot pixel decoding/copy/custom prefix, four node columns/live state, profile/Telegram, desktop + 390px, no horizontal overflow",
   );
   if (upstreamPath)
     console.log(

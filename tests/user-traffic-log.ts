@@ -97,6 +97,20 @@ try {
     ),
     [[500, 900]],
   );
+  const plan = await h.db
+    .prepare(
+      `EXPLAIN QUERY PLAN SELECT day,rate_bps,SUM(raw_u),SUM(raw_d),SUM(u),SUM(d)
+       FROM user_traffic_daily WHERE user_id=? AND day>=? AND day<?
+       GROUP BY day,rate_bps ORDER BY day DESC,rate_bps`,
+    )
+    .bind(2, day - 29 * 86400, day + 86400)
+    .all();
+  const steps = plan.results.map(({ detail }) => detail).join("\n");
+  assert.match(
+    steps,
+    /SEARCH user_traffic_daily .*user_id=\? AND day>\? AND day<\?/,
+  );
+  assert.doesNotMatch(steps, /TEMP B-TREE/);
   await h.api(U + "/stat/getTrafficLog", 0, undefined, 401);
   console.log(
     "Traffic log: historical rates, raw/free usage, idempotency, 30-day bounds and account isolation passed.",

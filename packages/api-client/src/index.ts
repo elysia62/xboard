@@ -1,6 +1,10 @@
 export type * from "./node-telemetry";
 export type { TelegramConfig, TelegramUserConfig } from "@xboard/contracts";
-export type { UserNodeStatus } from "@xboard/contracts";
+export type {
+  UserNodeStatus,
+  KnowledgeCatalog,
+  PublishedKnowledgeArticle,
+} from "@xboard/contracts";
 import type {
   User,
   Plan,

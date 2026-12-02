@@ -117,6 +117,10 @@
   border-radius: 6px;
   touch-action: pan-y;
 }
+.modal.user-announcement-detail {
+  width: 600px;
+  max-width: calc(100vw - 20px);
+}
 .user-announcement-slides {
   display: flex;
   width: 100%;

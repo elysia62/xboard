@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import {
   USER,
-  type SiteConfig,
   type SubscribeInfo,
   type SubscriptionNode,
 } from "@xboard/api-client";
@@ -13,6 +12,7 @@ import {
   Icon,
   QueryState,
   useQuery,
+  useSiteConfig,
 } from "@xboard/ui";
 import { importClients } from "./import-clients";
 import { clientImportUrl, subscriptionQrUrl } from "./subscription-links";
@@ -50,13 +50,12 @@ export function QuickSubscription({
   const backdropPress = useRef(false);
   const info = useQuery<SubscribeInfo>(USER + "/getSubscribe");
   const nodes = useQuery<SubscriptionNode[]>(USER + "/server/fetch");
-  const site = useQuery<SiteConfig>("/api/v1/guest/comm/config");
+  const site = useSiteConfig();
   const [qr, setQr] = useState(false);
   const [selected, setSelected] = useState<string[] | null>(null);
   const [qrError, setQrError] = useState("");
   const [failedLogo, setFailedLogo] = useState("");
-  const logo =
-    site.data?.logo && site.data.logo !== failedLogo ? site.data.logo : "";
+  const logo = site?.logo && site.logo !== failedLogo ? site.logo : "";
   const canvas = useRef<HTMLCanvasElement>(null);
   const available = new Set(nodes.data?.map((node) => node.protocol));
   const types = (
@@ -231,7 +230,7 @@ export function QuickSubscription({
                     const href = clientImportUrl(
                       url,
                       client.format,
-                      site.data?.site_name ?? "Xboard",
+                      site?.site_name ?? "Xboard",
                     );
                     return href ? (
                       <a

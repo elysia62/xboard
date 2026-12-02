@@ -29,8 +29,13 @@ try {
   await api(A + "/knowledge/save", 1, { ...draft, language: "../../bad" }, 422);
   assert.deepEqual(await api(U + "/knowledge/languages"), ["en", "zh-CN"]);
   const guest = await api("/api/v1/guest/knowledge/fetch?id=" + id, 0);
-  assert.equal(guest.language, "zh-CN");
-  assert.equal(guest.body, guest.content);
+  assert.deepEqual(Object.keys(guest).sort(), [
+    "body",
+    "category",
+    "id",
+    "title",
+    "updated_at",
+  ]);
   assert.ok(!guest.body.includes("PRIVATE-INSTRUCTIONS"));
   assert.ok(!guest.body.includes("token="));
   await api("/api/v1/guest/knowledge/fetch?id=" + hidden.id, 0, undefined, 404);
@@ -38,18 +43,22 @@ try {
     "Help",
   ]);
   assert.equal(
-    (await api(U + "/knowledge/fetch?language=zh-cn&keyword=Setup")).length,
+    (await api(U + "/knowledge/fetch?language=zh-cn&keyword=Setup")).Help
+      .length,
     1,
   );
-  assert.equal((await api(U + "/knowledge/fetch?language=en"))[0].id, en.id);
+  assert.equal(
+    (await api(U + "/knowledge/fetch?language=en")).Help[0].id,
+    en.id,
+  );
   assert.deepEqual(await api(U + "/knowledge/fetch?category=Other"), []);
   assert.deepEqual(
     await api(U + "/knowledge/fetch?keyword=PRIVATE-INSTRUCTIONS"),
     [],
     "Restricted content cannot leak via search membership",
   );
-  const grouped = await api(U + "/knowledge/fetch?view=grouped");
-  assert.equal(grouped.Help.length, 1);
+  const grouped = await api(U + "/knowledge/fetch");
+  assert.deepEqual(grouped, { Help: [guest] });
   await h.grant(2);
   let article = await api(U + "/knowledge/fetch?id=" + id);
   const sub = await api(U + "/getSubscribe");
@@ -91,12 +100,14 @@ try {
         reader,
       );
       assert.deepEqual(
-        matches.map((item) => item.id),
+        Object.values(matches)
+          .flat()
+          .map((item) => item.id),
         [unicode.id],
         `Unicode public search must agree for reader ${reader}: ${keyword}`,
       );
-      assert.equal(matches[0].body.includes("RÉSERVÉ"), active);
-      assert.equal(matches[0].body.includes(token), active);
+      assert.equal(matches.Unicode[0].body.includes("RÉSERVÉ"), active);
+      assert.equal(matches.Unicode[0].body.includes(token), active);
     }
     for (const keyword of ["réservé", "RÉSERVÉ"]) {
       const matches = await api(
@@ -106,7 +117,9 @@ try {
         reader,
       );
       assert.deepEqual(
-        matches.map((item) => item.id),
+        Object.values(matches)
+          .flat()
+          .map((item) => item.id),
         active ? [unicode.id] : [],
         "Unicode restricted text must not leak through search membership",
       );

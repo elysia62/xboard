@@ -42,7 +42,7 @@
 | POST | `/resetSecurity`                                                  | 轮换订阅 token 与代理 UUID，旧订阅立即失效                   |
 | GET  | `/getActiveSession`                                               | 会话列表，current 标注当前登录                               |
 | POST | `/removeActiveSession`                                            | 撤销本账户的指定会话                                         |
-| GET  | `/notice/fetch`                                                   | 公告分页                                                     |
+| GET  | `/notice/fetch?current=1`                                         | 发布的公告，每页 5 条，响应含 total                          |
 
 套餐额度和期限只由管理员或续费兑换更新。有效用户续费保持个人限额与重置日历；过期续费从当前时间开始并清零用量。预览与保存发生权益版本冲突时返回 409，客户端重新预览；网络重试复用原 request_id。
 
@@ -50,12 +50,12 @@
 
 用户和 guest 前缀提供：
 
-| GET 路径                                | 行为                                                                        |
-| --------------------------------------- | --------------------------------------------------------------------------- |
-| `/knowledge/languages`                  | 已发布文章语言列表                                                          |
-| `/knowledge/getCategory?language=zh-CN` | 指定语言分类                                                                |
-| `/knowledge/fetch`                      | language 默认 zh-CN；可按 category、keyword 查询；view=grouped 返回分类对象 |
-| `/knowledge/fetch?id=123`               | 已发布单项，不受列表语言限制；不存在或草稿为 404                            |
+| GET 路径                                | 行为                                                                               |
+| --------------------------------------- | ---------------------------------------------------------------------------------- |
+| `/knowledge/languages`                  | 已发布文章语言列表                                                                 |
+| `/knowledge/getCategory?language=zh-CN` | 指定语言分类                                                                       |
+| `/knowledge/fetch`                      | 按分类返回已发布文章，支持 language、category 和 keyword，空目录返回 []            |
+| `/knowledge/fetch?id=123`               | 已发布文章，包含 id、category、title、body 和 updated_at，未发布或不存在时返回 404 |
 
 内容包含 content/body 别名。语言使用规范 BCP 47 标签。先删除不可访问的 `<!--access start-->...<!--access end-->`，再匹配正文和替换 `{{siteName}}`、`{{subscribeUrl}}`、`{{urlEncodeSubscribeUrl}}`、`{{safeBase64SubscribeUrl}}`。订阅凭据仅为有效用户展开；响应 private/no-store。单语言分类目录最多 2000 条，超出须按语言或分类缩小范围；未经授权的搜索与上限错误都不依据隐藏正文。所有读者统一在内容权限处理后使用 Unicode 小写转换进行不区分大小写的字面搜索；目录上限在搜索前检查。
 

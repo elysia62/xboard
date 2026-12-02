@@ -5,6 +5,8 @@ import {
   useRef,
   useId,
   Fragment,
+  createContext,
+  useContext,
   cloneElement,
   isValidElement,
   type ReactElement,
@@ -831,6 +833,12 @@ function UserNavigationIcon({ name }: { name: IconName }) {
   );
 }
 
+const SiteConfigContext = createContext<SiteConfig | null>(null);
+
+export function useSiteConfig() {
+  return useContext(SiteConfigContext);
+}
+
 export function Shell({
   children,
   nav,
@@ -1427,7 +1435,9 @@ export function Shell({
           </div>
         </header>
         <main id="main-content" className="main-content" tabIndex={-1}>
-          {children}
+          <SiteConfigContext.Provider value={site.data}>
+            {children}
+          </SiteConfigContext.Provider>
         </main>
       </div>
       {confirmLogout && (

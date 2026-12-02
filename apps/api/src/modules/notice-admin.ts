@@ -80,14 +80,16 @@ noticeAdminRoutes.get("/notice/fetch", async (c) => {
     .default(50)
     .parse(c.req.query("page_size"));
   const where =
-    "FROM v2_notice WHERE deleted_at IS NULL AND instr(lower(title),lower(?))>0";
+    "FROM v2_notice WHERE deleted_at IS NULL" +
+    (search ? " AND instr(lower(title),lower(?))>0" : "");
+  const filters = search ? [search] : [];
   const d = db(c.env);
   const [items, count] = await d.batch([
     d.statement(
       `SELECT id,title,sort,tags,show,revision ${where} ORDER BY sort,COALESCE(sort_tie,id) DESC,id DESC LIMIT ? OFFSET ?`,
-      [search, pageSize, (pageNumber - 1) * pageSize],
+      [...filters, pageSize, (pageNumber - 1) * pageSize],
     ),
-    d.statement(`SELECT COUNT(*) AS total ${where}`, [search]),
+    d.statement(`SELECT COUNT(*) AS total ${where}`, filters),
   ]);
   const entries = items!.results as Pick<
     NoticeRow,

@@ -151,6 +151,11 @@ try {
       await page.getByRole("button", { name: "显示密码", exact: true }).click();
       await expect(secret).toHaveAttribute("type", "text");
       await page.getByRole("button", { name: "隐藏密码", exact: true }).click();
+      let siteConfigRequests = 0;
+      page.on("request", (request) => {
+        if (new URL(request.url()).pathname === "/api/v1/guest/comm/config")
+          siteConfigRequests++;
+      });
       await page
         .getByRole("button", { name: admin ? "登录" : "登入", exact: true })
         .click();
@@ -160,7 +165,29 @@ try {
       });
       await expect(trigger).toBeVisible();
       await expect(page.getByRole("button", { name: /全屏/ })).toHaveCount(0);
-      if (!admin) await expect(page).toHaveTitle("仪表盘 | Xboard Edge");
+      if (!admin) {
+        await expect(page).toHaveTitle("仪表盘 | Xboard Edge");
+        await expect(
+          page.getByText("学习如何使用 Xboard Edge", { exact: true }),
+        ).toBeVisible();
+        expect(siteConfigRequests).toBe(1);
+        await page
+          .getByRole("button", {
+            name: "一键订阅 快速将节点导入对应客户端进行使用",
+            exact: true,
+          })
+          .click();
+        const subscription = page.getByRole("dialog", { name: "一键订阅" });
+        await expect(
+          subscription.getByRole("button", {
+            name: "复制订阅地址",
+            exact: true,
+          }),
+        ).toBeVisible();
+        expect(siteConfigRequests).toBe(1);
+        await page.keyboard.press("Escape");
+        await expect(subscription).toBeHidden();
+      }
       const menu = page.getByRole("group", { name: "账户操作" });
       if (width === 390) {
         await trigger.tap();
