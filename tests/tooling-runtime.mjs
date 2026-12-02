@@ -492,7 +492,16 @@ DELETE FROM v2_knowledge WHERE id=9001;
   ];
   const snapshotSql =
     snapshotTables
-      .map((table) => `SELECT * FROM ${table} ORDER BY rowid`)
+      .map(
+        (table) =>
+          `SELECT * FROM ${table} ORDER BY ${
+            table === "traffic_batch"
+              ? "node_id,batch_id"
+              : table === "node_report_batch"
+                ? "node_id,report_id"
+                : "rowid"
+          }`,
+      )
       .join(";") +
     ";SELECT name,seq FROM sqlite_sequence ORDER BY name;SELECT * FROM plan_capacity_usage ORDER BY plan_id;SELECT name,sql FROM sqlite_master WHERE type IN('trigger','view') ORDER BY name;";
   const before = await query(originalDb, snapshotSql);

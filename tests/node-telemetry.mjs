@@ -8,7 +8,7 @@ import { serveWorker, browserOptions } from "./worker-server.mjs";
 
 const h = await harness(60, {}, { assets: process.argv.includes("--browser") });
 const base = A + "/server/manage/telemetry";
-const { api, run, db, mf } = h;
+const { api, run, one, db, mf } = h;
 let browser, workerServer;
 const errors = [],
   external = [];
@@ -34,7 +34,7 @@ const metrics = {
   api: { token: "must-never-be-returned" },
   ws: { credential: "must-never-be-returned" },
 };
-const report = async (payload, id = randomUUID()) => {
+const report = async (payload, id = randomUUID(), expected = 200) => {
   const response = await mf.dispatchFetch(
     `https://api.test/api/v2/server/report?node_id=1&token=${h.nodeToken}`,
     {
@@ -43,8 +43,13 @@ const report = async (payload, id = randomUUID()) => {
       body: JSON.stringify(payload),
     },
   );
-  assert.equal(response.status, 200, await response.text());
+  assert.equal(response.status, expected, await response.text());
 };
+const storedStatus = (id = 1) =>
+  one(
+    "SELECT last_seen_at,status_json,status_updated_at FROM node_status WHERE node_id=?",
+    id,
+  );
 const detail = (id = 1) => api(base + "?node_id=" + id, 1);
 const online = (page = 1, id = 1) =>
   api(base + `/online?node_id=${id}&page=${page}`, 1);
@@ -87,12 +92,20 @@ try {
     3,
   );
 
-  // Existing snapshots must not pretend to have a resource sample timestamp.
+  const firstHeartbeat = await mf.dispatchFetch(
+    `https://api.test/api/v2/server/config?node_id=3&token=${h.nodeToken}`,
+  );
+  assert.equal(firstHeartbeat.status, 200);
+  await firstHeartbeat.arrayBuffer();
+  assert.equal((await storedStatus(3)).status_updated_at, null);
+  assert.equal((await storedStatus(3)).status_json, "{}");
+  assert.equal((await detail(3)).status.state, "missing");
+
+  // A snapshot without a sample timestamp must remain explicitly unknown.
   await run(
-    "INSERT INTO node_status(node_id,last_seen_at,status_json) VALUES(2,unixepoch(),?)",
+    "INSERT INTO node_status(node_id,last_seen_at,status_json,status_updated_at) VALUES(2,unixepoch(),?,NULL)",
     JSON.stringify(status),
   );
-  await run("UPDATE node_status SET status_updated_at=NULL WHERE node_id=2");
   assert.equal((await detail(2)).status.state, "unknown");
   await report(
     {
@@ -105,6 +118,11 @@ try {
   const initial = await detail();
   assert.equal(initial.node.online, true);
   assert.equal(initial.status.state, "fresh");
+  assert.equal(
+    (await storedStatus()).status_updated_at,
+    (await storedStatus()).last_seen_at,
+    "The first resource sample and heartbeat share the accepted report time",
+  );
   assert.equal(initial.status.data.cpu, 24.5);
   assert.equal(initial.status.data.mem.percent, 25);
   assert.equal(initial.status.data.swap.percent, null);
@@ -137,17 +155,41 @@ try {
   await run(
     "UPDATE node_metrics SET updated_at=unixepoch()-500 WHERE node_id=1",
   );
+  const oldSample = await storedStatus();
   await report({ traffic: { 2: [1, 2] } });
   const heartbeatOnly = await detail();
   assert.equal(heartbeatOnly.node.online, true);
   assert.equal(heartbeatOnly.status.state, "stale");
   assert.equal(heartbeatOnly.metrics.state, "stale");
+  assert.equal((await storedStatus()).status_json, oldSample.status_json);
+  assert.equal(
+    (await storedStatus()).status_updated_at,
+    oldSample.status_updated_at,
+    "Traffic-only reports cannot refresh resource sample time",
+  );
   await report({ status }); // Exactly the same status values are a new sample.
+  const repeatedSample = await storedStatus();
   assert.equal((await detail()).status.state, "fresh");
+  assert.equal(repeatedSample.status_json, oldSample.status_json);
+  assert.ok(repeatedSample.status_updated_at > oldSample.status_updated_at);
+  assert.equal(repeatedSample.status_updated_at, repeatedSample.last_seen_at);
   assert.equal((await detail()).metrics.state, "stale");
+  for (const value of [{}, { status: null }]) {
+    await report(value);
+    assert.equal(
+      (await storedStatus()).status_json,
+      repeatedSample.status_json,
+    );
+    assert.equal(
+      (await storedStatus()).status_updated_at,
+      repeatedSample.status_updated_at,
+      "An absent/null resource section only advances heartbeat",
+    );
+  }
   await run(
     "UPDATE node_status SET status_updated_at=unixepoch()-500,last_seen_at=unixepoch()-400 WHERE node_id=1",
   );
+  const beforeReplay = await storedStatus();
   await report(
     {
       status,
@@ -162,6 +204,7 @@ try {
     "report replay cannot refresh heartbeat or status",
   );
   assert.equal((await online()).items.length, 0);
+  assert.deepEqual(await storedStatus(), beforeReplay);
   const configResponse = await mf.dispatchFetch(
     `https://api.test/api/v2/server/config?node_id=1&token=${h.nodeToken}`,
   );
@@ -173,8 +216,45 @@ try {
     "stale",
     "config pull updates heartbeat only",
   );
+  assert.equal(
+    (await storedStatus()).status_updated_at,
+    beforeReplay.status_updated_at,
+  );
+
+  // V2 accepts empty status objects/arrays as an explicit zero-valued sample.
+  for (const value of [{}, []]) {
+    await report({ status: value });
+    const sample = await storedStatus();
+    assert.deepEqual(JSON.parse(sample.status_json), {
+      cpu: 0,
+      mem: { total: 0, used: 0 },
+      swap: { total: 0, used: 0 },
+      disk: { total: 0, used: 0 },
+    });
+    assert.equal(sample.status_updated_at, sample.last_seen_at);
+    assert.equal((await detail()).status.state, "fresh");
+  }
+  const beforeInvalid = await storedStatus();
+  for (const value of [true, [{ cpu: 1 }], { cpu: -1 }]) {
+    const reportId = randomUUID();
+    await report({ status: value, traffic: { 2: [1, 2] } }, reportId, 422);
+    assert.deepEqual(
+      await storedStatus(),
+      beforeInvalid,
+      "Invalid reports cannot change heartbeat or resource sample time",
+    );
+    assert.equal(
+      (
+        await one(
+          "SELECT COUNT(*) AS n FROM node_report_batch WHERE node_id=1 AND report_id=?",
+          reportId,
+        )
+      ).n,
+      0,
+    );
+  }
   console.log(
-    "✓ administrator-only safe projections, missing/unknown/stale resources, independent heartbeat/sample clocks, idempotent status and exact large totals",
+    "✓ administrator-only safe projections, missing/unknown/stale resources, independent heartbeat/sample clocks, same-value and empty status samples, invalid/replayed reports and exact large totals",
   );
 
   const connections = Object.fromEntries(

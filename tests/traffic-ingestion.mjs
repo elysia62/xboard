@@ -39,7 +39,15 @@ const snapshot = async () =>
         "node_online_connection",
       ].map(async (table) => [
         table,
-        await all(`SELECT * FROM ${table} ORDER BY rowid`),
+        await all(
+          `SELECT * FROM ${table} ORDER BY ${
+            table === "traffic_batch"
+              ? "node_id,batch_id"
+              : table === "node_report_batch"
+                ? "node_id,report_id"
+                : "rowid"
+          }`,
+        ),
       ]),
     ),
   );

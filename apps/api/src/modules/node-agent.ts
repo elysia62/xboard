@@ -524,10 +524,11 @@ export async function ingestNodeUpdate(
       ),
     );
   const status = value.status === undefined ? {} : value.status;
+  const statusUpdatedAt = Object.keys(status).length ? time : null;
   statements.push(
     d.statement(
-      `INSERT INTO node_status(node_id,last_seen_at,status_json) SELECT ?,?,? WHERE ${gate} ON CONFLICT(node_id) DO UPDATE SET last_seen_at=excluded.last_seen_at${value.status === undefined ? "" : ",status_json=excluded.status_json"}`,
-      [node.id, time, JSON.stringify(status), ...gateValues],
+      `INSERT INTO node_status(node_id,last_seen_at,status_json,status_updated_at) SELECT ?,?,?,? WHERE ${gate} ON CONFLICT(node_id) DO UPDATE SET last_seen_at=excluded.last_seen_at${value.status === undefined ? "" : ",status_json=excluded.status_json,status_updated_at=excluded.status_updated_at"}`,
+      [node.id, time, JSON.stringify(status), statusUpdatedAt, ...gateValues],
     ),
   );
   try {

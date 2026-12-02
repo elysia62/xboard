@@ -53,7 +53,15 @@ async function snapshot() {
     await Promise.all(
       tables.map(async (table) => [
         table,
-        await all(`SELECT * FROM ${table} ORDER BY rowid`),
+        await all(
+          `SELECT * FROM ${table} ORDER BY ${
+            table === "traffic_batch"
+              ? "node_id,batch_id"
+              : table === "node_report_batch"
+                ? "node_id,report_id"
+                : "rowid"
+          }`,
+        ),
       ]),
     ),
   );
@@ -555,14 +563,20 @@ try {
           written: result.written,
         });
     }
-    deployment.push({
+    const measuredRound = {
       nodes: 30,
       users: 120,
       activePairs: 30 * activePerNode,
       measurements,
       read: measurements.reduce((sum, item) => sum + item.read, 0),
       written: measurements.reduce((sum, item) => sum + item.written, 0),
-    });
+    };
+    assert.ok(
+      measuredRound.written <=
+        (activePerNode ? 30 * (7 * activePerNode + 5) : 90),
+      "Report receipts and sampling timestamps must not add redundant table/index writes",
+    );
+    deployment.push(measuredRound);
   }
   // Prime bounded job history so the sample includes steady-state pruning.
   for (let index = 0; index <= 100; index++) await request("/__test/scheduled");

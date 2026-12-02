@@ -250,7 +250,7 @@ CREATE TABLE node_report_batch (
   ingest_owner TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   PRIMARY KEY(node_id,report_id)
-) STRICT;
+) STRICT, WITHOUT ROWID;
 
 CREATE TABLE node_online_connection (
   node_id INTEGER NOT NULL REFERENCES v2_server(id) ON DELETE CASCADE,
@@ -303,7 +303,7 @@ CREATE TABLE traffic_batch (
   created_at INTEGER NOT NULL,
   ingest_owner TEXT NOT NULL DEFAULT '',
   PRIMARY KEY(node_id,batch_id)
-) STRICT;
+) STRICT, WITHOUT ROWID;
 
 CREATE TABLE traffic_event (
   id INTEGER PRIMARY KEY,
@@ -544,8 +544,6 @@ CREATE INDEX job_runs_recent ON job_runs(job,started_at DESC,id DESC);
 CREATE INDEX job_runs_active ON job_runs(job,status);
 
 CREATE INDEX operational_reset_errors ON v2_user(reset_error_code) WHERE reset_error_code IS NOT NULL;
-
-CREATE INDEX active_node_status ON node_status(last_seen_at);
 
 CREATE INDEX plan_active_capacity ON v2_user(plan_id,expired_at);
 
@@ -810,19 +808,6 @@ BEGIN UPDATE revisions SET value=value+1 WHERE key='subscription_templates'; END
 
 CREATE TRIGGER subscribe_templates_revision_delete AFTER DELETE ON v2_subscribe_templates
 BEGIN UPDATE revisions SET value=value+1 WHERE key='subscription_templates'; END;
-
-CREATE TRIGGER node_status_snapshot_insert AFTER INSERT ON node_status
-WHEN json_type(NEW.status_json)='object' AND NEW.status_json<>'{}'
-BEGIN
- UPDATE node_status SET status_updated_at=NEW.last_seen_at WHERE node_id=NEW.node_id;
-END;
-
-CREATE TRIGGER node_status_snapshot_update AFTER UPDATE OF status_json ON node_status
-BEGIN
- UPDATE node_status SET status_updated_at=CASE
-   WHEN json_type(NEW.status_json)='object' AND NEW.status_json<>'{}' THEN NEW.last_seen_at
-   ELSE NULL END WHERE node_id=NEW.node_id;
-END;
 
 CREATE TRIGGER node_operation_collision BEFORE INSERT ON node_admin_operation
 WHEN EXISTS(SELECT 1 FROM node_admin_operation WHERE request_id=NEW.request_id AND (actor_id<>NEW.actor_id OR action<>NEW.action OR payload_hash<>NEW.payload_hash))

@@ -13,7 +13,7 @@
 
 ## Cloudflare 部署
 
-约 120 个账号、30 个节点的日常部署建议使用 Workers Paid（最低 $5/月，超出包含量另计）。当前默认上报频率下，仅节点状态与监控写入就超过 D1 免费日额度，详见[容量测算](docs/free-tier-capacity.md)。
+约 120 个账号、30 个节点的日常部署建议使用 Workers Paid（最低 $5/月，超出包含量另计）。当前默认频率下，日常流量记账和节点拉取仍可能超过 D1 免费日额度，详见[容量测算](docs/free-tier-capacity.md)。
 
 在 Cloudflare **Workers & Pages** 创建 Worker，连接本仓库或自己的 Fork，填写：
 
