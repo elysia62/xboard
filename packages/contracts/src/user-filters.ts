@@ -11,6 +11,11 @@ export const userFilterInput = z.discriminatedUnion("field", [
     value: z.string().trim().min(1).max(254),
   }),
   z.strictObject({
+    field: z.literal("remarks"),
+    operator: z.enum(["contains", "eq"]),
+    value: z.string().trim().min(1).max(2000),
+  }),
+  z.strictObject({
     field: z.literal("id"),
     operator: comparison,
     value: identifier,

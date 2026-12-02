@@ -65,7 +65,13 @@ async function stop(process) {
   children.delete(process);
 }
 async function start(binary, args, ready) {
-  const process = spawn(binary, args, { stdio: ["ignore", "pipe", "pipe"] });
+  const process = spawn(binary, args, {
+    stdio: ["ignore", "pipe", "pipe"],
+    env: {
+      ...globalThis.process.env,
+      SSL_CERT_FILE: join(temporary, "cert.pem"),
+    },
+  });
   children.add(process);
   let log = "";
   process.fixtureLog = () => log;
@@ -494,6 +500,13 @@ try {
                 ),
               );
               assert.equal(tcpPayloads, before);
+              for (
+                let attempt = 0;
+                attempt < 80 && !/x509|certificate/i.test(client.fixtureLog());
+                attempt++
+              ) {
+                await delay(25);
+              }
               assert.match(client.fixtureLog(), /x509|certificate/i);
               results.push({ kind, ...test, certificateRejected: true });
               console.log(

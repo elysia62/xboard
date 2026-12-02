@@ -1,3 +1,4 @@
+import { upstreamAnyTlsPadding } from "./protocol-fixtures.ts";
 import assert from "node:assert/strict";
 import { A, U, harness } from "./harness.mjs";
 
@@ -111,6 +112,21 @@ try {
   ])
     await save("Rejected H2", "vmess", { ...h2, ...patch }, 422);
 
+  for (const type of ["hysteria2", "tuic", "naive", "http", "socks"])
+    for (const fingerprint of ["chrome", "firefox"])
+      await save(
+        "Invalid fingerprint",
+        type,
+        { tls: { enabled: true, fingerprint } },
+        422,
+      );
+  await save(
+    "Plain VMess with fingerprint",
+    "vmess",
+    { tls: { enabled: false, fingerprint: "chrome" } },
+    422,
+  );
+
   const qqName = "QQ TLS fingerprint";
   await save(qqName, "vless", {
     tls: { enabled: true, server_name: "qq.example.test", fingerprint: "qq" },
@@ -145,18 +161,17 @@ try {
     assert.ok((await (await subscribe("AES192", flag)).text()).length > 0);
 
   await save("Client TUIC", "tuic", {
-    tls: { enabled: true, alpn: ["h3"] },
+    tls: { enabled: true },
     tuic: { heartbeat: "17s", zero_rtt_handshake: true },
   });
   const tuicNode = (await list()).find((item) => item.name === "Client TUIC");
   const tuicConfig = await nodeConfig(tuicNode.id);
   assert.deepEqual(tuicConfig.tls_settings.alpn, ["h3"]);
-  assert.ok(
-    !("auth_timeout" in tuicConfig) &&
-      !("heartbeat" in tuicConfig) &&
-      !("zero_rtt_handshake" in tuicConfig),
-    "client options must not pretend to configure the managed inbound",
-  );
+  assert.deepEqual(tuicConfig, await nodeConfig(tuicNode.id, true));
+  assert.equal(tuicConfig.auth_timeout, "3s");
+  assert.equal(tuicConfig.heartbeat, "3s");
+  assert.equal(tuicConfig.zero_rtt_handshake, false);
+  assert.equal(tuicConfig.udp_relay_mode, undefined);
   const tuicClash = (await (await subscribe("Client TUIC", "clash")).json())
     .proxies[0];
   assert.equal(tuicClash["heartbeat-interval"], 17000);
@@ -171,7 +186,7 @@ try {
   await save("Client AnyTLS", "anytls", {
     tls: { enabled: true },
     anytls: {
-      padding_scheme: ["stop=1", "0=10-20"],
+      padding_scheme: upstreamAnyTlsPadding,
       idle_session_check_interval: "12s",
       idle_session_timeout: "45s",
       min_idle_session: 3,
@@ -180,10 +195,11 @@ try {
   const anytlsNode = (await list()).find(
     (item) => item.name === "Client AnyTLS",
   );
-  assert.deepEqual((await nodeConfig(anytlsNode.id)).padding_scheme, [
-    "stop=1",
-    "0=10-20",
-  ]);
+  for (const v2 of [false, true])
+    assert.deepEqual(
+      (await nodeConfig(anytlsNode.id, v2)).padding_scheme,
+      upstreamAnyTlsPadding,
+    );
   const anyClash = (await (await subscribe("Client AnyTLS", "clash")).json())
     .proxies[0];
   assert.equal(anyClash["idle-session-check-interval"], 12);
@@ -223,6 +239,24 @@ try {
     },
     ech_key_path: "/etc/xboard/ech.pem",
   };
+  for (const settings of [
+    echSettings,
+    {
+      tls: { enabled: true },
+      hysteria2: { obfs: { enabled: true, password: "local-test-obfs" } },
+    },
+    { tls: { enabled: true, alpn: ["h2"] } },
+  ])
+    await save(
+      "Unsupported managed Xray Hysteria2 inbound",
+      "hysteria2",
+      { ...settings, node: { kernel_type: "xray" } },
+      422,
+    );
+  await save("Managed Xray Hysteria2", "hysteria2", {
+    tls: { enabled: true, alpn: ["h3"] },
+    node: { kernel_type: "xray" },
+  });
   await save("ECH file", "vless", echSettings);
   const echNode = (await list()).find((item) => item.name === "ECH file");
   for (const v2 of [false, true]) {

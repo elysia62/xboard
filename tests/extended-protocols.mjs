@@ -303,7 +303,7 @@ try {
           nodes.map((node) => node.type),
           ["anytls", "naive"],
         );
-        assert.equal(nodes[1].username, uuid);
+        assert.equal(nodes[1].username, "2");
         assert.equal(nodes[1].password, uuid);
         assert.equal(nodes[1].tls.insecure, undefined);
       } else if (flag === "clash") {
@@ -314,7 +314,10 @@ try {
         const links = Buffer.from(body, "base64").toString().split("\n");
         assert.equal(links.length, count);
         assert.match(links[0], /^anytls:\/\//);
-        assert.match(links[1], /^naive\+https:\/\//);
+        const naive = new URL(links[1]);
+        assert.equal(naive.protocol, "naive+https:");
+        assert.equal(naive.username, "2");
+        assert.equal(naive.password, uuid);
       } else if (flag === "quantumult_x")
         assert.match(Buffer.from(body, "base64").toString(), /^anytls=/);
       else assert.match(body, / = anytls,/);

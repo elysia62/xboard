@@ -68,6 +68,7 @@ try {
   await page.locator('[name="name"]').fill("XHTTP browser");
   await page.locator('[name="host"]').fill("node.example.test");
   await page.locator('[name="type"]').selectOption("vmess");
+  await field("安全性").selectOption("tls");
   await field("传输协议").selectOption("xhttp");
   await field("服务器名称指示(SNI)").fill("reality.example.test");
   await field("XHTTP 模式").selectOption("packet-up");

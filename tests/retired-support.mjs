@@ -35,7 +35,11 @@ try {
     );
     await assert.rejects(run("SELECT * FROM " + table), /no such table/);
   }
-  for (const [table, column] of [["v2_user", "ticket_attachment_bytes"]]) {
+  for (const [table, column] of [
+    ["v2_user", "ticket_attachment_bytes"],
+    ["v2_user", "reset_traffic_method"],
+    ["v2_plan", "reset_traffic_method"],
+  ]) {
     const columns = (
       await h.db.prepare("PRAGMA table_info(" + table + ")").all()
     ).results;
@@ -157,14 +161,11 @@ try {
     await page
       .getByLabel("站点描述", { exact: true })
       .fill("面向用户的站点说明");
-    await page.getByRole("button", { name: "保存设置", exact: true }).click();
-    await expect(
-      page.getByText("系统设置已保存。", { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByText("已自动保存", { exact: true })).toBeVisible();
     await expect(page.getByLabel("站点名称", { exact: true })).toBeVisible();
     await expect(
       page.getByRole("button", { name: "保存设置", exact: true }),
-    ).toBeEnabled();
+    ).toHaveCount(0);
     assert.equal(
       (await h.api("/api/v1/guest/comm/config", 0)).site_description,
       "面向用户的站点说明",
@@ -173,6 +174,20 @@ try {
       name: "系统设置分类",
       exact: true,
     });
+    await sections.selectOption({ label: "订阅设置" });
+    await expect(page.getByLabel("月流量重置方式")).toHaveValue(
+      "first_day_month",
+    );
+    const showProtocol = page.getByRole("switch", {
+      name: "在订阅中线路名称中显示协议名称",
+    });
+    await showProtocol.check();
+    await expect
+      .poll(
+        async () =>
+          (await h.api(A + "/config/fetch", 1)).show_protocol_to_server_enable,
+      )
+      .toBe(true);
     await sections.selectOption({ label: "安全设置" });
     await expect(page).toHaveURL(server.origin + "/admin/config/system/safe");
     const whitelist = page.getByRole("switch", { name: "邮箱后缀白名单" });
@@ -182,7 +197,6 @@ try {
     await whitelist.check();
     await expect(suffix).toBeVisible();
     await suffix.fill("example.test");
-    await page.getByRole("button", { name: "保存设置", exact: true }).click();
     await expect
       .poll(
         async () =>
@@ -191,7 +205,6 @@ try {
       .toEqual(["example.test"]);
     await sections.selectOption({ label: "站点设置" });
     await stopRegistration.check();
-    await page.getByRole("button", { name: "保存设置", exact: true }).click();
     await expect
       .poll(
         async () =>

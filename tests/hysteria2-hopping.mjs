@@ -79,7 +79,7 @@ try {
   );
   assert.equal(outbounds.length, 2);
   for (const n of outbounds) {
-    assert.deepEqual(n.server_ports, ["443", "20000:21000"]);
+    assert.deepEqual(n.server_ports, ["443:443", "20000:21000"]);
     assert.equal(n.server_port, undefined);
     assert.equal(n.hop_interval, "15s");
   }
@@ -114,7 +114,7 @@ try {
   for (const n of (await changed.json()).outbounds.filter(
     (n) => n.type === "hysteria2",
   )) {
-    assert.deepEqual(n.server_ports, ["1:2", "65535"]);
+    assert.deepEqual(n.server_ports, ["1:2", "65535:65535"]);
     assert.equal(n.hop_interval, "30s");
   }
   const uriResponse = await subscribe("base64");

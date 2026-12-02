@@ -163,6 +163,9 @@ async function checkTrafficFormula(
   mobile: boolean,
   upstream = false,
 ) {
+  await expect(
+    page.getByText("当前周期与重置记录", { exact: true }),
+  ).toHaveCount(0);
   const trigger = upstream
     ? page.locator("th:last-child svg").first()
     : page.getByRole("button", { name: trafficFormula });
@@ -741,10 +744,15 @@ try {
       .getAttribute("target"),
     null,
   );
-  assert.equal(
-    await page.locator(".user-account-security").getAttribute("open"),
-    null,
-  );
+  await expect(
+    page.locator(".user-profile").getByRole("heading", { level: 2 }),
+  ).toHaveText([
+    "修改密码",
+    "绑定 Telegram",
+    "Telegram 讨论组",
+    "重置订阅信息",
+  ]);
+  await expect(page.locator(".user-profile details")).toHaveCount(0);
   await checkTelegramGuide(page, new URL(issued).origin);
   await screenshot(page, "local-profile-desktop");
   innerMeasurements.local!["profile-1440"] = await measureInnerPage(
@@ -828,6 +836,14 @@ try {
     await nav(page, name!);
     await expect(page.locator(".sidebar")).toHaveAttribute("inert", "");
     if (file === "nodes") await checkNodeHints(page, true);
+    if (file === "profile") {
+      await expect(
+        page.getByRole("heading", { name: "修改密码" }),
+      ).toBeVisible();
+      await expect(page.getByText("账户与安全", { exact: true })).toHaveCount(
+        0,
+      );
+    }
     if (file === "traffic") await checkTrafficFormula(page, true);
     await screenshot(page, `local-${file}-mobile`);
     if (["profile", "knowledge", "traffic"].includes(file!))

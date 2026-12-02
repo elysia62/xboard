@@ -348,17 +348,17 @@ export function nodeConfigCombinationError(
     return "启用普通 TLS 时不能显式禁用证书";
   if (
     node.kernel_type === "xray" &&
-    ["anytls", "tuic", "naive"].includes(options.type)
+    ["anytls", "tuic", "naive", "socks", "http"].includes(options.type)
   )
-    return "该入站协议不在 Xray 支持范围内";
+    return "当前 Xboard-node 的 Xray 内核未声明支持此入站协议";
   if (node.kernel_type === "xray" && options.multiplex)
     return "Sing-box multiplex 不能与 Xray 内核声明组合";
   if (
-    node.kernel_type === "xray" &&
+    node.kernel_type === "singbox" &&
     options.type === "socks" &&
     options.tlsEnabled
   )
-    return "当前 Xray 节点 SOCKS 入站不能表达 TLS";
+    return "当前 Xboard-node 的 Sing-box SOCKS5 入站只支持明文";
   if (
     node.kernel_type === "singbox" &&
     (options.transport === "xhttp" || options.encryption)

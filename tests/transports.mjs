@@ -70,12 +70,17 @@ try {
       assert.equal(response.status, 200);
       const config = await response.json();
       if (flag === "clash") {
-        assert.equal(config.proxies.length, 1);
-        assert.equal(config.proxies[0].network, "ws");
-        assert.equal(config.proxies[0]["ws-opts"]["v2ray-http-upgrade"], true);
-        assert.equal(config.proxies[0]["ws-opts"].path, "/upgrade");
+        const lines = config.proxies.filter(
+          (proxy) => proxy.name === `${name} (${node.id})`,
+        );
+        assert.equal(lines.length, 1);
+        assert.equal(lines[0].network, "ws");
+        assert.equal(lines[0]["ws-opts"]["v2ray-http-upgrade"], true);
+        assert.equal(lines[0]["ws-opts"].path, "/upgrade");
       } else {
-        const outbound = config.outbounds.find((n) => n.type === protocol);
+        const outbound = config.outbounds.find(
+          (n) => n.tag === `${name} (${node.id})`,
+        );
         assert.deepEqual(outbound.transport, {
           type: "httpupgrade",
           path: "/upgrade",
@@ -107,7 +112,9 @@ try {
     const uri = new URL(
       Buffer.from(await (await subscribe("base64", node.name)).text(), "base64")
         .toString()
-        .trim(),
+        .trim()
+        .split("\n")
+        .at(-1),
     );
     assert.equal(uri.searchParams.get("type"), "xhttp");
     assert.equal(uri.searchParams.get("mode"), mode);
@@ -131,7 +138,9 @@ try {
       "base64",
     )
       .toString()
-      .trim(),
+      .trim()
+      .split("\n")
+      .at(-1),
   );
   assert.equal(
     queryURI.searchParams.get("path"),
@@ -181,7 +190,9 @@ try {
       "base64",
     )
       .toString()
-      .trim(),
+      .trim()
+      .split("\n")
+      .at(-1),
   );
   assert.equal(wsQueryURI.searchParams.get("path"), "/ws?a=one%26two&ed=1024");
   const oldSubscription = await subscribe("clash", ws.name),

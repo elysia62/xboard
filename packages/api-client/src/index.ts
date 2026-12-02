@@ -137,6 +137,8 @@ export interface SiteConfig {
   email_whitelist_suffix?: string[];
 }
 export interface AdminConfig extends SiteConfig {
+  show_info_to_server_enable: boolean;
+  show_protocol_to_server_enable: boolean;
   site: import("@xboard/contracts").SiteSettings;
   reset_traffic_method: ResetPolicy;
   server_push_interval: number;
@@ -239,6 +241,7 @@ export interface Session {
 }
 
 export interface AdminUser extends UserProfile {
+  remarks: string;
   plan_name: string | null;
   group_name: string | null;
   online_count: number;

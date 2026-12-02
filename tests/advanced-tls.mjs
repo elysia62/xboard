@@ -138,16 +138,25 @@ try {
     ech_private_key: ech.key,
   };
   let first;
-  for (const type of ["vmess", "vless", "trojan", "anytls"]) {
+  for (const type of [
+    "vmess",
+    "vless",
+    "trojan",
+    "anytls",
+    "hysteria2",
+    "tuic",
+    "http",
+  ]) {
     const name = `Static ECH ${type}`;
     await save(make(name, type, staticSettings));
     const node = (await list()).find((n) => n.name === name);
     first ??= node;
     assert.equal(node.protocol_settings.tls.ech.config, ech.config);
-    const one = await config(node.id),
-      two = await config(node.id, true);
+    const one = await config(node.id);
     assert.equal(one.status, 200);
     const data = await one.json();
+    const two = await config(node.id, true);
+    assert.equal(two.status, 200);
     assert.deepEqual(data, await two.json());
     assert.equal(data.tls_settings.ech.key, ech.key);
     assert.equal(data.tls_settings.ech.config, ech.config);
@@ -163,6 +172,14 @@ try {
     }
     for (const flag of ["clash", "sing_box"]) {
       const response = await sub(flag, name);
+      if (flag === "clash" && ["tuic", "http"].includes(type)) {
+        assert.equal(
+          response.status,
+          422,
+          `${flag}/${type} cannot enforce ECH`,
+        );
+        continue;
+      }
       assert.equal(response.status, 200);
       const value = await response.json();
       assert.ok(!JSON.stringify(value).includes("ECH KEYS"));
@@ -191,7 +208,7 @@ try {
       );
   }
   console.log(
-    "✓ ECH draft generation independently derives X25519 keys; four protocols preserve public config and private V1/V2 node keys without unsafe format downgrade",
+    "✓ ECH draft generation independently derives X25519 keys; seven protocols preserve public config and private V1/V2 node keys without unsafe format downgrade",
   );
 
   const initialConfig = await config(first.id),
@@ -483,6 +500,7 @@ try {
   const before = (await h.one("SELECT COUNT(*) AS n FROM v2_server")).n;
   const bad = [
     make("bad", "shadowsocks", staticSettings),
+    make("bad", "socks", staticSettings),
     make("bad", "naive", staticSettings),
     make("bad", "vless", { ...staticSettings, ech_private_key: other.key }),
     make("bad", "vless", { ...staticSettings, ech_private_key: "" }),

@@ -132,8 +132,12 @@ try {
   const priorUser = await first(
     "SELECT COUNT(*) AS n FROM sessions WHERE user_id=2",
   );
-  await api(U + "/removeOtherSessions", 4, {});
-  assert.equal((await api(U + "/getActiveSession", 4)).length, 1);
+  await api(U + "/removeOtherSessions", 4, {}, 404);
+  await api(U + "/removeActiveSession", 4, { id: digest(tokens[1]) });
+  await api(U + "/removeActiveSession", 4, { id: active[1].id });
+  const remaining = await api(U + "/getActiveSession", 4);
+  assert.equal(remaining.length, 19);
+  assert.ok(remaining.every((session) => session.id !== active[1].id));
   assert.deepEqual(
     await first("SELECT COUNT(*) AS n FROM sessions WHERE user_id=2"),
     priorUser,

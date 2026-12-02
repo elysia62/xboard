@@ -120,6 +120,7 @@ try {
   await page.getByLabel("协议类型", { exact: true }).selectOption("vless");
   await page.locator('[name="name"]').fill(name);
   await page.locator('[name="host"]').fill("browser.example.test");
+  await field("安全性").selectOption("tls");
   await field("服务器名称指示(SNI)").fill("tls.example.test");
   await field("启用 ECH").check();
   await expect(field("允许不安全连接")).toBeDisabled();
@@ -308,12 +309,12 @@ try {
   assert.equal(node.protocol_settings.ech_private_key, "");
   await edit();
   await page.locator('[name="type"]').selectOption("tuic");
-  await expect(field("启用 ECH")).toHaveCount(0);
+  await expect(field("启用 ECH")).toBeChecked();
   await expect(field("启用 VLESS 新加密")).toHaveCount(0);
   await save();
   node = await current();
   assert.equal(node.type, "tuic");
-  assert.equal(node.protocol_settings.tls.ech.enabled, false);
+  assert.equal(node.protocol_settings.tls.ech.enabled, true);
   assert.equal(node.protocol_settings.ech_private_key, "");
   assert.equal(node.protocol_settings.encryption.enabled, false);
 

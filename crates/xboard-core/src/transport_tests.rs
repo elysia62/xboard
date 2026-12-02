@@ -4,7 +4,10 @@ fn input(protocol: Protocol, kind: &str, format: Format) -> SubscriptionInput {
     SubscriptionInput {
         format,
         credential: "550e8400-e29b-41d4-a716-446655440000".into(),
+        user_id: 47,
         nodes: vec![Node {
+            display_prefix: "",
+            information_row: false,
             multiplex: Default::default(),
             id: 1,
             subscription_id: String::new(),
@@ -38,6 +41,8 @@ fn input(protocol: Protocol, kind: &str, format: Format) -> SubscriptionInput {
             tuic: TuicSettings::default(),
             anytls: AnytlsSettings::default(),
         }],
+        show_protocol: false,
+        information_labels: vec![],
         include: vec![],
         exclude: vec![],
         types: vec![],

@@ -1,7 +1,7 @@
 use super::*;
 
 fn input(format: Format, protocol: Protocol) -> SubscriptionInput {
-    serde_json::from_value(json!({"format":format,"credential":"550e8400-e29b-41d4-a716-446655440000","nodes":[{"id":1,"name":"Advanced TLS","protocol":protocol,"host":"127.0.0.1","port":443,"tls":{"enabled":true,"server_name":"inner.example.test"}}]})).unwrap()
+    serde_json::from_value(json!({"format":format,"user_id":47,"credential":"550e8400-e29b-41d4-a716-446655440000","nodes":[{"id":1,"name":"Advanced TLS","protocol":protocol,"host":"127.0.0.1","port":443,"tls":{"enabled":true,"server_name":"inner.example.test"}}]})).unwrap()
 }
 
 // Known public config from the fixed upstream example, independent from our encoder.
@@ -14,6 +14,9 @@ fn ech_public_mapping_never_silently_omits_security() {
         Protocol::Vless,
         Protocol::Trojan,
         Protocol::Anytls,
+        Protocol::Hysteria2,
+        Protocol::Tuic,
+        Protocol::Http,
     ] {
         for format in [
             Format::Clash,
@@ -33,7 +36,9 @@ fn ech_public_mapping_never_silently_omits_security() {
                 query_server_name: "ech.example.test".into(),
             };
             let result = render(test).unwrap();
-            if matches!(format, Format::Clash | Format::SingBox) {
+            if format == Format::SingBox
+                || (format == Format::Clash && !matches!(protocol, Protocol::Http | Protocol::Tuic))
+            {
                 assert_eq!(result.count, 1);
                 let v: Value = serde_json::from_str(&result.content).unwrap();
                 let ech = if format == Format::Clash {
@@ -110,12 +115,7 @@ fn input_with_dns(test: &SubscriptionInput, template: Option<Value>) -> Subscrip
 
 #[test]
 fn invalid_ech_and_unsupported_protocols_are_rejected() {
-    for protocol in [
-        Protocol::Shadowsocks,
-        Protocol::Hysteria2,
-        Protocol::Tuic,
-        Protocol::Naive,
-    ] {
+    for protocol in [Protocol::Shadowsocks, Protocol::Socks, Protocol::Naive] {
         let mut test = input(Format::Clash, protocol);
         test.nodes[0].tls.ech = Ech {
             enabled: true,

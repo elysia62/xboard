@@ -41,7 +41,7 @@
 
 旧信封中的 currency、units.money、units.plan_prices 可存在但不会导入。套餐 prices、旧 *_price、show、sell 和用户 balance、commission_balance、invite_user_id 等字段被明确排除，仅在报告的 excluded_fields 中计数，不保存其数值。导入不创建钱包流水或邀请关系；这些业务的完整历史应留在源数据库的备份中。
 
-最大文件 25 MiB、主实体总数 50000。字段未知会生成不含原始值的 unmapped_field 提示，应用前需要审阅。bcrypt 与受限资源参数的 Argon2id 可直接验证；其他密码需要 `--allow-password-reset`，导入随机不可登录哈希，并要求邮箱恢复。
+最大文件 25 MiB、主实体总数 50000。字段未知会生成不含原始值的 unmapped_field 提示，应用前需要审阅。bcrypt 与受限资源参数的 Argon2id 可直接验证；其他密码需要 `--allow-password-reset`，导入随机不可登录哈希，由管理员在用户管理中设置新密码后即可登录。
 
 用户导入保留有效的 Telegram 绑定 ID，多个用户引用同一 Telegram ID 会报告冲突。
 

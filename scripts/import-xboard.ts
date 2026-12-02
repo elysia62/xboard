@@ -666,7 +666,7 @@ function serverSettings(
       "Reality credentials exist while TLS mode is not Reality; credentials are not imported.",
     );
   const tlsAlpn = tls.take("alpn"),
-    alpn = p.take("alpn") ?? tlsAlpn ?? [];
+    alpn = p.take("alpn") ?? tlsAlpn ?? (type === "tuic" ? ["h3"] : []);
   const padding = type === "anytls" ? p.take("padding_scheme") : undefined;
   const mapped = {
     tls: {
@@ -1028,7 +1028,7 @@ async function main(): Promise<void> {
         "show",
         "sell",
       ]);
-      const parsed = planInput.parse({
+      const { reset_traffic_method, ...planFields } = planInput.parse({
         tags: list(r.take("tags") ?? [], r.path + ".tags"),
         id,
         group_id: group,
@@ -1063,13 +1063,11 @@ async function main(): Promise<void> {
       add(
         plans,
         {
-          ...parsed,
-          tags: JSON.stringify(parsed.tags ?? []),
-          reset_policy: parsed.reset_traffic_method,
-          reset_traffic_method:
-            parsed.reset_traffic_method === "never" ? "never" : "monthly",
+          ...planFields,
+          tags: JSON.stringify(planFields.tags ?? []),
+          reset_policy: reset_traffic_method,
           id,
-          renew: +parsed.renew,
+          renew: +planFields.renew,
           created_at: timestamp(
             r.take("created_at") ?? exportedAt,
             r.path + ".created_at",
@@ -1135,14 +1133,14 @@ async function main(): Promise<void> {
         if (!opt.allowPasswordReset)
           fail(
             r.path + ".password",
-            "unsupported password hash or resource parameters; --allow-password-reset explicitly disables this password and requires email recovery",
+            "unsupported password hash or resource parameters; --allow-password-reset explicitly disables this password and requires an administrator password reset",
           );
         password = disabledHash();
         resetUsers.push(id);
         warn(
           "password_reset_required",
           r.path + ".password",
-          "Replaced with a random hash having no known password. Configure email recovery before allowing login.",
+          "Replaced with a random hash having no known password. An administrator must set a new password before the account can log in.",
         );
       }
       const plan = nullableId(r.take("plan_id"), r.path + ".plan_id"),
@@ -1212,6 +1210,7 @@ async function main(): Promise<void> {
           uuid,
           token,
           telegram_id: telegramId,
+          remarks: text(r.take("remarks") ?? "", r.path + ".remarks", 2000),
           password,
           plan_id: plan,
           group_id: group,
@@ -1236,7 +1235,6 @@ async function main(): Promise<void> {
                   (expired ?? lastReset ?? nextReset) * 1000,
                 ).getUTCMonth() + 1,
           reset_policy: reset as string,
-          reset_traffic_method: reset === "never" ? "never" : "monthly",
           speed_limit: number(
             r.take("speed_limit") ?? 0,
             r.path + ".speed_limit",

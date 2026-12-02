@@ -221,12 +221,13 @@ try {
     await expect(
       page.getByLabel("Android下载地址"),
     ).toHaveAccessibleDescription("Android客户端下载链接");
+    await page.getByLabel("macOS版本", { exact: true }).fill("2.0.0");
+    await expect
+      .poll(async () => (await h.api(A + "/app/fetch", 1)).macos)
+      .toEqual({ version: "2.0.0", download_url: "" });
     await page.getByLabel("应用名称").fill("Browser Client");
-    await page
-      .getByRole("button", { name: "保存设置", exact: true })
-      .click();
     await expect(
-      page.getByRole("status").filter({ hasText: "客户端配置已保存" }),
+      page.getByRole("status").filter({ hasText: "已自动保存" }),
     ).toBeVisible();
     await page.reload();
     await expect(page.getByLabel("应用名称")).toHaveValue("Browser Client");

@@ -2,6 +2,33 @@
 
 节点管理提供协议表单与高级 JSON，保存前共用 TypeScript 校验；订阅由 Rust/WASM 再次校验和生成。切换协议会清理不适用的参数，避免把旧配置错误带到新协议。数据库从单个 `0001_schema.sql` 初始化，一次建立十种协议约束、外键、节点分组与缓存版本触发器。
 
+## 管理端表单核对
+
+固定上游管理端的实际新建表单中，VMess、VLESS、HTTP 默认明文，Trojan 默认 TLS，TUIC v5 选中 BBR、HTTP/3 和 Native。AnyTLS 的“使用默认方案”写入 `stop=8` 与第 0–7 包规则，已有草稿仅在管理员点击后替换。Hysteria2、TUIC 和 HTTPS 可配置 ECH。显式使用 Xboard-node 的 Xray Hysteria2 入站时，表单使用 h3，提供基础协议和端口跳跃。节点发布与客户端支持情况见[高级 TLS](advanced-tls.md)。[上游管理端产物](https://github.com/cedar2025/xboard-admin-dist/tree/ef5f43da335092cbff8fdf0ad7ff9b4d92d7d0d7)
+
+`bun run test:node-protocol-workflows` 在 1440px 和 390px 下逐一执行十种协议的新建、编辑、复制和协议切换，并从实际管理 API 复读每次保存的内容。每个副本有新的数字 ID、自定义标识为空，初始隐藏并停用。Reality、SS2022 和 Hysteria2 混淆按副本生成独立凭据。原版还列出 Mieru、Hysteria v1、TUIC v4、VLESS mKCP 和历史 XTLS flow，本项目的表单仅提供已实现的协议和传输。Naive 使用经过验证的 HTTPS 入站，Xboard-node 的 Sing-box SOCKS5 入站使用明文，独立代理或外部 TLS 终止点可启用 TLS。
+
+## 十种协议的运行时字段
+
+本表以 Xboard `d826a3b` 的模型及节点服务为基准。管理 API 与离线导入共用协议校验。V1 UniProxy 和 V2 的 `/config` 传送监听、证书、私钥及其他入站选项，`/user` 传送用户 ID 和 UUID。客户端从订阅获得连接地址、用户凭据和公开 TLS 字段。[Xboard 协议模型](https://github.com/cedar2025/Xboard/blob/d826a3b32f73bde24acce2a3ab033c6538ce121d/app/Models/Server.php#L178-L325) · [Xboard 节点配置](https://github.com/cedar2025/Xboard/blob/d826a3b32f73bde24acce2a3ab033c6538ce121d/app/Services/ServerService.php#L251-L369) · [Xboard Sing-box 订阅](https://github.com/cedar2025/Xboard/blob/d826a3b32f73bde24acce2a3ab033c6538ce121d/app/Protocols/SingBox.php)
+
+| 协议        | V1/V2 节点配置和凭据                                                                                                    | 客户端映射及互通边界                                                                                                                                                                                                |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| VMess       | UUID、传输、TLS/ECH、multiplex                                                                                          | Mihomo、Sing-box 可用 TCP/WS/gRPC，H2 要求 Sing-box 入站。XHTTP 使用 Xray URI。                                                                                                                                     |
+| VLESS       | UUID、flow、传输、TLS/Reality、私有 decryption                                                                          | Vision 限 TCP。Mihomo 和 URI 支持 VLESS Encryption。H2 走 Sing-box，XHTTP 走支持的 Mihomo 配置或 Xray URI。                                                                                                         |
+| Trojan      | UUID 作为密码、SNI、TLS/Reality、传输、multiplex                                                                        | 常规 TLS 可用 Mihomo/Sing-box。H2 走 Sing-box。XHTTP 走 Xray URI。                                                                                                                                                  |
+| Shadowsocks | cipher、SIP003 插件、AES-2022 server_key，按 UUID 派生用户密钥                                                          | Mihomo/Sing-box 支持两种多用户 AES-2022。经典 AEAD 可用 SIP008。AES-192 要求 Sing-box 入站。SIP003 仅实现 v2ray-plugin WS/WSS。                                                                                     |
+| Hysteria2   | PHP 下发名为 hysteria，version=2。UUID 作密码，含 TLS、Salamander 与双向 Mbps                                           | Mihomo/Sing-box 支持静态 ECH。跳跃端口仅供客户端，Sing-box 的单端口段使用 443:443。显式 Xray 节点仅支持 h3，拒绝 Salamander 与 ECH。托管 Sing-box 的 v2 入站构造器未采用面板带宽值，上传/下载字段仍用于原生客户端。 |
+| TUIC 5      | UUID 同时作 UUID 与密码。拥塞算法、TLS、默认 h3。上游服务端固定 auth_timeout=3s、heartbeat=3s、zero_rtt_handshake=false | 原生客户端有独立的 UDP 模式、心跳和 0-RTT。Mihomo 心跳用毫秒，Sing-box 用时长字符串。静态 ECH 仅用 Sing-box。当前节点代理的 TUIC 入站采用拥塞和 TLS，未读取上述三个固定字段。                                       |
+| AnyTLS      | UUID 作密码。按原样下发服务端 padding_scheme，含第 2 包条件 c                                                           | Mihomo/Sing-box 的会话超时、检查间隔和最少空闲会话数在客户端生效，填充方案由握手同步。两种内核均支持静态 ECH。                                                                                                      |
+| Naive       | 用户名是十进制用户 ID，密码是 UUID，启用 TLS                                                                            | Sing-box/Cronet 使用原生 HTTP/2，通用链接使用 naive+https。客户端验证证书。实际禁用服务端 ECH 时，Cronet 可继续传输，因此当前拒绝 Naive+ECH。                                                                       |
+| SOCKS5      | 明文入站以 UUID 同时作用户名、密码。当前托管 Sing-box 仅构造明文入站                                                    | 明文可用 Mihomo/Sing-box，TCP 和 UDP 均获验证。外部 TLS 终止或支持 TLS 的服务端可供 Mihomo 使用。Xboard-node 的 Xray 启动检查不接受 SOCKS5。                                                                        |
+| HTTP/HTTPS  | HTTP CONNECT 的用户名、密码均为 UUID。TLS 模式下发 SNI 与证书设置                                                       | 两个内核均可发送 TCP CONNECT。启用 ECH 后仅生成 Sing-box。Xboard-node 的 Xray 启动检查不接受 HTTP。                                                                                                                 |
+
+托管内核的限定对应 Xboard-node `0a29338`。服务启动和重载都会校验内核声明的协议，Sing-box 的构造器另行决定实际写入的入站字段。[运行时协议检查](https://github.com/cedar2025/Xboard-Node/blob/0a29338e1f102a462363ce3527417029f89bab28/internal/service/service.go#L1154-L1167) · [Xray 协议声明](https://github.com/cedar2025/Xboard-Node/blob/0a29338e1f102a462363ce3527417029f89bab28/internal/kernel/xray/xray.go#L97-L102) · [Xray Hysteria2 入站](https://github.com/cedar2025/Xboard-Node/blob/0a29338e1f102a462363ce3527417029f89bab28/internal/kernel/xray/config.go#L403-L459) · [Sing-box 的 Hysteria2、TUIC、AnyTLS、Naive 与 SOCKS/HTTP 入站](https://github.com/cedar2025/Xboard-Node/blob/0a29338e1f102a462363ce3527417029f89bab28/internal/kernel/singbox/config.go#L639-L800)
+
+上游还列有 simple-obfs、TCP HTTP 伪装、mKCP、Hysteria 1、TUIC 4、Mieru 以及单用户 SS2022 ChaCha20。这些选项超出当前协议合同。Apple 专用客户端以公开配置文档与输出断言为验收依据，本机原生连接使用 Linux 版内核。[Shadowsocks 的插件选项](https://github.com/cedar2025/Xboard/blob/d826a3b32f73bde24acce2a3ab033c6538ce121d/app/Protocols/ClashMeta.php#L270-L307) · [传输支持范围](transports.md) · [SS2022 ChaCha20 限制](ss2022-chacha20.md)
+
 ## Shadowsocks SIP008
 
 提供 `flag=shadowsocks` / `sip008` 的 JSON 订阅、持久线路 UUID、实时用户流量和前后台预览。支持 AES-128/192/256-GCM、ChaCha20-IETF-Poly1305 与 SIP003；SS2022 仍使用下述其他客户端格式。字段与兼容边界见 [SIP008](sip008.md)。
@@ -62,9 +89,9 @@ URI 中混淆参数为 `obfs=salamander&obfs-password=...`，密码做 URL 编�
 }
 ```
 
-拥塞算法支持 `bbr/cubic/new_reno`，UDP 转发支持 `native/quic`，新节点默认 BBR + Native。用户 UUID 和密码沿用 Xboard 用户 UUID。Clash、Sing-box、URI 和 UniProxy 中均保留对应参数。旧库导入读取源参数；源未显式设置算法时采用参考 Xboard 的 Cubic 默认，避免错误改成新项目默认。
+拥塞算法支持 `bbr/cubic/new_reno`，UDP 转发支持 `native/quic`，新节点默认 BBR + Native。用户 UUID 和密码沿用 Xboard 用户 UUID。Clash、Sing-box 和 URI 保留拥塞算法与 UDP 模式，节点接口下发拥塞算法。旧库导入读取源参数；源未显式设置算法时采用参考 Xboard 的 Cubic 默认，避免错误改成新项目默认。
 
-`heartbeat` 与 `zero_rtt_handshake` 是新增客户端设置：心跳默认 `10s`，只接受 `1s`–`86400s` 的规范整数秒字符串；0-RTT 默认关闭。Sing-box 原样输出这两个字段，Mihomo 将心跳秒数乘 1000 写入 `heartbeat-interval`，0-RTT 写入 `reduce-rtt`。设置非默认值时只输出这两种原生格式，其余格式过滤，不能省略用户设定。节点侧并不因此接收同名客户端字段；未提供 `auth_timeout` 编辑参数，提交该未知字段会报错。
+`heartbeat` 与 `zero_rtt_handshake` 是新增客户端设置：心跳默认 `10s`，只接受 `1s`–`86400s` 的规范整数秒字符串；0-RTT 默认关闭。Sing-box 原样输出这两个字段，Mihomo 将心跳秒数乘 1000 写入 `heartbeat-interval`，0-RTT 写入 `reduce-rtt`。设置非默认值时只输出这两种原生格式，其余格式过滤，不能省略用户设定。节点接口单独下发上游固定值 `auth_timeout: "3s"`、`heartbeat: "3s"`、`zero_rtt_handshake: false`。托管节点采用内核自身的入站默认值。当前 PHP 的 Sing-box 生成器默认请求 0-RTT，本项目默认关闭，可在客户端设置中显式开启。
 
 Native 使用 QUIC 数据报，Quic 使用流式转发，具体取舍及客户端支持见 [Sing-box TUIC](https://sing-box.sagernet.org/configuration/outbound/tuic/) 和 [Mihomo TUIC](https://wiki.metacubex.one/config/proxies/tuic/)。面板参数不会替代节点端证书、端口和监听配置。
 
@@ -101,17 +128,17 @@ Surge 需 iOS 5.17.0+ / Mac 6.4.3+；ALPN 需 iOS 5.20.0+ / Mac 6.7.0+。Quantum
 
 ## Naive
 
-实现 NaiveProxy 的 HTTPS / HTTP2 模式。订阅使用真正的 Sing-box `type:naive`，用户名和密码均为用户 UUID；不映射成普通 HTTP/HTTPS 代理。`tls.enabled` 必须为 true，`server_name` 可指定；禁止 `insecure`、自定义 ALPN、uTLS fingerprint、Reality 和 WS/gRPC，避免发送 Chromium TLS 实现不支持的选项。
+实现 NaiveProxy 的 HTTPS / HTTP2 模式。订阅使用真正的 Sing-box `type:naive`，用户名为十进制用户 ID，密码为用户 UUID；不映射成普通 HTTP/HTTPS 代理。`tls.enabled` 必须为 true，`server_name` 可指定；禁止 `insecure`、自定义 ALPN、uTLS fingerprint、Reality 和 WS/gRPC，避免发送 Chromium TLS 实现不支持的选项。
 
 ```json
 { "tls": { "enabled": true, "server_name": "naive.example.com" } }
 ```
 
-| 输出                                | 支持范围                                                                                                   |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Sing-box                            | 1.13+ 原生 Naive outbound，要求包含 Naive/Cronet 能力的发行包；保留独立 SNI                                |
-| Base64 URI                          | `naive+https://UUID:UUID@host:port#name`；当独立 SNI 与连接地址不一致时跳过，URI 不猜测未标准化的 SNI 参数 |
-| Clash / Mihomo、Surge、Quantumult X | 当前生成器明确跳过并返回 warning，不降级为其它协议                                                         |
+| 输出                                | 支持范围                                                                                                     |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Sing-box                            | 1.13+ 原生 Naive outbound，要求包含 Naive/Cronet 能力的发行包；保留独立 SNI                                  |
+| Base64 URI                          | `naive+https://用户ID:UUID@host:port#name`；当独立 SNI 与连接地址不一致时跳过，URI 不猜测未标准化的 SNI 参数 |
+| Clash / Mihomo、Surge、Quantumult X | 当前生成器明确跳过并返回 warning，不降级为其它协议                                                           |
 
 官方 Linux purego 发行包需要 `libcronet.so` 与 `sing-box` 同目录或处于动态库路径；只复制 sing-box 可执行文件无法运行 Naive。glibc/musl 发行包需匹配目标平台。Naive 目前只提供 TCP，不默认启用 Sing-box 特有的 UDP over TCP 扩展或 QUIC；证书必须受客户端信任。回环测试单独给测试客户端配置临时 CA，生产订阅不包含跳过验证或测试证书。参考 [Sing-box Naive](https://sing-box.sagernet.org/configuration/outbound/naive/)、[NaiveProxy](https://github.com/klzgrad/naiveproxy) 和 [Naive URI 提案与约定](https://github.com/klzgrad/naiveproxy/issues/86)。
 
@@ -135,7 +162,7 @@ Clash Reality 输出固定 `support-x25519mlkem768: true`，与本项目仅兼�
 
 ## 验证
 
-当前范围为十种协议，Mieru 暂不支持，仍只编译一份共享 WASM。本轮执行结果见 [共享模块验证](shared-wasm.md)；下文的原生客户端通信次数为历史记录，不表示本轮重新运行。
+本轮使用 Sing-box 1.14.6、Mihomo 1.19.34 与共享 WASM 完成 47 组十协议与传输回环。Hysteria2 的两种客户端都实际跨过至少两个 UDP 转发端口。另完成 28 组高级 TLS 通信与 7 组拒绝、18 组协议字段通信、7 组 SOCKS/HTTP 通信与 10 组拒绝。V1/V2 配置、订阅格式过滤、密钥退出公开投影、离线导入和本地 D1 应用均经过自动化验证。历史测试的详细配置见下文及[共享模块验证](shared-wasm.md)。
 
 `bun run test:protocols` 使用真实 workerd / D1 / KV，检查密钥生成权限、独立 X25519 推导、用户组隔离、节点字段、订阅编码、错误输入和修改后的缓存失效。Rust 单元测试覆盖 SS2022 固定派生向量和各客户端参数映射。
 

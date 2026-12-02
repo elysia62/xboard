@@ -41,7 +41,6 @@ export interface UserRow {
   reset_day: number | null;
   reset_month: number | null;
   reset_policy: ResetPolicy;
-  reset_traffic_method: "monthly" | "never";
   speed_limit: number;
   device_limit: number;
   banned: number;
@@ -61,7 +60,6 @@ export interface PlanRow {
   transfer_enable: number;
   speed_limit: number;
   device_limit: number;
-  reset_traffic_method: "monthly" | "never";
   reset_policy: ResetPolicy | "inherit";
   renew: number;
   capacity_limit: number | null;

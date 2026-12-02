@@ -13,7 +13,7 @@ INI 参数含不可安全表达的分隔符时跳过该节点并返回 warning�
 
 ## 自有客户端
 
-后台 `/admin/config/system/app` 设置应用名称、说明、官网/Logo/服务条款/隐私链接，以及 Windows/macOS/Android 版本与下载地址。更新接口 `POST /api/v2/admin/app/save` 使用 revision 防止旧页面覆盖，记录审计；下载地址必须为 HTTPS，版本与地址同时填写。配置不接收脚本或主题，也不能开启未实现业务。
+后台 `/admin/config/system/app` 设置应用名称、说明、Logo、服务条款和隐私链接，以及 Windows/macOS/Android 版本与下载地址。更新接口 `POST /api/v2/admin/app/save` 使用 revision 防止旧页面覆盖，并记录审计。版本和下载地址可以分开填写，停顿后自动保存。下载地址使用 HTTPS。配置不接收脚本或主题，也不能开启未实现业务。
 
 `GET /api/v2/client/app/getConfig?token=...` 与 `getVersion` 按上游路径提供应用信息、实际可用功能、注册验证设置和发行版本。必须提供有效且未封禁用户的订阅 token，不返回密码、节点密钥或用户 UUID。`getVersion` 对 `tidalab/4.0.0`、`tunnelab/4.0.0` 的 Win64/macOS 请求保留简化结构。商业模块与暂不实现的功能不出现在功能声明中。
 

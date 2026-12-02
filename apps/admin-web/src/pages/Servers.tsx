@@ -132,8 +132,14 @@ function ServerEditor({
         node?.protocol_settings ?? defaultProtocolSettings,
       ),
     );
+  const managedXray =
+    settings.node.kernel_type === "xray" &&
+    Boolean(
+      settings.node.custom_outbounds.length ||
+      settings.node.custom_routes.length,
+    );
   const changeType = (next: AdminNode["type"]) => {
-    setSettings(settingsForProtocol(settings, next));
+    setSettings(settingsForProtocol(settings, next, type));
     setType(next);
     setError("");
   };
@@ -212,7 +218,14 @@ function ServerEditor({
             </option>
           )}
           {protocol.options.map((p) => (
-            <option key={p} value={p}>
+            <option
+              key={p}
+              value={p}
+              disabled={
+                managedXray &&
+                ["socks", "http", "anytls", "tuic", "naive"].includes(p)
+              }
+            >
               {p === "socks"
                 ? "SOCKS5"
                 : p === "http"
@@ -643,6 +656,7 @@ function Preview({
       instance.postMessage({
         format: target,
         credential: "00000000-0000-4000-8000-000000000000",
+        user_id: 1,
         nodes: publicNodes,
       } satisfies SubscriptionInput);
     } catch (e) {

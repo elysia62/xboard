@@ -138,6 +138,7 @@ try {
   await expect(field("服务端口")).toHaveValue("8443");
   await field("流量限制 (GB)").fill("2.5");
   await field("协议类型").selectOption("vless");
+  await field("安全性").selectOption("tls");
   await field("服务器名称指示(SNI)").fill("tls.example.test");
   await field("TLS 指纹").selectOption("ios");
   await field("传输协议").selectOption("h2");

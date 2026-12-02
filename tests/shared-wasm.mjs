@@ -111,7 +111,12 @@ for (const length of [16, 32])
   });
 for (const fixture of fixtures) {
   for (const format of ["clash", "sing_box", "base64"]) {
-    const request = JSON.stringify({ format, credential, nodes: [fixture] });
+    const request = JSON.stringify({
+      format,
+      credential,
+      user_id: 73,
+      nodes: [fixture],
+    });
     const output = syncHost.generate_subscription(request);
     assert.equal(asyncHost.generate_subscription(request), output);
     assert.equal(

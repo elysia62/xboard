@@ -231,7 +231,7 @@ try {
     ).toBeVisible();
     await protocol.selectOption("vless");
     await expect(nodeDialog.getByLabel("安全性", { exact: true })).toHaveValue(
-      "tls",
+      "none",
     );
     await nodeDialog.getByRole("button", { name: "提交", exact: true }).click();
     await expect(nodeDialog).toHaveCount(0);

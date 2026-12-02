@@ -1,3 +1,4 @@
+import { UserRecords } from "./UserRecords";
 import { adminBytes, adminDate } from "./format";
 import "./ResponsiveTable.css";
 import { TableColumnOptions, SortHeading } from "./TableColumns";
@@ -14,6 +15,7 @@ import { api, ADMIN, type AdminUser } from "@xboard/api-client";
 import {
   useQuery,
   PageHeader,
+  Field,
   Panel,
   Button,
   Icon,
@@ -35,6 +37,14 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
     [ban, setBan] = useState<AdminUser | null>(null),
     [traffic, setTraffic] = useState<AdminUser | null>(null),
     [service, setService] = useState<AdminUser | null>(null),
+    [editing, setEditing] = useState<AdminUser | null>(null),
+    [records, setRecords] = useState<AdminUser | null>(null),
+    [credentialAction, setCredentialAction] = useState<{
+      user: AdminUser;
+      requestId: string;
+    } | null>(null),
+    [manualCopy, setManualCopy] = useState(""),
+    [copied, setCopied] = useState(false),
     [password, setPassword] = useState<AdminUser | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -82,6 +92,23 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
   const selectableUsers = (query.data?.items ?? []).filter(
     (user) => !user.is_admin && user.archived_at === null,
   );
+  const copySubscription = async (user: AdminUser) => {
+    setCopied(false);
+    setError("");
+    try {
+      const value = await api.get<string>(
+        ADMIN + "/user/subscriptionUrl?id=" + user.id,
+      );
+      try {
+        await navigator.clipboard.writeText(value);
+        setCopied(true);
+      } catch {
+        setManualCopy(value);
+      }
+    } catch (cause) {
+      setError(messageOf(cause));
+    }
+  };
   const toggle = async () => {
     if (!ban) return;
     setBusy(true);
@@ -105,6 +132,8 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
         title="用户管理"
         description="在这里可以管理用户，包括增加、删除、编辑、查询等操作。"
       />
+      {error && !editing && !ban && !credentialAction && <Alert>{error}</Alert>}
+      {copied && <Alert kind="success">复制成功</Alert>}
       <Panel className="admin-list-panel">
         <UserOperations
           selected={(query.data?.items ?? []).filter((user) =>
@@ -447,10 +476,47 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
                           <RowActions label={`操作 ${u.email}`}>
                             <Button
                               variant="secondary"
+                              disabled={!!u.is_admin || u.archived_at !== null}
+                              onClick={() => {
+                                setError("");
+                                setEditing(u);
+                              }}
+                            >
+                              编辑
+                            </Button>
+                            <Button
+                              variant="secondary"
                               disabled={u.archived_at !== null}
                               onClick={() => setService(u)}
                             >
                               分配套餐 / 权益
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              disabled={u.archived_at !== null}
+                              onClick={() => void copySubscription(u)}
+                            >
+                              复制订阅URL
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              disabled={!!u.is_admin || u.archived_at !== null}
+                              onClick={() => {
+                                setError("");
+                                setCopied(false);
+                                setCredentialAction({
+                                  user: u,
+                                  requestId: crypto.randomUUID(),
+                                });
+                              }}
+                            >
+                              重置UUID及订阅URL
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              onClick={() => setRecords(u)}
+                            >
+                              TA的流量记录
                             </Button>
                             <Button
                               variant="secondary"
@@ -528,6 +594,160 @@ export function UsersPage({ currentUserId }: { currentUserId: number }) {
           onClose={() => setTraffic(null)}
           onSaved={query.reload}
         />
+      )}
+      {editing && (
+        <Modal
+          title="用户管理"
+          className="admin-user-account-editor"
+          onClose={() => {
+            if (!busy) {
+              setEditing(null);
+              setError("");
+            }
+          }}
+        >
+          <form
+            className="stack"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              setError("");
+              setBusy(true);
+              try {
+                await api.post(ADMIN + "/user/update", {
+                  id: editing.id,
+                  config_version: editing.config_version,
+                  email: data.get("email"),
+                  remarks: data.get("remarks"),
+                });
+                setEditing(null);
+                query.reload();
+              } catch (cause) {
+                setError(messageOf(cause));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <Field label="邮箱">
+              <Input
+                type="email"
+                name="email"
+                required
+                autoFocus
+                defaultValue={editing.email}
+                maxLength={254}
+                disabled={busy}
+              />
+            </Field>
+            <Field label="备注">
+              <textarea
+                name="remarks"
+                placeholder="请在这里记录"
+                defaultValue={editing.remarks}
+                maxLength={2000}
+                rows={3}
+                disabled={busy}
+              />
+            </Field>
+            {error && <Alert>{error}</Alert>}
+            <div className="modal-actions">
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => {
+                  setEditing(null);
+                  setError("");
+                }}
+              >
+                取消
+              </Button>
+              <Button type="submit" loading={busy}>
+                提交
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {records && (
+        <UserRecords user={records} onClose={() => setRecords(null)} />
+      )}
+      {manualCopy && (
+        <Modal title="复制订阅URL" onClose={() => setManualCopy("")}>
+          <Field label="订阅URL">
+            <Input
+              readOnly
+              autoFocus
+              value={manualCopy}
+              onFocus={(event) => event.target.select()}
+            />
+          </Field>
+        </Modal>
+      )}
+      {credentialAction && (
+        <Modal
+          title="重置UUID及订阅URL"
+          onClose={() => {
+            if (!busy) {
+              setCredentialAction(null);
+              setError("");
+            }
+          }}
+        >
+          <form
+            className="stack"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              setBusy(true);
+              setError("");
+              try {
+                await api.post(ADMIN + "/user/resetSubscription", {
+                  id: credentialAction.user.id,
+                  config_version: credentialAction.user.config_version,
+                  request_id: credentialAction.requestId,
+                  note: String(data.get("note")).trim(),
+                });
+                setCredentialAction(null);
+                query.reload();
+              } catch (cause) {
+                setError(messageOf(cause));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <p>{credentialAction.user.email}</p>
+            <p>
+              重置后，旧订阅地址和节点凭据会立即失效，用户需要重新导入订阅。
+            </p>
+            <Field label="操作原因（至少 5 字）">
+              <Input
+                name="note"
+                minLength={5}
+                maxLength={500}
+                required
+                disabled={busy}
+              />
+            </Field>
+            {error && <Alert>{error}</Alert>}
+            <div className="modal-actions">
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => {
+                  setCredentialAction(null);
+                  setError("");
+                }}
+              >
+                取消
+              </Button>
+              <Button type="submit" loading={busy}>
+                确认重置
+              </Button>
+            </div>
+          </form>
+        </Modal>
       )}
       {ban && (
         <Modal

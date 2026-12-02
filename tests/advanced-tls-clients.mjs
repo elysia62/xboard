@@ -75,7 +75,13 @@ async function stop(process) {
   children.delete(process);
 }
 async function start(binary, args, ready) {
-  const process = spawn(binary, args, { stdio: ["ignore", "pipe", "pipe"] });
+  const process = spawn(binary, args, {
+    stdio: ["ignore", "pipe", "pipe"],
+    env: {
+      ...globalThis.process.env,
+      SSL_CERT_FILE: join(temporary, "cert.pem"),
+    },
+  });
   children.add(process);
   let log = "";
   process.fixtureLog = () => log;
@@ -493,6 +499,16 @@ try {
         protocol,
         ech: true,
       })),
+      ...["hysteria2", "tuic", "http"].flatMap((protocol) =>
+        [false, true].map((rejection) => ({
+          name: `ECH ${rejection ? "refusal" : "static"} ${protocol}`,
+          protocol,
+          ech: true,
+          rejection,
+          formats:
+            protocol === "hysteria2" ? ["sing_box", "clash"] : ["sing_box"],
+        })),
+      ),
       {
         name: "ECH uTLS chrome",
         protocol: "vless",
@@ -577,7 +593,9 @@ try {
       rejected = 0;
     for (const [index, test] of cases.entries()) {
       const credential = randomUUID(),
-        serverPort = await freePort();
+        serverPort = await freePort(
+          ["hysteria2", "tuic"].includes(test.protocol),
+        );
       let encryption = "none",
         decryption,
         correctedEncryption;
@@ -663,6 +681,14 @@ try {
           ech: { enabled: true, key: [ech.key] },
         },
       };
+      if (test.protocol === "tuic") {
+        listener.users = [
+          { name: "fixture", uuid: credential, password: credential },
+        ];
+        listener.tls.alpn = ["h3"];
+      }
+      if (test.protocol === "http")
+        listener.users = [{ username: credential, password: credential }];
       if (test.rejection) delete listener.tls.ech;
       const serverConfig = test.appearance
         ? {
@@ -729,9 +755,8 @@ try {
           relay = await resumptionRelay(serverPort, tcpEcho);
           node.port = relay.port;
         }
-        for (const format of test.appearance
-          ? ["clash"]
-          : ["sing_box", "clash"]) {
+        for (const format of test.formats ??
+          (test.appearance ? ["clash"] : ["sing_box", "clash"])) {
           const clientPort = await freePort(),
             controllerPort = format === "clash" ? await freePort() : null,
             secret = randomBytes(24).toString("hex");
@@ -880,6 +905,7 @@ try {
               tcpEcho.address().port,
               udpEcho.address().port,
               test.name,
+              test.protocol === "http",
             );
             if (relay)
               await relay.verifyReconnect(() =>
@@ -899,7 +925,7 @@ try {
               );
             completed++;
             console.log(
-              `✓ ${format}: ${test.name}, real TCP + UDP${test.rtt === "0rtt" ? " and 0-RTT reconnect" : ""}`,
+              `✓ ${format}: ${test.name}, real ${test.protocol === "http" ? "TCP CONNECT" : "TCP + UDP"}${test.rtt === "0rtt" ? " and 0-RTT reconnect" : ""}`,
             );
           } catch (error) {
             throw new Error(

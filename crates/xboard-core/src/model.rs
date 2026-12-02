@@ -297,6 +297,10 @@ impl Default for AnytlsSettings {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Node {
+    #[serde(skip)]
+    pub display_prefix: &'static str,
+    #[serde(skip)]
+    pub information_row: bool,
     #[serde(default)]
     pub multiplex: crate::multiplex::Multiplex,
     pub id: u32,
@@ -343,7 +347,13 @@ fn default_cipher() -> String {
 pub struct SubscriptionInput {
     pub format: Format,
     pub credential: String,
+    #[serde(default)]
+    pub user_id: u64,
     pub nodes: Vec<Node>,
+    #[serde(default)]
+    pub show_protocol: bool,
+    #[serde(default)]
+    pub information_labels: Vec<String>,
     #[serde(default)]
     pub include: Vec<String>,
     #[serde(default)]

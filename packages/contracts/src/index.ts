@@ -375,14 +375,14 @@ export const serverInput = z
       });
     const p = v.protocol_settings;
     if (
-      ["ios", "qq"].includes(p.tls.fingerprint) &&
+      p.tls.fingerprint &&
       (!p.tls.enabled ||
         !["vmess", "vless", "trojan", "anytls"].includes(v.type))
     )
       ctx.addIssue({
         code: "custom",
         path: ["protocol_settings", "tls", "fingerprint"],
-        message: "iOS 与 QQ 指纹仅支持启用 TLS 的 VMess/VLESS/Trojan/AnyTLS",
+        message: "TLS 指纹仅支持启用 TLS 的 VMess/VLESS/Trojan/AnyTLS",
       });
     if (
       p.tls.fingerprint === "qq" &&
@@ -443,7 +443,7 @@ export const serverInput = z
       if (
         p.tls.alpn.length ||
         p.tls.fingerprint ||
-        p.tls.ech.enabled ||
+        (v.type === "socks" && p.tls.ech.enabled) ||
         p.tls.reality_public_key ||
         p.tls.reality_short_id ||
         (!p.tls.enabled && (p.tls.server_name || p.tls.insecure))
@@ -451,7 +451,7 @@ export const serverInput = z
         ctx.addIssue({
           code: "custom",
           path: ["protocol_settings", "tls"],
-          message: "SOCKS5/HTTP 的 TLS 仅支持 SNI 和证书验证",
+          message: "SOCKS5/HTTP 的 TLS 选项无效",
         });
       if (p.tls.server_name && !tlsDnsName.safeParse(p.tls.server_name).success)
         ctx.addIssue({
@@ -472,9 +472,30 @@ export const serverInput = z
         path: ["protocol_settings", "sip003"],
         message: "AES-192-GCM 使用 Sing-box 节点入站，不能叠加 SIP003 插件",
       });
+    if (
+      p.node.kernel_type === "xray" &&
+      v.type === "hysteria2" &&
+      (p.hysteria2.obfs.enabled ||
+        p.tls.ech.enabled ||
+        p.tls.alpn.some((value) => value !== "h3"))
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["protocol_settings", "node", "kernel_type"],
+        message:
+          "当前 Xboard-node 的 Xray Hysteria2 入站仅支持 h3，无法配置 Salamander 或 ECH",
+      });
     if (p.tls.ech.enabled) {
       if (
-        !["vmess", "vless", "trojan", "anytls"].includes(v.type) ||
+        ![
+          "vmess",
+          "vless",
+          "trojan",
+          "anytls",
+          "hysteria2",
+          "tuic",
+          "http",
+        ].includes(v.type) ||
         !p.tls.enabled ||
         p.tls.insecure ||
         p.tls.reality_public_key ||
@@ -484,7 +505,7 @@ export const serverInput = z
           code: "custom",
           path: ["protocol_settings", "tls", "ech"],
           message:
-            "ECH 仅支持 VMess/VLESS/Trojan/AnyTLS 的 TLS，须验证证书、填写 SNI 域名且不能叠加 Reality",
+            "ECH 须用于支持的协议，启用证书验证、填写 SNI 域名且不能叠加 Reality",
         });
       if (p.ech_private_key && p.ech_key_path)
         ctx.addIssue({
@@ -822,6 +843,7 @@ export interface SubscriptionNode {
 export interface SubscriptionInput {
   format: z.infer<typeof format>;
   credential: string;
+  user_id?: number;
   nodes: SubscriptionNode[];
   include?: string[];
   exclude?: string[];

@@ -103,21 +103,3 @@ export async function publicRegistration(env: Env) {
       : [],
   };
 }
-type RegistrationConfig = z.output<
-  z.ZodObject<typeof registrationConfigFields>
->;
-export async function validatedRegistrationConfig(
-  env: Env,
-  input: RegistrationConfig,
-) {
-  const existing = await registrationPolicy(env);
-  const merged = {
-    email_whitelist_enable:
-      input.email_whitelist_enable ?? existing.email_whitelist_enable,
-    email_whitelist_suffix:
-      input.email_whitelist_suffix ?? existing.email_whitelist_suffix,
-  };
-  if (merged.email_whitelist_enable && !merged.email_whitelist_suffix.length)
-    throw new ApiError(422, "启用邮箱白名单时至少填写一个完整域名");
-  return merged;
-}

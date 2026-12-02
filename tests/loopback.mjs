@@ -1,3 +1,6 @@
+import { localHysteriaPorts } from "./hysteria2-loopback.ts";
+import { waitForSocksListener } from "./native-client-helpers.mjs";
+import { upstreamAnyTlsPadding } from "./protocol-fixtures.ts";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createServer, createConnection } from "node:net";
@@ -239,7 +242,7 @@ try {
     {
       name: "AnyTLS custom padding",
       protocol: "anytls",
-      padding: ["stop=8", "0=30-30", "1=100-400", "2=400-500,c,500-1000"],
+      padding: upstreamAnyTlsPadding,
     },
     { name: "Naive HTTP2 native", protocol: "naive" },
     {
@@ -265,7 +268,7 @@ try {
       ss2022: { server_key: randomBytes(32).toString("base64") },
     },
     {
-      name: "Hysteria 2 Salamander",
+      name: "Hysteria 2 Salamander and port hopping",
       protocol: "hysteria2",
       hysteria2: {
         obfs: { enabled: true, password: randomBytes(24).toString("base64") },
@@ -379,7 +382,7 @@ try {
       else if (test.protocol === "naive")
         Object.assign(inbound, {
           network: "tcp",
-          users: [{ username: credential, password: credential }],
+          users: [{ username: "73", password: credential }],
         });
       else if (["vmess", "vless", "trojan"].includes(test.protocol)) {
         inbound.users = [
@@ -466,18 +469,29 @@ try {
         : ["run", "-c", serverFile],
       isXhttp ? /Vless\[local-xhttp\] proxy listening at/ : /sing-box started/,
     );
+    const hopping =
+      test.protocol === "hysteria2"
+        ? await localHysteriaPorts(serverPort)
+        : undefined;
+    if (hopping)
+      node.hysteria2 = {
+        ...node.hysteria2,
+        ports: hopping.ports,
+        hop_interval: 5,
+      };
     try {
       for (const format of isXhttp
         ? ["clash"]
         : test.protocol === "naive"
           ? ["sing_box"]
           : ["sing_box", "clash"]) {
+        hopping?.reset();
         const clientPort = await freePort();
         const controllerPort = format === "clash" ? await freePort() : null;
         const controllerSecret = randomBytes(24).toString("hex");
         const rendered = JSON.parse(
           generate_subscription(
-            JSON.stringify({ format, credential, nodes: [node] }),
+            JSON.stringify({ format, credential, user_id: 73, nodes: [node] }),
           ),
         );
         assert.equal(rendered.count, 1);
@@ -538,13 +552,17 @@ try {
               "Mihomo must select the generated proxy before transfer",
             );
           }
-          await transfer(
-            clientPort,
-            tcpEcho.address().port,
-            udpEcho.address().port,
-            test.name,
-            ["naive", "http"].includes(test.protocol),
-          );
+          await waitForSocksListener(clientPort);
+          const send = () =>
+            transfer(
+              clientPort,
+              tcpEcho.address().port,
+              udpEcho.address().port,
+              test.name,
+              ["naive", "http"].includes(test.protocol),
+            );
+          await send();
+          if (hopping) await hopping.checkHop(send);
           completed++;
           console.log(
             `✓ ${format}: ${test.name} actual TCP${test.protocol === "naive" ? " (native HTTP2)" : test.protocol === "http" ? " (HTTP CONNECT)" : " + UDP"} loopback`,
@@ -560,6 +578,7 @@ try {
       }
     } finally {
       await stop(server);
+      if (hopping) await hopping.close();
     }
   }
   console.log(

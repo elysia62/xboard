@@ -322,7 +322,9 @@ try {
     .getByLabel("服务器分组", { exact: true })
     .selectOption({ label: "Service-group" });
   await admin.getByLabel("流量", { exact: true }).fill("10");
-  await admin.getByLabel("流量重置方式", { exact: true }).selectOption("monthly");
+  await admin
+    .getByLabel("流量重置方式", { exact: true })
+    .selectOption("monthly");
   await admin.getByLabel("容量限制", { exact: true }).fill("1");
   await expect(
     admin.getByLabel("周期价格（JSON）", { exact: true }),
@@ -337,6 +339,7 @@ try {
   await nav(admin, "节点管理");
   await admin.getByRole("button", { name: "添加节点", exact: true }).click();
   await admin.getByLabel("协议类型", { exact: true }).selectOption("vless");
+  await admin.getByLabel("安全性", { exact: true }).selectOption("tls");
   await admin.getByLabel("节点名称", { exact: true }).fill("Service TLS node");
   await admin
     .getByLabel("节点地址", { exact: true })
@@ -844,13 +847,15 @@ try {
     await admin.getByRole("button", { name: "提交", exact: true }).click();
     await expect(admin.getByRole("dialog")).toBeHidden();
   }
-  await admin.getByRole("textbox", {name:"搜索知识"}).fill("CONNECTION");
+  await admin.getByRole("textbox", { name: "搜索知识" }).fill("CONNECTION");
   await expect(admin.locator("tbody tr")).toHaveCount(1);
   await expect(admin.locator("tbody tr")).toContainText("Connection guide");
-  await admin.getByRole("button", { name: "重置", exact:true }).click();
-  await admin.getByRole("button", { name: "编辑排序", exact:true }).click();
-  await admin.getByRole("button", { name: "上移 连接入门", exact:true }).click();
-  await admin.getByRole("button", { name: "保存排序", exact:true }).click();
+  await admin.getByRole("button", { name: "重置", exact: true }).click();
+  await admin.getByRole("button", { name: "编辑排序", exact: true }).click();
+  await admin
+    .getByRole("button", { name: "上移 连接入门", exact: true })
+    .click();
+  await admin.getByRole("button", { name: "保存排序", exact: true }).click();
   await expect(admin.locator("tbody tr").first()).toContainText("连接入门");
   const articleRow = admin.getByRole("row").filter({ hasText: "连接入门" });
   await articleRow.getByRole("button", { name: "编辑", exact: true }).click();
@@ -934,9 +939,7 @@ try {
   await admin
     .getByLabel("我已核对账户，确认清空本周期用量", { exact: true })
     .check();
-  await admin
-    .getByRole("button", { name: "确认重置", exact: true })
-    .click();
+  await admin.getByRole("button", { name: "确认重置", exact: true }).click();
   await expect(
     admin.getByText("流量重置成功", {
       exact: true,
@@ -951,13 +954,11 @@ try {
   assert.equal(afterReset.expired_at, beforeReset.expired_at);
   assert.equal(afterReset.next_reset_at, beforeReset.next_reset_at);
   await nav(user, "流量明细");
-  await user
-    .locator("summary")
-    .filter({ hasText: "当前周期与重置记录" })
-    .click();
-  await expect(user.getByText("管理员重置", { exact: true })).toBeVisible();
   await expect(
-    user.getByText("Browser administrator flow reset", { exact: true }),
+    user.getByRole("columnheader", { name: "记录时间" }),
+  ).toBeVisible();
+  await expect(
+    user.getByText("当前周期与重置记录", { exact: true }),
   ).toHaveCount(0);
   await nav(admin, "后台任务");
   await expect(admin.getByRole("row")).toHaveCount(3);
@@ -993,29 +994,8 @@ try {
   );
   assert.notEqual(credentialsAfter.token, credentialsBefore.token);
   assert.notEqual(credentialsAfter.uuid, credentialsBefore.uuid);
-  const otherToken = randomBytes(32).toString("hex");
-  await run(
-    "INSERT INTO sessions(token_hash,user_id,user_agent,created_at,expires_at) VALUES(?,?,'Other test device',unixepoch(),unixepoch()+3600)",
-    createHash("sha256").update(otherToken).digest("hex"),
-    account.id,
-  );
-  await nav(user, "个人中心");
-  await user.getByText("账户与安全", { exact: true }).click();
-  await user.getByRole("button", { name: "撤销其他会话", exact: true }).click();
-  await user
-    .getByRole("button", { name: "确认撤销其他会话", exact: true })
-    .click();
-  await expect(user.getByRole("dialog")).toBeHidden();
-  assert.equal(
-    (
-      await first(
-        "SELECT COUNT(*) AS n FROM sessions WHERE user_id=?",
-        account.id,
-      )
-    ).n,
-    1,
-  );
-  await expect(user.getByText("当前会话", { exact: true })).toBeVisible();
+  await expect(user.getByText("账户与安全", { exact: true })).toHaveCount(0);
+  await expect(user.getByText("已登录会话", { exact: true })).toHaveCount(0);
   await expect(
     user.getByRole("button", { name: "发送验证码", exact: true }),
   ).toHaveCount(0);
@@ -1106,10 +1086,10 @@ try {
   await admin.getByRole("button", { name: "关闭", exact: true }).click();
   await admin.setViewportSize({ width: 1440, height: 1000 });
   await nav(admin, "系统配置");
-  await admin.getByRole("button", { name: "保存设置", exact: true }).click();
-  await expect(
-    admin.getByText("系统设置已保存。", { exact: true }),
-  ).toBeVisible();
+  await admin
+    .getByLabel("站点描述", { exact: true })
+    .fill("Browser site workflow");
+  await expect(admin.getByText("已自动保存", { exact: true })).toBeVisible();
   const configuration = await internal("/api/v2/admin/config/fetch");
   for (const removed of [
     "service_mode",

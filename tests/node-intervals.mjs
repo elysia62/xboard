@@ -183,7 +183,6 @@ try {
     await expect(push).toHaveValue("120");
     await expect(pull).toHaveValue("180");
     await push.fill("300");
-    await page.getByRole("button", { name: "保存设置", exact: true }).click();
     assert.equal(await push.evaluate((el) => el.validity.valid), false);
     assert.equal(
       (await h.api(A + "/config/fetch", 1)).server_push_interval,
@@ -191,10 +190,7 @@ try {
     );
     await push.fill("90");
     await pull.fill("120");
-    await page.getByRole("button", { name: "保存设置", exact: true }).click();
-    await expect(
-      page.getByText("系统设置已保存。", { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByText("已自动保存", { exact: true })).toBeVisible();
     await page.reload();
     await expect(
       page.getByRole("combobox", { name: "系统设置分类" }),

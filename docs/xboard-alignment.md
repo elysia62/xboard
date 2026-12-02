@@ -59,7 +59,7 @@ Hy2 新增公网端口跳跃和间隔配置，监听端口保持独立，详见 
 - WebSocket 使用入站心跳触发快照比较，通常最多约 25 秒后同步，不是 Redis 广播式即时推送；机器每连接最多 32 个独立节点。节点需要重连、响应 ping，具体发行版本仍需联调。
 - 所有授权与流量计算均在节点端实际限速/设备控制之前；在线 IP 和连接数不能识别同 NAT 下的物理设备。无持久报告编号时网络重试仍可能重复计流量。
 - SOCKS5/HTTP 不支持额外传输、UDP-over-TCP 或自定义认证字段。SIP003 其它插件/QUIC/任意参数，XHTTP 自定义会话/序号/填充位置、嵌套下载、Reality 下载与其它传输类型仍未实现；`extra` 只接受已验证的字段，不支持任意透传。Reality 主连接支持 VLESS/Trojan 的 TCP/XHTTP，Vision 仍限 VLESS/TCP；Sing-box 的 XHTTP 线路与其它不能表达参数的客户端组合会跳过，不能声称所有协议 × 客户端组合均支持。
-- Clash/Stash 可输入受校验的 YAML/JSON，Surge 可输入受校验的 INI/JSON，保存为规范 JSON；不保留注释、锚点、别名或任意扩展字段。DNS/TUN 支持明确的现代字段子集，Surge/Stash 已有原生模板子集；服务端远程规则抓取、第三方代理提供器仍未实现。旧版 Sing-box 降级不属于兼容目标。知识库和公告支持 Markdown 编辑/预览与排版，不执行原始 HTML/插件内容。
+- Clash/Stash 可输入受校验的 YAML/JSON，Surge 可输入受校验的 INI/JSON，保存原文供再次编辑，同时生成供客户端下载的规范配置。注释与缩进随原文保留，支持的语法和字段见[订阅模板](subscription-templates.md)。DNS/TUN 支持明确的现代字段子集，Surge/Stash 已有原生模板子集；服务端远程规则抓取、第三方代理提供器仍未实现。旧版 Sing-box 降级不属于兼容目标。知识库和公告支持 Markdown 编辑/预览与排版，不执行原始 HTML/插件内容。
 - 默认 `/s/{token}` 短地址与长 API 入口复用鉴权/缓存/模板，前缀在后台配置并保存到 D1，详见 [短订阅](short-subscriptions.md)。
 - 管理接口固定 `/api/v2/admin`，不复刻动态 secure_path；用户 `resetSecurity` 使用 POST；机器 token 仅创建/轮换时显示。错误包含 HTTP 状态与 request_id。
 - V2 alive/online 为完整快照，空对象清空，不是逐用户增量；导入仍使用显式 JSON 合同，已支持有序路由、同配置的单层父子关系、UTC 时段语义转换与 AnyTLS/Naive；非 UTC 时段或更复杂拓扑仍需人工整理，不能假定任意上游数据库可直接导入。

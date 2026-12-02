@@ -1,4 +1,5 @@
 import "./Settings.css";
+import { SettingsSaveStatus, useSettingsAutosave } from "./SettingsAutosave";
 import { StatusSwitch } from "./StatusSwitch";
 import { AppConfigPage } from "./AppConfig";
 import { SubscriptionTemplatesPage } from "./SubscriptionTemplates";
@@ -22,13 +23,11 @@ import {
   Empty,
   Pager,
   Modal,
-  Alert,
   Input,
   Field,
   Icon,
   type IconName,
   date,
-  messageOf,
   resetPolicyNames,
 } from "@xboard/ui";
 
@@ -55,72 +54,70 @@ function SettingsForm({
   path,
   navigate,
   config,
-  onSaved,
 }: {
   path: string;
   navigate: (to: string) => void;
   config: AdminConfig;
-  onSaved: () => void;
 }) {
   const general = settingsMenu.slice(0, 4).some((item) => item.path === path);
   const [policy, setPolicy] = useState<ResetPolicy>(
-      config.reset_traffic_method ?? "monthly",
+      config.reset_traffic_method ?? "first_day_month",
     ),
     [restrictDomains, setRestrictDomains] = useState(
       !!config.email_whitelist_enable,
     ),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
-  const save = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const invalid = Array.from(event.currentTarget.elements).find(
-      (
-        element,
-      ): element is
-        HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement =>
-        (element instanceof HTMLInputElement ||
-          element instanceof HTMLSelectElement ||
-          element instanceof HTMLTextAreaElement) &&
-        element.willValidate &&
-        !element.validity.valid,
-    );
-    if (invalid) {
-      const panel = invalid.closest<HTMLElement>("[data-settings-section]");
-      if (panel?.dataset.settingsSection)
-        navigate(panel.dataset.settingsSection);
-      requestAnimationFrame(() => {
-        invalid.focus();
-        invalid.reportValidity();
-      });
+    [pathDraft, setPathDraft] = useState(config.site.subscribe_path);
+  const save = useSettingsAutosave();
+  const edit = (event: FormEvent<HTMLFormElement>) => {
+    const target = event.target;
+    if (!(
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement
+    ))
       return;
+    const form = event.currentTarget;
+    const name = target.name;
+    const checkbox =
+      target instanceof HTMLInputElement && target.type === "checkbox";
+    let patch: Partial<AdminConfig>;
+    let key = name;
+    if (
+      name === "email_whitelist_enable" ||
+      name === "email_whitelist_suffix"
+    ) {
+      const data = new FormData(form);
+      key = "email_whitelist_enable";
+      const enabled = data.has(key);
+      const suffix = String(data.get("email_whitelist_suffix") ?? "")
+        .split(/[\s,，;；]+/)
+        .filter(Boolean);
+      patch = {
+        email_whitelist_enable: enabled,
+        email_whitelist_suffix: suffix,
+      };
+      if (enabled && !suffix.length) {
+        save.change(key, null, "请输入允许注册的邮箱后缀");
+        return;
+      }
+    } else if (!target.validity.valid) {
+      save.change(key, null, target.validationMessage);
+      return;
+    } else if (name === "subscribe_path") {
+      patch = { site: { subscribe_path: target.value.trim() } };
+    } else if (name === "stop_register" && checkbox) {
+      patch = { registration_open: !target.checked };
+    } else if (checkbox) {
+      patch = { [name]: target.checked };
+    } else {
+      patch = {
+        [name]:
+          target.type === "number" ? Number(target.value) : target.value.trim(),
+      };
     }
-    const form = new FormData(event.currentTarget);
-    setBusy(true);
-    setError("");
-    try {
-      await api.post(ADMIN + "/config/save", {
-        site_name: String(form.get("site_name")).trim(),
-        site_description: String(form.get("site_description") ?? "").trim(),
-        logo: String(form.get("logo") ?? "").trim(),
-        site: {
-          subscribe_path: String(form.get("subscribe_path") ?? "").trim(),
-        },
-        registration_open: !form.has("stop_register"),
-        reset_traffic_method: policy,
-        server_push_interval: Number(form.get("server_push_interval")),
-        server_pull_interval: Number(form.get("server_pull_interval")),
-        email_whitelist_enable: restrictDomains,
-        email_whitelist_suffix: String(form.get("email_whitelist_suffix") ?? "")
-          .split(/[\s,，;；]+/)
-          .map((value) => value.trim())
-          .filter(Boolean),
-      });
-      onSaved();
-    } catch (error) {
-      setError(messageOf(error));
-    } finally {
-      setBusy(false);
-    }
+    save.change(key, async () => {
+      await api.post(ADMIN + "/config/save", patch);
+    });
   };
   return (
     <div className="admin-settings-layout">
@@ -155,12 +152,12 @@ function SettingsForm({
       <form
         className="admin-settings-form"
         hidden={!general}
+        onChange={edit}
         onSubmit={(event) => {
-          void save(event);
+          event.preventDefault();
+          void save.flush();
         }}
-        noValidate
       >
-        {error && <Alert>{error}</Alert>}
         <section
           id="settings-system"
           data-settings-section="/config/system"
@@ -231,6 +228,7 @@ function SettingsForm({
                 </div>
                 <StatusSwitch
                   id="restrict-domains"
+                  name="email_whitelist_enable"
                   aria-describedby="restrict-domains-hint"
                   checked={restrictDomains}
                   onChange={(event) => setRestrictDomains(event.target.checked)}
@@ -257,26 +255,17 @@ function SettingsForm({
           data-settings-section="/config/system/subscribe"
           hidden={path !== "/config/system/subscribe"}
         >
-          <Panel title="订阅设置" description="配置订阅路径和月流量重置方式。">
+          <Panel
+            title="订阅设置"
+            description="管理用户订阅相关配置，包括订阅链接格式、更新频率、流量统计等设置。"
+          >
             <div className="stack">
               <Field
-                label="订阅路径"
-                hint="修改后原订阅地址会失效，用户需要重新导入订阅。"
-              >
-                <Input
-                  name="subscribe_path"
-                  required
-                  minLength={1}
-                  maxLength={32}
-                  pattern={"[a-z][a-z0-9_\\-]{0,31}"}
-                  defaultValue={config.site.subscribe_path}
-                />
-              </Field>
-              <Field
                 label="月流量重置方式"
-                hint="全局流量重置方式，可以在订阅管理为订阅单独设置。"
+                hint="全局流量重置方式，默认每月1号。可以在订阅管理为订阅单独设置。"
               >
                 <select
+                  name="reset_traffic_method"
                   value={policy}
                   onChange={(event) =>
                     setPolicy(event.target.value as ResetPolicy)
@@ -289,6 +278,52 @@ function SettingsForm({
                   ))}
                 </select>
               </Field>
+              <Field
+                label="订阅路径"
+                hint={`当前订阅路径格式：/${pathDraft}/xxxxxxxxxx。修改后需要重新导入订阅。`}
+              >
+                <Input
+                  name="subscribe_path"
+                  required
+                  minLength={1}
+                  maxLength={32}
+                  pattern={"[a-z][a-z0-9_\\-]{0,31}"}
+                  value={pathDraft}
+                  onChange={(event) => setPathDraft(event.target.value)}
+                />
+              </Field>
+              <div className="settings-toggle">
+                <div>
+                  <label htmlFor="subscription-info">
+                    在订阅中展示订阅信息
+                  </label>
+                  <small id="subscription-info-hint">
+                    开启后将会在用户订阅节点时输出订阅信息。
+                  </small>
+                </div>
+                <StatusSwitch
+                  id="subscription-info"
+                  name="show_info_to_server_enable"
+                  aria-describedby="subscription-info-hint"
+                  defaultChecked={config.show_info_to_server_enable}
+                />
+              </div>
+              <div className="settings-toggle">
+                <div>
+                  <label htmlFor="subscription-protocol">
+                    在订阅中线路名称中显示协议名称
+                  </label>
+                  <small id="subscription-protocol-hint">
+                    开启后订阅线路会附带协议名称（例如: [Hy2]香港）
+                  </small>
+                </div>
+                <StatusSwitch
+                  id="subscription-protocol"
+                  name="show_protocol_to_server_enable"
+                  aria-describedby="subscription-protocol-hint"
+                  defaultChecked={config.show_protocol_to_server_enable}
+                />
+              </div>
             </div>
           </Panel>
         </section>
@@ -301,10 +336,11 @@ function SettingsForm({
             <div className="stack">
               <Field
                 label="节点拉取动作轮询间隔"
-                hint="节点从面板获取数据的间隔频率。30–3600 秒。"
+                hint="节点从面板获取数据的间隔频率。"
               >
                 <Input
                   name="server_pull_interval"
+                  placeholder="请输入拉取间隔"
                   type="number"
                   min={30}
                   max={3600}
@@ -317,10 +353,11 @@ function SettingsForm({
               </Field>
               <Field
                 label="节点推送动作轮询间隔"
-                hint="节点推送数据到面板的间隔频率。30–120 秒。"
+                hint="节点推送数据到面板的间隔频率。"
               >
                 <Input
                   name="server_push_interval"
+                  placeholder="请输入推送间隔"
                   type="number"
                   min={30}
                   max={120}
@@ -334,11 +371,7 @@ function SettingsForm({
             </div>
           </Panel>
         </section>
-        <div className="admin-settings-actions">
-          <Button type="submit" loading={busy}>
-            保存设置
-          </Button>
-        </div>
+        <SettingsSaveStatus state={save} />
       </form>
       {path === "/config/system/subscribe-template" && (
         <section
@@ -370,33 +403,19 @@ export function SettingsPage({
   navigate: (to: string) => void;
 }) {
   const query = useQuery<AdminConfig>(ADMIN + "/config/fetch");
-  const [saved, setSaved] = useState(false);
   return (
     <>
       <PageHeader
         title="系统设置"
         description="管理系统核心配置，包括站点、安全、订阅、节点和通知等设置。"
       />
-      {saved && (
-        <div className="section-gap">
-          <Alert kind="success">系统设置已保存。</Alert>
-        </div>
-      )}
       <QueryState
         loading={query.loading}
         error={query.error}
         retry={query.reload}
       >
         {query.data && (
-          <SettingsForm
-            path={path}
-            navigate={navigate}
-            config={query.data}
-            onSaved={() => {
-              setSaved(true);
-              query.reload();
-            }}
-          />
+          <SettingsForm path={path} navigate={navigate} config={query.data} />
         )}
       </QueryState>
     </>

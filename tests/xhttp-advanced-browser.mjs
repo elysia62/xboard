@@ -104,6 +104,7 @@ try {
   await page.getByLabel("协议类型", { exact: true }).selectOption("vless");
   await page.locator('[name="name"]').fill(name);
   await page.locator('[name="host"]').fill("upload.example.test");
+  await field("安全性").selectOption("tls");
   await field("传输协议").selectOption("xhttp");
   await field("HTTP 传输路径").fill("/upload");
   await field("XHTTP 模式").selectOption("packet-up");

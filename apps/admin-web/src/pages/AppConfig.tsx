@@ -1,58 +1,46 @@
-import { useState, type FormEvent } from "react";
+import { useRef, type FormEvent } from "react";
 import { api, ADMIN } from "@xboard/api-client";
-import type { AppConfig } from "@xboard/contracts";
+import { appConfigInput, type AppConfig } from "@xboard/contracts";
 import "./AppConfig.css";
-import {
-  useQuery,
-  Panel,
-  QueryState,
-  Field,
-  Input,
-  Button,
-  Alert,
-  messageOf,
-} from "@xboard/ui";
+import { SettingsSaveStatus, useSettingsAutosave } from "./SettingsAutosave";
+import { useQuery, Panel, QueryState, Field, Input } from "@xboard/ui";
 
 export function AppConfigPage() {
   const query = useQuery<AppConfig>(ADMIN + "/app/fetch");
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [saved, setSaved] = useState(false);
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const save = useSettingsAutosave();
+  const revision = useRef<number | null>(null);
+  function change(event: FormEvent<HTMLFormElement>) {
     if (!query.data) return;
     const data = new FormData(event.currentTarget),
       text = (key: string) => String(data.get(key) ?? "");
-    setBusy(true);
-    setError("");
-    setSaved(false);
-    try {
-      await api.post(ADMIN + "/app/save", {
-        revision: query.data.revision,
-        app_name: text("app_name"),
-        app_description: text("app_description"),
-        logo: text("logo"),
-        tos_url: text("tos_url"),
-        privacy_policy_url: text("privacy_policy_url"),
-        ...Object.fromEntries(
-          ["windows", "macos", "android"].map((p) => [
-            p,
-            { version: text(p + "_version"), download_url: text(p + "_url") },
-          ]),
-        ),
-      });
-      setSaved(true);
-      query.reload();
-    } catch (e) {
-      setError(messageOf(e));
-    } finally {
-      setBusy(false);
+    const value = appConfigInput.safeParse({
+      revision: revision.current ?? query.data.revision,
+      app_name: text("app_name"),
+      app_description: text("app_description"),
+      logo: text("logo"),
+      tos_url: text("tos_url"),
+      privacy_policy_url: text("privacy_policy_url"),
+      ...Object.fromEntries(
+        ["windows", "macos", "android"].map((p) => [
+          p,
+          { version: text(p + "_version"), download_url: text(p + "_url") },
+        ]),
+      ),
+    });
+    if (!value.success) {
+      save.change("app", null, value.error.issues[0]?.message);
+      return;
     }
+    save.change("app", async () => {
+      const result = await api.post<AppConfig>(ADMIN + "/app/save", {
+        ...value.data,
+        revision: revision.current ?? value.data.revision,
+      });
+      revision.current = result.revision;
+    });
   }
   return (
     <Panel title="APP设置" description="管理客户端配置，包括版本和下载地址。">
-      {error && <Alert>{error}</Alert>}
-      {saved && <Alert kind="success">客户端配置已保存</Alert>}
       <QueryState
         loading={query.loading}
         error={query.error}
@@ -62,11 +50,13 @@ export function AppConfigPage() {
           <form
             key={query.data.revision}
             className="app-config-form"
+            onChange={change}
             onSubmit={(e) => {
-              void save(e);
+              e.preventDefault();
+              void save.flush();
             }}
           >
-            <fieldset className="app-config-section" disabled={busy}>
+            <fieldset className="app-config-section">
               <legend>应用信息</legend>
               <Field label="应用名称">
                 <Input
@@ -106,11 +96,7 @@ export function AppConfigPage() {
                 ["android", "Android"],
               ] as const
             ).map(([key, label]) => (
-              <fieldset
-                key={key}
-                className="app-config-section"
-                disabled={busy}
-              >
+              <fieldset key={key} className="app-config-section">
                 <legend>{label}</legend>
                 <Field label={label + "版本"} hint={label + "客户端当前版本号"}>
                   <Input
@@ -133,11 +119,7 @@ export function AppConfigPage() {
                 </Field>
               </fieldset>
             ))}
-            <div className="app-config-actions">
-              <Button type="submit" loading={busy}>
-                保存设置
-              </Button>
-            </div>
+            <SettingsSaveStatus state={save} />
           </form>
         )}
       </QueryState>

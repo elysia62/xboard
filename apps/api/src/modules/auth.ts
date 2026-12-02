@@ -239,13 +239,6 @@ accountRoutes.get("/getActiveSession", async (c) => {
     data: rows.map((row) => ({ ...row, current: !!row.current })),
   });
 });
-accountRoutes.post("/removeOtherSessions", async (c) => {
-  await db(c.env).run(
-    "DELETE FROM sessions WHERE user_id=? AND token_hash<>?",
-    [c.get("user").id, c.get("sessionHash")],
-  );
-  return c.json({ data: true });
-});
 accountRoutes.post("/removeActiveSession", async (c) => {
   const v = await body(c, z.object({ id: z.string().length(64) }));
   await db(c.env).run("DELETE FROM sessions WHERE user_id=? AND token_hash=?", [

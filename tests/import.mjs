@@ -1,3 +1,4 @@
+import { upstreamAnyTlsPadding } from "./protocol-fixtures.ts";
 import assert from "node:assert/strict";
 import { randomUUID, generateKeyPairSync, createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -846,6 +847,13 @@ try {
   sourceHy.port = "20000-21000";
   sourceHy.server_port = 8443;
   sourceHy.protocol_settings.hop_interval = 15;
+  delete sourceTuic.protocol_settings.alpn;
+  for (const source of [sourceTuic, sourceHy])
+    source.protocol_settings.tls.ech = {
+      enabled: true,
+      config: echBase64,
+      key: echKey,
+    };
   sourceTuic.protocol_settings.congestion_control = "new_reno";
   sourceTuic.protocol_settings.udp_relay_mode = "quic";
   const xhttpExtra = {
@@ -883,7 +891,7 @@ try {
       group_ids: [4],
       protocol_settings: {
         tls: { server_name: "anytls.example.test" },
-        padding_scheme: ["stop=2", "0=30-30", "1=100-400"],
+        padding_scheme: upstreamAnyTlsPadding,
       },
     },
     {
@@ -1247,7 +1255,7 @@ try {
           .first()
       ).protocol_settings,
     ).anytls.padding_scheme,
-    ["stop=2", "0=30-30", "1=100-400"],
+    upstreamAnyTlsPadding,
   );
   assert.equal(
     (await protocolDb.prepare("SELECT type FROM v2_server WHERE id=62").first())
@@ -1599,6 +1607,11 @@ try {
         .first()
     ).protocol_settings,
   );
+  assert.deepEqual(tuicSettings.tls.alpn, ["h3"]);
+  for (const settings of [tuicSettings, hySettings]) {
+    assert.equal(settings.ech_private_key, echKey);
+    assert.equal(settings.tls.ech.enabled, true);
+  }
   assert.deepEqual(tuicSettings.tuic, {
     congestion_control: "new_reno",
     udp_relay_mode: "quic",

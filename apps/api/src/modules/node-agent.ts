@@ -182,7 +182,11 @@ export async function nodeConfiguration(
       : {
           server_name: p.tls.server_name,
           allow_insecure: p.tls.insecure,
-          ...(p.tls.alpn.length ? { alpn: p.tls.alpn } : {}),
+          ...(p.tls.alpn.length
+            ? { alpn: p.tls.alpn }
+            : n.type === "tuic"
+              ? { alpn: ["h3"] }
+              : {}),
           ...(p.tls.ech.enabled
             ? {
                 ech: {
@@ -234,7 +238,11 @@ export async function nodeConfiguration(
       ? {
           version: 5,
           congestion_control: p.tuic.congestion_control,
-          udp_relay_mode: p.tuic.udp_relay_mode,
+          // Xboard sends fixed TUIC server settings. Each client selects its
+          // own heartbeat, resumption and UDP relay mode.
+          auth_timeout: "3s",
+          heartbeat: "3s",
+          zero_rtt_handshake: false,
         }
       : {}),
     ...(routes.length

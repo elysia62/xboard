@@ -52,7 +52,8 @@ pub fn ports(settings: &Hysteria2Settings, separator: char) -> Vec<String> {
         .expect("validated Hysteria 2 hopping ports")
         .into_iter()
         .map(|(a, b)| {
-            if a == b {
+            // Sing-box requires two boundaries even for a single port.
+            if a == b && separator != ':' {
                 a.to_string()
             } else {
                 format!("{a}{separator}{b}")
@@ -86,7 +87,7 @@ mod tests {
         };
         assert_eq!(
             ports(&make("65535,20000-21000,1"), ':'),
-            ["1", "20000:21000", "65535"]
+            ["1:1", "20000:21000", "65535:65535"]
         );
         assert!(ranges(&make("1-65535")).is_ok());
         let thirty_two = (1..=32)
@@ -136,7 +137,7 @@ mod tests {
         let sing: Value =
             serde_json::from_str(&output("20000-21000,443", 86400, "sing_box").content).unwrap();
         let outbound = &sing["outbounds"][2];
-        assert_eq!(outbound["server_ports"], json!(["443", "20000:21000"]));
+        assert_eq!(outbound["server_ports"], json!(["443:443", "20000:21000"]));
         assert_eq!(outbound["hop_interval"], "86400s");
         assert!(outbound.get("server_port").is_none());
         let uri = String::from_utf8(

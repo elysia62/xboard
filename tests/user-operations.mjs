@@ -228,8 +228,61 @@ try {
     "✓ batch CAS is all-or-nothing, concurrent idempotency and admin protection",
   );
 
+  const editable = await detail(12);
+  const userEdit = {
+    id: 12,
+    config_version: editable.config_version,
+    email: editable.email,
+    remarks: "Review this account",
+  };
+  await api(A + "/user/update", 2, userEdit, 403);
+  await api(A + "/user/update", 1, { ...userEdit, id: 1 }, 409);
+  await api(A + "/user/update", 1, userEdit);
+  assert.equal((await detail(12)).remarks, userEdit.remarks);
+  assert.equal((await request(U + "/info", 12)).status, 200);
+  assert.equal("remarks" in (await api(U + "/info", 12)), false);
+  await api(A + "/user/update", 1, userEdit, 409);
+  const edited = {
+    ...userEdit,
+    config_version: (await detail(12)).config_version,
+  };
+  await api(
+    A + "/user/update",
+    1,
+    { ...edited, email: (await detail(1)).email },
+    409,
+  );
+  assert.equal((await request(U + "/info", 12)).status, 200);
+  await api(A + "/user/update", 1, {
+    ...edited,
+    email: " Renamed@Example.Test ",
+  });
+  assert.equal((await detail(12)).email, "renamed@example.test");
+  assert.equal((await request(U + "/info", 12)).status, 401);
+  const filtered = await api(
+    A +
+      "/user/fetch?filters=" +
+      encodeURIComponent(
+        JSON.stringify([
+          { field: "remarks", operator: "contains", value: "REVIEW" },
+        ]),
+      ),
+    1,
+  );
+  assert.deepEqual(
+    filtered.items.map((row) => row.id),
+    [12],
+  );
   await grant(5);
   const original = await one("SELECT uuid,token FROM v2_user WHERE id=5");
+  const urlFor = (uid, actor = 1) =>
+    request(A + "/user/subscriptionUrl?id=" + uid, actor);
+  assert.equal((await urlFor(5, 2)).status, 403);
+  assert.match((await urlFor(5)).headers.get("cache-control"), /no-store/);
+  assert.equal(
+    (await (await urlFor(5)).json()).data,
+    "https://api.test/s/" + original.token,
+  );
   const reset = {
     id: 5,
     config_version: (await detail(5)).config_version,
@@ -238,6 +291,10 @@ try {
   };
   await api(A + "/user/resetSubscription", 1, reset);
   const rotated = await one("SELECT uuid,token FROM v2_user WHERE id=5");
+  assert.equal(
+    (await (await urlFor(5)).json()).data,
+    "https://api.test/s/" + rotated.token,
+  );
   assert.notEqual(rotated.uuid, original.uuid);
   assert.notEqual(rotated.token, original.token);
   await api(A + "/user/resetSubscription", 1, reset);
@@ -259,6 +316,7 @@ try {
   await api(A + "/user/archive", 1, archive);
   await api(A + "/user/archive", 1, archive);
   const archived = await detail(5);
+  assert.equal((await urlFor(5)).status, 404);
   assert.ok(archived.archived_at);
   assert.equal(archived.banned, 1);
   assert.equal(archived.plan_id, null);
@@ -325,6 +383,19 @@ try {
     node,
     day,
   );
+  const recordsUrl = A + "/stat/getStatUser?user_id=2&page_size=1";
+  assert.deepEqual(await api(recordsUrl, 1), {
+    items: [
+      { record_at: day, server_rate: 1, raw_u: 5, raw_d: 10, u: 10, d: 20 },
+    ],
+    total: 1,
+  });
+  assert.deepEqual(await api(recordsUrl + "&page=2", 1), {
+    items: [],
+    total: 1,
+  });
+  await api(recordsUrl, 2, undefined, 403);
+  await api(recordsUrl + "&page=0", 1, undefined, 422);
   const rank = await api(
     A + `/stat/ranking?start=${date}&end=${date}&kind=user`,
     1,
@@ -360,9 +431,7 @@ try {
     undefined,
     422,
   );
-  console.log(
-    "✓ scoped formula-safe CSV and date-filtered user/node rankings",
-  );
+  console.log("✓ scoped formula-safe CSV and date-filtered user/node rankings");
 
   for (const [path, uid, body] of [
     [U + "/notification/preferences", 2, undefined],
@@ -477,6 +546,65 @@ try {
     const batchDownload = await createdFile;
     assert.equal(await batchDownload.failure(), null);
     assert.match(batchDownload.suggestedFilename(), /\.csv$/);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const rowMenu = page.getByRole("button", {
+      name: "操作 browser-created@example.test",
+      exact: true,
+    });
+    await rowMenu.click();
+    await page.getByRole("button", { name: "编辑", exact: true }).click();
+    assert.equal((await page.getByRole("dialog").boundingBox()).width, 448);
+    await page.getByLabel("备注", { exact: true }).fill("Browser remark");
+    await page.getByRole("button", { name: "提交", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await rowMenu.click();
+    await page
+      .getByRole("button", { name: "TA的流量记录", exact: true })
+      .click();
+    await expect(page.getByRole("dialog")).toContainText("暂无记录");
+    assert.equal((await page.getByRole("dialog").boundingBox()).width, 700);
+    const recordSize = page.getByRole("dialog").getByLabel("每页显示");
+    await expect(recordSize).toHaveValue("20");
+    assert.deepEqual(await recordSize.getByRole("option").allTextContents(), [
+      "10",
+      "20",
+      "30",
+      "40",
+      "50",
+    ]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect
+      .poll(async () => (await page.getByRole("dialog").boundingBox()).width)
+      .toBe(390);
+    await page.keyboard.press("Escape");
+    await rowMenu.click();
+    await page.getByRole("button", { name: "编辑", exact: true }).click();
+    const mobileSheet = await page.getByRole("dialog").boundingBox();
+    assert.equal(mobileSheet.width, 292.5);
+    assert.equal(mobileSheet.x + mobileSheet.width, 390);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.keyboard.press("Escape");
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+      origin: server.origin,
+    });
+    await rowMenu.click();
+    await page
+      .getByRole("button", { name: "复制订阅URL", exact: true })
+      .click();
+    await expect(page.getByText("复制成功", { exact: true })).toBeVisible();
+    const copiedSubscription = new URL(
+      await page.evaluate(() => navigator.clipboard.readText()),
+    );
+    assert.equal(copiedSubscription.origin, server.origin);
+    assert.match(copiedSubscription.pathname, /^\/s\/[a-f0-9]+$/);
+    await rowMenu.click();
+    await page
+      .getByRole("button", { name: "重置UUID及订阅URL", exact: true })
+      .click();
+    await page
+      .getByLabel("操作原因（至少 5 字）")
+      .fill("Browser credential rotation");
+    await page.getByRole("button", { name: "确认重置", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.getByLabel("选择 browser-created@example.test").check();
     await page.getByRole("button", { name: "操作", exact: true }).click();

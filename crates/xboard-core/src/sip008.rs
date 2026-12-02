@@ -45,7 +45,7 @@ pub fn render(nodes: &[&Node], credential: &str) -> CoreResult<String> {
         }
         let mut server = json!({
             "id": node.subscription_id,
-            "remarks": node.name,
+            "remarks": format!("{}{}", node.display_prefix, node.name),
             "server": node.host,
             "server_port": node.port,
             "password": credential,

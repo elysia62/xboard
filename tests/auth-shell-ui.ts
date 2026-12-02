@@ -159,6 +159,7 @@ try {
         exact: true,
       });
       await expect(trigger).toBeVisible();
+      await expect(page.getByRole("button", { name: /全屏/ })).toHaveCount(0);
       if (!admin) await expect(page).toHaveTitle("仪表盘 | Xboard Edge");
       const menu = page.getByRole("group", { name: "账户操作" });
       if (width === 390) {

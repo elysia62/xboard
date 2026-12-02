@@ -1,5 +1,4 @@
-//! SOCKS5 and HTTP CONNECT use their native transports; only SNI and certificate verification can
-//! configure an optional TLS wrapper.
+//! SOCKS5 and HTTP CONNECT use their native transports. Sing-box HTTPS also supports ECH.
 use crate::{CoreResult, model::*};
 
 pub fn validate(n: &Node) -> CoreResult<()> {
@@ -23,7 +22,7 @@ pub fn validate(n: &Node) -> CoreResult<()> {
         || !n.tls.fingerprint.is_empty()
         || !n.tls.reality_public_key.is_empty()
         || !n.tls.reality_short_id.is_empty()
-        || n.tls.ech != Ech::default()
+        || (n.protocol == Protocol::Socks && n.tls.ech != Ech::default())
     {
         return Err("Unsupported SOCKS5/HTTP TLS options".into());
     }

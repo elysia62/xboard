@@ -18,16 +18,29 @@ import { EchFields, VlessEncryptionFields } from "./AdvancedTlsFields";
 import { XhttpAdvancedFields } from "./XhttpAdvancedFields";
 import { Sip003Fields } from "./Sip003Fields";
 import { MultiplexFields } from "./MultiplexFields";
-import { AnyTlsClientFields, TuicClientFields } from "./ClientProtocolFields";
+import {
+  AnyTlsClientFields,
+  AnyTlsPaddingField,
+  TuicClientFields,
+} from "./ClientProtocolFields";
 
 type Protocol = AdminNode["type"];
+const echProtocols: readonly Protocol[] = [
+  "vmess",
+  "vless",
+  "trojan",
+  "anytls",
+  "hysteria2",
+  "tuic",
+  "http",
+];
 export const defaultProtocolSettings: ProtocolSettings = {
   tls: {
-    enabled: true,
+    enabled: false,
     server_name: "",
     insecure: false,
     alpn: [],
-    fingerprint: "chrome",
+    fingerprint: "",
     reality_public_key: "",
     reality_short_id: "",
     ech: { enabled: false, config: "", query_server_name: "" },
@@ -77,6 +90,7 @@ export const defaultProtocolSettings: ProtocolSettings = {
 export function settingsForProtocol(
   settings: ProtocolSettings,
   type: Protocol,
+  previousType?: Protocol | "",
 ): ProtocolSettings {
   const value = structuredClone(settings);
   if (type !== "shadowsocks") {
@@ -104,8 +118,38 @@ export function settingsForProtocol(
   }
   if (["shadowsocks", "hysteria2", "tuic", "anytls", "naive"].includes(type)) {
     value.transport = structuredClone(defaultProtocolSettings.transport);
-    value.tls.fingerprint = "";
+    if (type !== "anytls") value.tls.fingerprint = "";
     value.tls.enabled = type !== "shadowsocks";
+  }
+  if (
+    type === "tuic" &&
+    previousType !== undefined &&
+    previousType !== "tuic"
+  ) {
+    value.tls.alpn = ["h3"];
+  } else if (previousType === "tuic" && type !== "tuic") {
+    value.tls.alpn = [];
+  }
+  if (
+    previousType !== undefined &&
+    previousType !== type &&
+    value.node.kernel_type === "xray" &&
+    !value.node.custom_outbounds.length &&
+    !value.node.custom_routes.length &&
+    ["anytls", "tuic", "naive", "http", "socks"].includes(type)
+  ) {
+    value.node.kernel_type = "singbox";
+  }
+  if (
+    previousType !== undefined &&
+    previousType !== "hysteria2" &&
+    type === "hysteria2" &&
+    value.node.kernel_type === "xray"
+  ) {
+    value.tls.alpn = ["h3"];
+    value.tls.ech = structuredClone(defaultProtocolSettings.tls.ech);
+    value.ech_private_key = "";
+    value.ech_key_path = "";
   }
   if (type === "shadowsocks") {
     value.tls.server_name = "";
@@ -120,6 +164,8 @@ export function settingsForProtocol(
     value.transport = structuredClone(defaultProtocolSettings.transport);
     value.tls.fingerprint = "";
     value.tls.alpn = [];
+    if (type === "socks" && value.node.kernel_type === "singbox")
+      value.tls.enabled = false;
     if (!value.tls.enabled) {
       value.tls.server_name = "";
       value.tls.insecure = false;
@@ -127,7 +173,7 @@ export function settingsForProtocol(
   }
   if (type === "trojan") value.tls.enabled = true;
   if (
-    !["vmess", "vless", "trojan", "anytls"].includes(type) ||
+    !echProtocols.includes(type) ||
     !value.tls.enabled ||
     value.tls.reality_public_key ||
     value.reality_private_key
@@ -136,7 +182,47 @@ export function settingsForProtocol(
     value.ech_private_key = "";
     value.ech_key_path = "";
   }
+  if (value.transport.kind === "xhttp" && type !== "vless") {
+    value.tls.insecure = false;
+    value.tls.alpn = value.tls.alpn.filter((alpn) => alpn === "h2");
+    value.tls.ech = structuredClone(defaultProtocolSettings.tls.ech);
+    value.ech_private_key = "";
+    value.ech_key_path = "";
+  }
   return value;
+}
+
+function changeTransport(
+  current: ProtocolSettings,
+  kind: ProtocolSettings["transport"]["kind"],
+  strictTls: boolean,
+): ProtocolSettings {
+  const next = structuredClone(current);
+  next.transport = { ...defaultProtocolSettings.transport, kind };
+  if (kind !== "tcp") {
+    next.flow = "";
+    next.multiplex.brutal = structuredClone(
+      defaultProtocolSettings.multiplex.brutal,
+    );
+  }
+  if (kind === "h2") {
+    next.node.kernel_type = "singbox";
+    next.tls.enabled = true;
+    next.tls.alpn = ["h2"];
+    next.encryption = structuredClone(defaultProtocolSettings.encryption);
+  }
+  if (kind === "xhttp") {
+    next.node.kernel_type = "xray";
+    next.multiplex = structuredClone(defaultProtocolSettings.multiplex);
+    if (strictTls) {
+      next.tls.insecure = false;
+      next.tls.alpn = next.tls.alpn.filter((alpn) => alpn === "h2");
+      next.tls.ech = structuredClone(defaultProtocolSettings.tls.ech);
+      next.ech_private_key = "";
+      next.ech_key_path = "";
+    }
+  }
+  return next;
 }
 
 export function ProtocolEditor({
@@ -168,6 +254,22 @@ export function ProtocolEditor({
   const transportSupported =
     type === "vless" || type === "vmess" || type === "trojan";
   const basicProxy = type === "socks" || type === "http";
+  const xrayHysteria =
+    type === "hysteria2" && value.node.kernel_type === "xray";
+  const managedKernel = Boolean(
+    value.node.custom_outbounds.length || value.node.custom_routes.length,
+  );
+  const strictXhttp =
+    value.transport.kind === "xhttp" && (type !== "vless" || realityEnabled);
+  const canUseMux =
+    value.transport.kind !== "xhttp" &&
+    !value.flow &&
+    !value.encryption.enabled &&
+    value.node.kernel_type !== "xray";
+  const canUseEncryption =
+    value.transport.kind !== "h2" &&
+    !value.multiplex.enabled &&
+    !(managedKernel && value.node.kernel_type === "singbox");
   const tls = (patch: Partial<ProtocolSettings["tls"]>) =>
     onChange({ ...value, tls: { ...value.tls, ...patch } });
   const generate = async (
@@ -268,7 +370,11 @@ export function ProtocolEditor({
       onLock(false);
       setNotice("JSON 已应用到表单，请检查字段后保存节点。");
     } catch (e) {
-      setError(messageOf(e));
+      setError(
+        e instanceof SyntaxError
+          ? "JSON 格式错误，请检查引号、逗号和括号。"
+          : messageOf(e),
+      );
     }
   };
   return (
@@ -300,32 +406,22 @@ export function ProtocolEditor({
         {basicProxy && (
           <p className="tiny muted">
             {type === "socks"
-              ? "SOCKS5 可转发 TCP 和 UDP。启用 TLS 时，UDP 数据报仍使用原生传输。"
+              ? value.node.kernel_type === "singbox"
+                ? "Xboard-node 的 Sing-box SOCKS5 入站使用明文。"
+                : "SOCKS5 可转发 TCP 和 UDP。TLS 需要支持该入站的独立代理或外部终止点。"
               : "HTTP CONNECT 只代理 TCP。启用 TLS 后使用 HTTPS 代理。"}
           </p>
         )}
         {type === "anytls" && (
-          <Field
-            label="填充方案"
-            hint="用于混淆流量特征的填充方案，每行一条规则。"
-          >
-            <textarea
-              rows={5}
-              value={value.anytls.padding_scheme.join("\n")}
-              onChange={(event) =>
-                onChange({
-                  ...value,
-                  anytls: {
-                    ...value.anytls,
-                    padding_scheme: event.target.value
-                      ? event.target.value.split("\n")
-                      : [],
-                  },
-                })
-              }
-              placeholder={"stop=8\n0=30-30\n1=100-400"}
-            />
-          </Field>
+          <AnyTlsPaddingField
+            value={value.anytls.padding_scheme}
+            onChange={(padding_scheme) =>
+              onChange({
+                ...value,
+                anytls: { ...value.anytls, padding_scheme },
+              })
+            }
+          />
         )}
         {type === "anytls" && (
           <AnyTlsClientFields
@@ -386,6 +482,7 @@ export function ProtocolEditor({
                   hint={`标准 Base64 编码的 ${value.cipher.includes("128") ? 16 : 32} 字节密钥；切换密钥后需同步节点和订阅。`}
                 >
                   <Input
+                    type="password"
                     value={value.ss2022.server_key}
                     onChange={(event) =>
                       onChange({
@@ -417,7 +514,6 @@ export function ProtocolEditor({
                     />
                   )}
                 </div>
-                <p className="tiny muted"></p>
               </>
             )}
             <Sip003Fields
@@ -502,11 +598,21 @@ export function ProtocolEditor({
                   >
                     无
                   </option>
-                  <option value="tls">TLS</option>
+                  <option
+                    value="tls"
+                    disabled={
+                      type === "socks" && value.node.kernel_type === "singbox"
+                    }
+                  >
+                    TLS
+                  </option>
                   {["vless", "trojan"].includes(type) && (
                     <option
                       value="reality"
-                      disabled={value.tls.fingerprint === "qq"}
+                      disabled={
+                        value.tls.fingerprint === "qq" ||
+                        Boolean(value.transport.extra.downloadSettings)
+                      }
                     >
                       Reality
                     </option>
@@ -521,6 +627,7 @@ export function ProtocolEditor({
                     !value.tls.enabled ||
                     realityEnabled ||
                     value.tls.ech.enabled ||
+                    strictXhttp ||
                     type === "naive"
                   }
                   onChange={(event) => tls({ insecure: event.target.checked })}
@@ -608,7 +715,12 @@ export function ProtocolEditor({
                               checked={value.tls.alpn.includes(alpn)}
                               disabled={
                                 type === "naive" ||
-                                (value.transport.kind === "h2" && alpn !== "h2")
+                                (xrayHysteria &&
+                                  alpn !== "h3" &&
+                                  !value.tls.alpn.includes(alpn)) ||
+                                ((value.transport.kind === "h2" ||
+                                  strictXhttp) &&
+                                  alpn !== "h2")
                               }
                               onChange={(event) =>
                                 tls({
@@ -631,13 +743,17 @@ export function ProtocolEditor({
             )}
           </>
         )}
-        {["vmess", "vless", "trojan", "anytls"].includes(type) && (
+        {echProtocols.includes(type) && (
           <div className="stack">
             <label className="check-row">
               <input
                 type="checkbox"
                 checked={value.tls.ech.enabled}
-                disabled={value.tls.fingerprint === "qq"}
+                disabled={
+                  (xrayHysteria && !value.tls.ech.enabled) ||
+                  value.tls.fingerprint === "qq" ||
+                  (value.transport.kind === "xhttp" && type !== "vless")
+                }
                 onChange={(event) => {
                   const enabled = event.target.checked;
                   if (enabled) setRealityEnabled(false);
@@ -689,20 +805,13 @@ export function ProtocolEditor({
                 onChange={(event) => {
                   const kind = event.target
                     .value as ProtocolSettings["transport"]["kind"];
-                  onChange({
-                    ...value,
-                    transport: { ...defaultProtocolSettings.transport, kind },
-                    flow: kind === "tcp" ? value.flow : "",
-                    ...(kind === "h2"
-                      ? {
-                          node: { ...value.node, kernel_type: "singbox" },
-                          tls: { ...value.tls, enabled: true, alpn: ["h2"] },
-                          encryption: structuredClone(
-                            defaultProtocolSettings.encryption,
-                          ),
-                        }
-                      : {}),
-                  });
+                  onChange(
+                    changeTransport(
+                      value,
+                      kind,
+                      type !== "vless" || realityEnabled,
+                    ),
+                  );
                 }}
               >
                 <option value="tcp">TCP</option>
@@ -712,13 +821,26 @@ export function ProtocolEditor({
                 <option value="grpc" disabled={realityEnabled}>
                   gRPC
                 </option>
-                <option value="h2" disabled={realityEnabled}>
+                <option
+                  value="h2"
+                  disabled={
+                    realityEnabled ||
+                    (managedKernel && value.node.kernel_type === "xray")
+                  }
+                >
                   HTTP/2
                 </option>
                 <option value="httpupgrade" disabled={realityEnabled}>
                   HTTPUpgrade
                 </option>
-                <option value="xhttp">XHTTP</option>
+                <option
+                  value="xhttp"
+                  disabled={
+                    managedKernel && value.node.kernel_type === "singbox"
+                  }
+                >
+                  XHTTP
+                </option>
               </select>
             </Field>
             {["ws", "httpupgrade", "xhttp", "h2"].includes(
@@ -883,7 +1005,9 @@ export function ProtocolEditor({
                 <select
                   value={value.flow}
                   disabled={
-                    !value.tls.enabled || value.transport.kind !== "tcp"
+                    !value.tls.enabled ||
+                    value.transport.kind !== "tcp" ||
+                    value.multiplex.enabled
                   }
                   onChange={(event) =>
                     onChange({
@@ -905,10 +1029,15 @@ export function ProtocolEditor({
               <input
                 type="checkbox"
                 checked={value.encryption.enabled}
+                disabled={!canUseEncryption && !value.encryption.enabled}
                 onChange={(event) => {
                   setNotice("");
                   onChange({
                     ...value,
+                    ...(event.target.checked &&
+                    value.node.kernel_type === "singbox"
+                      ? { node: { ...value.node, kernel_type: "xray" } }
+                      : {}),
                     encryption: {
                       enabled: event.target.checked,
                       encryption: "",
@@ -1011,11 +1140,17 @@ export function ProtocolEditor({
           <MultiplexFields
             value={value.multiplex}
             onChange={(multiplex) => onChange({ ...value, multiplex })}
-            disabled={disabled}
+            disabled={disabled || !canUseMux}
           />
         )}
         {type === "hysteria2" && (
           <>
+            {xrayHysteria && (
+              <p className="tiny muted">
+                Xboard-node 的 Xray Hysteria2 入站使用
+                h3，支持基础协议和端口跳跃。
+              </p>
+            )}
             <div className="form-grid">
               <Field
                 label="Hysteria2 公网跳跃端口"
@@ -1113,6 +1248,7 @@ export function ProtocolEditor({
               <input
                 type="checkbox"
                 checked={value.hysteria2.obfs.enabled}
+                disabled={xrayHysteria && !value.hysteria2.obfs.enabled}
                 onChange={(event) =>
                   onChange({
                     ...value,

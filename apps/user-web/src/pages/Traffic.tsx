@@ -1,47 +1,10 @@
 import "./UserPages.css";
 import { TableHelp } from "./TableHelp";
-import { useState } from "react";
-import {
-  USER,
-  type UserTrafficLog,
-  type TrafficResetEvent,
-  type UserProfile,
-} from "@xboard/api-client";
-import {
-  useQuery,
-  Panel,
-  Button,
-  Badge,
-  QueryState,
-  Pager,
-  bytes,
-  dateUtc,
-  resetPolicyNames,
-  resetPolicyDescriptions,
-  resetSourceNames,
-} from "@xboard/ui";
+import { USER, type UserTrafficLog } from "@xboard/api-client";
+import { useQuery, Panel, QueryState } from "@xboard/ui";
 
-export function Traffic({
-  user,
-  onChange,
-}: {
-  user: UserProfile;
-  onChange: () => Promise<void>;
-}) {
-  const [page, setPage] = useState(1);
-  const history = useQuery<TrafficResetEvent[]>(
-    USER + "/traffic/resetLogs?page=" + page,
-  );
+export function Traffic() {
   const daily = useQuery<UserTrafficLog[]>(USER + "/stat/getTrafficLog");
-  const used = user.u + user.d;
-  const policy = user.plan_id
-    ? resetPolicyNames[user.reset_traffic_method]
-    : "未订阅";
-  const noAutomaticReset =
-    !user.plan_id ||
-    user.expired_at === null ||
-    user.expired_at <= Date.now() / 1000 ||
-    user.reset_traffic_method === "never";
   return (
     <div className="user-page user-traffic">
       <Panel className="user-traffic-panel">
@@ -111,120 +74,6 @@ export function Traffic({
           </div>
         </QueryState>
       </Panel>
-      <details className="user-traffic-history section-gap">
-        <summary>当前周期与重置记录</summary>
-        <Panel
-          title="当前周期"
-          className="section-gap"
-          action={
-            <Button
-              variant="secondary"
-              onClick={() => {
-                daily.reload();
-                history.reload();
-                void onChange();
-              }}
-            >
-              刷新流量记录
-            </Button>
-          }
-        >
-          <dl className="user-summary">
-            <div>
-              <dt>本周期上传</dt>
-              <dd>{bytes(user.u)}</dd>
-            </div>
-            <div>
-              <dt>本周期下载</dt>
-              <dd>{bytes(user.d)}</dd>
-            </div>
-            <div>
-              <dt>剩余流量</dt>
-              <dd>{bytes(Math.max(0, user.transfer_enable - used))}</dd>
-            </div>
-            <div>
-              <dt>套餐总量</dt>
-              <dd>{bytes(user.transfer_enable)}</dd>
-            </div>
-          </dl>
-        </Panel>
-        <Panel title="当前重置安排" className="section-gap">
-          <dl className="detail-list">
-            <div>
-              <dt>生效策略</dt>
-              <dd>{policy}</dd>
-            </div>
-            <div>
-              <dt>下次自动重置（UTC）</dt>
-              <dd>
-                {noAutomaticReset
-                  ? "无自动重置计划"
-                  : dateUtc(user.next_reset_at)}
-              </dd>
-            </div>
-          </dl>
-          <p className="tiny muted section-gap">
-            {user.plan_id
-              ? user.expired_at === null
-                ? "当前为不限时套餐，不进行自动流量重置。"
-                : resetPolicyDescriptions[user.reset_traffic_method]
-              : "开通套餐后，这里会显示生效的流量重置策略。"}
-          </p>
-        </Panel>
-        <Panel title="重置历史" className="section-gap">
-          <QueryState
-            loading={history.loading}
-            error={history.error}
-            retry={history.reload}
-          >
-            {history.data?.length ? (
-              <div className="table-scroll">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>重置时间（UTC）</th>
-                      <th>来源</th>
-                      <th>重置前上传</th>
-                      <th>重置前下载</th>
-                      <th>当时策略</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {history.data.map((event) => (
-                      <tr key={event.id}>
-                        <td>{dateUtc(event.created_at)}</td>
-                        <td>
-                          <Badge
-                            tone={
-                              event.source === "cron"
-                                ? "green"
-                                : event.source === "admin"
-                                  ? "amber"
-                                  : "neutral"
-                            }
-                          >
-                            {resetSourceNames[event.source]}
-                          </Badge>
-                        </td>
-                        <td>{bytes(event.used_upload)}</td>
-                        <td>{bytes(event.used_download)}</td>
-                        <td>{resetPolicyNames[event.reset_policy]}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <p className="muted">暂无重置记录</p>
-            )}
-            <Pager
-              page={page}
-              count={history.data?.length ?? 0}
-              onChange={setPage}
-            />
-          </QueryState>
-        </Panel>
-      </details>
     </div>
   );
 }

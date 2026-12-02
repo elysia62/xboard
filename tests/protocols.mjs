@@ -217,7 +217,7 @@ try {
     await request(nodePath(4, "config"), nodeToken)
   ).json();
   assert.equal(tuicConfig.congestion_control, tuic.congestion_control);
-  assert.equal(tuicConfig.udp_relay_mode, "quic");
+  assert.equal(tuicConfig.udp_relay_mode, undefined);
   const realNode = node(5, "vless", {
     tls: {
       enabled: true,

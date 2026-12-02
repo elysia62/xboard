@@ -20,7 +20,9 @@ const render = (hysteria2, format = "sing_box", protocol = "hysteria2") =>
       JSON.stringify({
         credential: "550e8400-e29b-41d4-a716-446655440000",
         format,
-        nodes: [{ ...base, id: 1, protocol, tls: { enabled: true }, hysteria2 }],
+        nodes: [
+          { ...base, id: 1, protocol, tls: { enabled: true }, hysteria2 },
+        ],
       }),
     ),
   );
@@ -102,7 +104,7 @@ for (const interval of [5, 30, 86400]) {
   const sing = JSON.parse(render(input).content).outbounds.find(
     (n) => n.type === "hysteria2",
   );
-  assert.deepEqual(sing.server_ports, ["1", "20000:21000", "65535"]);
+  assert.deepEqual(sing.server_ports, ["1:1", "20000:21000", "65535:65535"]);
   assert.equal(sing.hop_interval, `${interval}s`);
   assert.equal(sing.server_port, undefined);
   const clash = JSON.parse(render(input, "clash").content).proxies[0];

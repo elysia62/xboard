@@ -857,7 +857,6 @@ export function Shell({
   const [error, setError] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
-  const [fullscreen, setFullscreen] = useState(false);
   const [groupsOpen, setGroupsOpen] = useState<Record<string, boolean>>({});
   const mediaQuery = admin ? "(max-width: 767px)" : "(max-width: 950px)";
   const [mobile, setMobile] = useState(() => matchMedia(mediaQuery).matches);
@@ -962,11 +961,6 @@ export function Shell({
   useEffect(() => {
     document.title = `${title} ${admin ? "·" : "|"} ${site.data?.site_name || "Xboard"}`;
   }, [admin, title, site.data?.site_name]);
-  useEffect(() => {
-    const sync = () => setFullscreen(!!document.fullscreenElement);
-    document.addEventListener("fullscreenchange", sync);
-    return () => document.removeEventListener("fullscreenchange", sync);
-  }, []);
   useEffect(() => {
     document.getElementById("main-content")?.scrollTo({ top: 0 });
   }, [path]);
@@ -1252,36 +1246,6 @@ export function Shell({
           </div>
           <div className="topbar-right">
             <ThemeSwitch user={!admin} />
-            {!admin && (
-              <button
-                className="icon-button fullscreen-switch"
-                type="button"
-                aria-label={fullscreen ? "退出全屏" : "全屏"}
-                title={fullscreen ? "退出全屏" : "全屏"}
-                onClick={() => {
-                  const action = document.fullscreenElement
-                    ? document.exitFullscreen()
-                    : document.documentElement.requestFullscreen();
-                  void action.catch(() => setError("浏览器不支持全屏显示"));
-                }}
-              >
-                <svg
-                  viewBox="0 0 1024 1024"
-                  width="18"
-                  height="18"
-                  fill="currentColor"
-                  aria-hidden="true"
-                >
-                  <path
-                    d={
-                      fullscreen
-                        ? userControlPaths.fullscreenExit
-                        : userControlPaths.fullscreen
-                    }
-                  />
-                </svg>
-              </button>
-            )}
             <button
               ref={accountTrigger}
               type="button"

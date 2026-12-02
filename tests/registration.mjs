@@ -18,6 +18,10 @@ async function api(path, data, expected = 200, uid = 0) {
   return response.ok ? body.data : body.error;
 }
 try {
+  assert.equal(
+    (await api(A + "/config/fetch", undefined, 200, 1)).reset_traffic_method,
+    "first_day_month",
+  );
   let config = {
     site_name: "Registration",
     registration_open: true,
@@ -36,6 +40,20 @@ try {
   const count = async (table) =>
     (await one(`SELECT COUNT(*) AS n FROM ${table}`)).n;
   const publicConfig = () => api("/api/v1/guest/comm/config");
+  await Promise.all([
+    api(A + "/config/save", { site_description: "同时编辑的站点说明" }, 200, 1),
+    api(A + "/config/save", { site_name: "并发修改名称" }, 200, 1),
+  ]);
+  const concurrent = await api(A + "/config/fetch", undefined, 200, 1);
+  assert.equal(concurrent.site_name, "并发修改名称");
+  assert.equal(concurrent.site_description, "同时编辑的站点说明");
+  for (const incomplete of [
+    {},
+    { email_whitelist_enable: true },
+    { email_whitelist_suffix: ["example.test"] },
+    { unknown: true },
+  ])
+    await api(A + "/config/save", incomplete, 422, 1);
   await save({ site_description: "  浏览器登录说明  " });
   assert.equal((await publicConfig()).site_description, "浏览器登录说明");
   assert.equal(

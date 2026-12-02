@@ -138,6 +138,7 @@ try {
 
   await create("SOCKS TLS", "tls-socks.example.test");
   await selectType("socks");
+  await field("安全性").selectOption("tls");
   await field("服务器名称指示(SNI)").fill("tls-socks.example.test");
   await save();
   await create("HTTP plain", "http.example.test");

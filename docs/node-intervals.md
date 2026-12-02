@@ -1,13 +1,13 @@
 # 节点同步间隔
 
-管理端「系统设置 → 节点同步」可以配置上报和拉取间隔。配置名沿用固定 Xboard 参考版本的 `server_push_interval` / `server_pull_interval`；现有站点不需要数据库迁移，未设置时均为 120 秒；已明确保存的间隔继续生效。原版 Xboard 参考版本默认均为 60 秒，此处按当前部署要求调整。
+管理端「系统设置 → 节点配置」可以配置上报和拉取间隔。配置名沿用固定 Xboard 参考版本的 `server_push_interval` / `server_pull_interval`。默认间隔均为 120 秒。原版 Xboard 参考版本默认均为 60 秒，此处按当前部署要求调整。
 
 | 管理配置               |   默认 | 可保存范围      | 节点 `base_config` 字段 |
 | ---------------------- | -----: | --------------- | ----------------------- |
 | `server_push_interval` | 120 秒 | 整数 30–120 秒  | `push_interval`         |
 | `server_pull_interval` | 120 秒 | 整数 30–3600 秒 | `pull_interval`         |
 
-配置通过管理员 `GET /api/v2/admin/config/fetch` 读取、`POST /api/v2/admin/config/save` 保存；与站点名和注册策略一起提交。老客户端省略这两个字段时保留已有值，字符串、小数和越界值返回 422，不写配置。普通用户不能读写管理配置。
+配置通过管理员 `GET /api/v2/admin/config/fetch` 读取、`POST /api/v2/admin/config/save` 保存。界面在输入停顿后逐项保存，字符串、小数和越界值返回 422。普通用户不能读写管理配置。
 
 V1 UniProxy / V2 的 config、机器 nodes 和 WebSocket `sync.config` 共用这些设置。修改后旧配置 ETag 失效，下一次拉取返回新间隔；不批量改写每个节点，也不轮换用户或节点凭据。节点程序需要实际遵循下发参数；面板无法强制远端计时器刷新，重启或再次拉取的行为需按所用发行版验收。
 

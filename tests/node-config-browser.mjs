@@ -45,6 +45,7 @@ try {
   await page.goto(server.origin + "/admin/servers");
   await button("添加节点").click();
   await page.getByLabel("协议类型", { exact: true }).selectOption("vless");
+  await page.getByLabel("安全性", { exact: true }).selectOption("tls");
   await page.locator('[name="name"]').fill(name);
   await page.locator('[name="host"]').fill("node.example.test");
   await page.getByText("高级设置", { exact: true }).click();

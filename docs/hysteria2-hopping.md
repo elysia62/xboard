@@ -29,12 +29,14 @@
 
 ## 客户端格式
 
-| 输出                                                              | 端口与间隔                                                    | 边界                                                        |
-| ----------------------------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------- |
-| Clash / Mihomo                                                    | `ports: "443,20000-21000"`、`hop-interval: 30`                | 支持当前 Mihomo；旧 Clash 核心的 Hysteria2 能力不在支持范围 |
-| Sing-box                                                          | `server_ports: ["443", "20000:21000"]`、`hop_interval: "30s"` | 省略互斥的 `server_port`；字段自 Sing-box 1.11 提供         |
-| 通用 Base64 URI                                                   | `hysteria2://凭据@主机:443,20000-21000?...`                   | 仅固定默认 30 秒；IPv6 主机使用方括号                       |
-| Stash、Shadowrocket、Surge、Surfboard、Quantumult X、Loon、SIP008 | 过滤启用跳跃的节点                                            | 不猜测客户端私有字段，也不降级为单端口                      |
+| 输出                                                              | 端口与间隔                                                        | 边界                                                        |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------- |
+| Clash / Mihomo                                                    | `ports: "443,20000-21000"`、`hop-interval: 30`                    | 支持当前 Mihomo；旧 Clash 核心的 Hysteria2 能力不在支持范围 |
+| Sing-box                                                          | `server_ports: ["443:443", "20000:21000"]`、`hop_interval: "30s"` | 省略互斥的 `server_port`；字段自 Sing-box 1.11 提供         |
+| 通用 Base64 URI                                                   | `hysteria2://凭据@主机:443,20000-21000?...`                       | 仅固定默认 30 秒；IPv6 主机使用方括号                       |
+| Stash、Shadowrocket、Surge、Surfboard、Quantumult X、Loon、SIP008 | 过滤启用跳跃的节点                                                | 不猜测客户端私有字段，也不降级为单端口                      |
+
+Sing-box 1.14.6 要求 `server_ports` 的每个元素都有起止边界，例 `443:443`。裸单端口 `"443"` 会让官方 `sing-box check` 报 `bad port range: 443`。Mihomo 与 URI 仍按各自语法输出 `443`。[Sing-box Hysteria2 客户端](https://github.com/SagerNet/sing-quic/blob/6fa4bb84d0bd/hysteria2/client.go#L141-L148)
 
 原生配置字段依据 [Mihomo Hysteria2](https://wiki.metacubex.one/en/config/proxies/hysteria2/) 和 [Sing-box Hysteria2](https://sing-box.sagernet.org/configuration/outbound/hysteria2/)。[官方 URI 规范](https://v2.hysteria.network/docs/developers/URI-Scheme/) 允许多端口地址，但没有跳跃间隔参数，因此非默认间隔无法用通用 URI 保真表达；此时生成器返回跳过警告。带宽仍沿用现有原生配置能力，URI 不携带带宽参数。
 
@@ -50,4 +52,4 @@
 
 `bun run test:hysteria2-hopping-contracts` 对照 45 组 TypeScript/WASM 输入，并检查格式过滤、IPv6 URI、端口与间隔输出及其它九种协议拒绝跳跃参数。`bun run test:hysteria2-hopping` 验证保存、用户组隔离、父子继承、监听端口分离、无可用节点报错、修改后 ETag 变化和关闭跳跃。`bun run test:import` 包含真实导出、显式范围、冲突与 17 组严格拒绝用例；`bun run test:clients` 添加原生端口跳跃配置解析 fixture。
 
-本轮 Rust 共 63 项测试与 Clippy 通过，新增三个 Rust 测试覆盖范围、输出和格式边界；45 组合同与实际 WASM fixture 断言通过。API 与导入 SQL 已用编译后的 Worker、实际 WASM 和 Node SQLite/Map 适配器验证。该环境无法监听本地端口，因此未完成 workerd/D1、浏览器交互、官方客户端解析器及实际多端口 UDP 跳跃通信验收；不能将这些离线断言称为公网或原生客户端互通验证。
+共享 WASM 通过 Rust、45 组 TypeScript/WASM 输入、workerd/D1 及严格导入验证。官方 Sing-box 1.14.6 与 Mihomo 1.19.34 均通过原生配置检查。运行 `bun run test:loopback` 时，两种客户端各以 5 秒间隔连接临时 Hysteria2 服务。回环 UDP 转发器记录同一客户端至少使用两个不同端口，并通过 TCP 和 UDP 回显验证切换后的双向传输。公网端口映射与防火墙由节点部署设置。

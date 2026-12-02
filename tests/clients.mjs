@@ -40,7 +40,9 @@ try {
     tls: {
       enabled: protocol !== "shadowsocks",
       server_name: "example.test",
-      fingerprint: "chrome",
+      fingerprint: ["vless", "trojan", "vmess"].includes(protocol)
+        ? "chrome"
+        : "",
     },
     transport: { kind: "tcp" },
     cipher: "aes-128-gcm",
@@ -223,6 +225,7 @@ try {
         JSON.stringify({
           format,
           credential: "550e8400-e29b-41d4-a716-446655440000",
+          user_id: 73,
           nodes: base,
         }),
       ),
@@ -283,7 +286,7 @@ try {
           assert.equal(entries[i].ports, "443,20000-21000");
           assert.equal(entries[i]["hop-interval"], 15);
         } else {
-          assert.deepEqual(entries[i].server_ports, ["443", "20000:21000"]);
+          assert.deepEqual(entries[i].server_ports, ["443:443", "20000:21000"]);
           assert.equal(entries[i].hop_interval, "15s");
           assert.equal(entries[i].server_port, undefined);
         }

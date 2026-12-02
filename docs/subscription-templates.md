@@ -217,7 +217,7 @@ Sing-box TUN 最多一个入站，使用 type: tun、唯一 tag、1–2 个显�
 
 首次安装基线包含上游同名表 `v2_subscribe_templates`，记录 format、source、syntax、enabled、revision 和时间；同格式模板名称唯一，启用状态通过部分唯一索引约束。没有默认业务记录，仅初始化 revisions 元数据。最大 100 份模板；源文本及规范化 UTF-8 JSON 各最多 64 KiB，解析限制见前文，组数 32、规则提供器/规则集各 32、路由规则 1000，组选择 64、分组 include/exclude 各 20 项且每项 100 字节。细分字段有更严格上限，均由 Rust 验证。
 
-每次订阅读取当前用户权限、节点 revision 和模板全局 revision 后，才查 `subscription:v15` KV 缓存。模板新增、编辑、启停、删除均通过 D1 trigger 递增全局 revision。旧 KV 内容自然过期，新的请求不再命中旧版本；权限禁用、令牌轮换仍立即验证 D1。模板内容仅在未命中订阅缓存时读 D1；服务端没有任意 URL 获取行为。`X-Subscription-Template-Revision` 可用于诊断版本，ETag 仍按实际输出内容生成。
+每次订阅读取当前用户权限、节点 revision、模板全局 revision 和协议前缀设置后，才查 `subscription:v16` KV 缓存。启用「在订阅中展示订阅信息」时按请求计算剩余流量、下次重置天数和套餐到期日，复用权限组节点缓存。关键词与协议筛选会显示过滤掉的线路数。SIP008 固定为每条实际线路一个 UUID，使用量由 `bytes_used` 和 `bytes_remaining` 表示。模板新增、编辑、启停、删除均通过 D1 trigger 递增全局 revision。旧 KV 内容自然过期，新的请求不再命中旧版本；权限禁用、令牌轮换仍立即验证 D1。模板内容仅在未命中订阅缓存时读 D1；服务端没有任意 URL 获取行为。`X-Subscription-Template-Revision` 可用于诊断版本，ETag 仍按实际输出内容生成。
 
 一次请求读取权限与后续内容之间仍可能发生管理员修改，已开始的请求允许完成；下一次读取新 revision 的请求会使用新版本。缓存不用于代替鉴权。复杂模板与较多节点增加 WASM CPU 和结果大小，应根据实测使用合适 Workers 计划，不能保证免费计划 10ms 内完成。
 

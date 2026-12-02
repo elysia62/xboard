@@ -24,7 +24,7 @@ ECH 加密 TLS ClientHello 中的内部服务器名称。它仍需要正常的 T
 }
 ```
 
-当前支持 VMess、VLESS、Trojan、AnyTLS。ECH 需要开启 TLS、明确的 SNI 域名、保持证书验证，并且不能与 Reality 同时开启。关闭 ECH 时清空公开配置、查询域名、私钥及私钥路径。SNI、查询域名及生成时的 public name 使用 ASCII 域名（国际化域名先转 Punycode），长度不超过 253 字节，包含至少一个点；IP、空标签和无效连字符会被拒绝。
+当前支持 VMess、VLESS、Trojan、AnyTLS、Hysteria2、TUIC 5 和 HTTPS CONNECT。ECH 需要开启 TLS、明确的 SNI 域名、保持证书验证，并且不能与 Reality 同时开启。关闭 ECH 时清空公开配置、查询域名、私钥及私钥路径。SNI、查询域名及生成时的 public name 使用 ASCII 域名（国际化域名先转 Punycode），长度不超过 253 字节，包含至少一个点；IP、空标签和无效连字符会被拒绝。
 
 公开 `config` 接受 PEM 或标准 Base64 ECHConfigList，保存为规范 PEM；长度最多 16 KiB。Rust 校验整个二进制结构、所有长度、唯一 config ID、`fe0d` 版本、X25519 KEM、公钥、HKDF-SHA256 与 AES-128-GCM / AES-256-GCM / ChaCha20Poly1305 套件。最多 8 项，拒绝未知版本、未知套件、非空扩展和尾随数据；不会以“客户端可能忽略”为由放行不支持的配置。
 
@@ -75,12 +75,15 @@ VLESS 协议层加密与外层 TLS、Reality、传输方式分别配置。`mlkem
 
 ## 订阅能力和验证
 
-| 能力                   | Clash / Mihomo        | Sing-box              | 通用 Base64 URI | 其它专用格式 |
-| ---------------------- | --------------------- | --------------------- | --------------- | ------------ |
-| 四协议静态 ECH         | 原生字段              | 原生字段              | 跳过            | 跳过         |
-| 四协议 DNS ECH         | 有匹配 DNS 模板时生成 | 有匹配 DNS 模板时生成 | 跳过            | 跳过         |
-| VLESS Encryption       | 原生字段              | 跳过                  | 保留 encryption | 跳过         |
-| ECH + VLESS Encryption | 原生字段              | 跳过                  | 跳过            | 跳过         |
+| 能力                                         | Clash / Mihomo                  | Sing-box                        | 通用 Base64 URI | 其它专用格式 |
+| -------------------------------------------- | ------------------------------- | ------------------------------- | --------------- | ------------ |
+| VMess/VLESS/Trojan/AnyTLS/Hysteria2 静态 ECH | 原生字段                        | 原生字段                        | 跳过            | 跳过         |
+| TUIC 5、HTTPS CONNECT 静态 ECH               | 跳过                            | 原生字段                        | 跳过            | 跳过         |
+| DNS ECH                                      | 上述支持协议须有可用的 DNS 模板 | 上述支持协议须有可用的 DNS 模板 | 跳过            | 跳过         |
+| VLESS Encryption                             | 原生字段                        | 跳过                            | 保留 encryption | 跳过         |
+| ECH + VLESS Encryption                       | 原生字段                        | 跳过                            | 跳过            | 跳过         |
+
+Mihomo 的 HTTP 出站没有 ECH 参数。TUIC 的出站构造器会解析 ECH 设置，但拨号时没有应用这些参数。Naive/Cronet 的反向测试使用同时对内部域名和公开域名有效的证书，关闭服务端 ECH 后仍有 TCP 数据到达回显端，面板因此拒绝 Naive 与 ECH 的组合。[Mihomo HTTP](https://github.com/MetaCubeX/mihomo/blob/v1.19.34/adapter/outbound/http.go) · [Mihomo TUIC](https://github.com/MetaCubeX/mihomo/blob/v1.19.34/adapter/outbound/tuic.go) · [Sing-box Naive 的 ECH 选项](https://github.com/SagerNet/sing-box/blob/v1.14.6/protocol/naive/outbound.go#L149-L205)
 
 跳过表示本项目没有经验证的等价输出，不代表所有客户端产品都无法支持。没有兼容节点时 API 返回 422，浏览器显示空状态，不能生成降级为直连或未加密的配置。
 
@@ -91,6 +94,6 @@ export MIHOMO_BIN=/absolute/path/to/mihomo
 bun run test:advanced-tls-clients
 ```
 
-真实 WASM 与官方内核通过 24 组本机 TCP/UDP 通信、2 组 ECH 拒绝和 1 组混合密钥错序拒绝测试。覆盖四种协议的静态 ECH、Chrome 指纹 ECH、本地 HTTPS DNS 记录、VLESS 三种外观与两种恢复模式，以及 ECH 和 VLESS 组合。Mihomo 在 2 对密钥时验证客户端单侧填充，在 3 对时验证服务端单侧填充，在 8 对时验证两端独立填充和末段延迟。纯 ML-KEM-768 与 X25519 / ML-KEM-768 / X25519 混合链均通过真实通信。7 组 0-RTT 重连的回显端均在客户端收到服务端响应前读到应用数据。
+真实 WASM 与官方内核通过 28 组本机通信、6 组 ECH 拒绝和 1 组混合密钥错序拒绝测试。七种协议均验证静态 ECH。HTTPS CONNECT 检查 TCP，其余检查 TCP 和 UDP。另覆盖 Chrome 指纹 ECH、本地 HTTPS DNS 记录、VLESS 三种外观与两种恢复模式，以及 ECH 和 VLESS 组合。Mihomo 在 2 对密钥时验证客户端单侧填充，在 3 对时验证服务端单侧填充，在 8 对时验证两端独立填充和末段延迟。纯 ML-KEM-768 与 X25519 / ML-KEM-768 / X25519 混合链均通过真实通信。7 组 0-RTT 重连的回显端均在客户端收到服务端响应前读到应用数据。
 
 所有监听、DNS 请求和目的地址限定 `127.0.0.1`，证书和凭据临时生成；客户端显式信任临时证书，证书验证始终开启。测试不会连接公网代理、修改系统 TUN 或发送真实邮件。真实节点端需要支持相应功能，本机验证不能替代具体 Xboard-Node/XrayR 版本、公网 DNS 或 CDN 的部署联调。

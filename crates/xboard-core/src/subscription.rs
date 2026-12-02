@@ -24,8 +24,14 @@ fn label(n: &Node) -> String {
         })
         .collect::<String>()
         .replace("//", " ");
-    let name = sanitized.trim();
-    format!("{} ({})", if name.is_empty() { "Node" } else { name }, n.id)
+    let name = match sanitized.trim() {
+        "" => "Node",
+        name => name,
+    };
+    if n.information_row {
+        return format!("{}{name}", n.display_prefix);
+    }
+    format!("{}{name} ({})", n.display_prefix, n.id)
 }
 fn authority(n: &Node) -> String {
     if n.host.contains(':') {
@@ -74,11 +80,17 @@ fn validate(n: &Node) -> CoreResult<()> {
             || !n.tls.reality_public_key.is_empty()
             || !matches!(
                 n.protocol,
-                Protocol::Vmess | Protocol::Vless | Protocol::Trojan | Protocol::Anytls
+                Protocol::Vmess
+                    | Protocol::Vless
+                    | Protocol::Trojan
+                    | Protocol::Anytls
+                    | Protocol::Hysteria2
+                    | Protocol::Tuic
+                    | Protocol::Http
             )
             || !crate::advanced_tls::domain_name(&n.tls.server_name)
         {
-            return Err("ECH requires VMess/VLESS/Trojan/AnyTLS, verified TLS, an explicit SNI DNS name and no Reality".into());
+            return Err("ECH requires a supported protocol, verified TLS, an explicit SNI DNS name and no Reality".into());
         }
         if !n.tls.ech.query_server_name.is_empty()
             && !crate::advanced_tls::domain_name(&n.tls.ech.query_server_name)
@@ -106,14 +118,14 @@ fn validate(n: &Node) -> CoreResult<()> {
     {
         return Err("Unsupported TLS fingerprint".into());
     }
-    if matches!(n.tls.fingerprint.as_str(), "ios" | "qq")
+    if !n.tls.fingerprint.is_empty()
         && (!n.tls.enabled
             || !matches!(
                 n.protocol,
                 Protocol::Vmess | Protocol::Vless | Protocol::Trojan | Protocol::Anytls
             ))
     {
-        return Err("iOS and QQ fingerprints require TLS on VMess, VLESS, Trojan or AnyTLS".into());
+        return Err("TLS fingerprints require TLS on VMess, VLESS, Trojan or AnyTLS".into());
     }
     if n.tls.fingerprint == "qq" && (n.tls.ech.enabled || !n.tls.reality_public_key.is_empty()) {
         return Err("The QQ TLS fingerprint is incompatible with ECH and Reality".into());
@@ -501,6 +513,16 @@ fn supported(format: Format, n: &Node) -> bool {
     if format == Format::Shadowsocks {
         return crate::sip008::supported(n);
     }
+    if n.tls.ech.enabled {
+        // Mihomo's HTTP outbound has no ECH option. Its TUIC outbound parses
+        // ech-opts without applying them to the QUIC dialer's TLS configuration.
+        if matches!(n.protocol, Protocol::Http | Protocol::Tuic) && format != Format::SingBox {
+            return false;
+        }
+        if !matches!(format, Format::Clash | Format::SingBox) {
+            return false;
+        }
+    }
     if matches!(n.protocol, Protocol::Socks | Protocol::Http) {
         let independent_sni =
             !n.tls.server_name.is_empty() && !n.tls.server_name.eq_ignore_ascii_case(&n.host);
@@ -538,9 +560,6 @@ fn supported(format: Format, n: &Node) -> bool {
         return false;
     }
     if n.sip003.enabled && !matches!(format, Format::Clash | Format::SingBox | Format::Base64) {
-        return false;
-    }
-    if n.tls.ech.enabled && !matches!(format, Format::Clash | Format::SingBox) {
         return false;
     }
     if n.encryption != "none" && !matches!(format, Format::Clash | Format::Base64) {
@@ -652,6 +671,7 @@ pub fn render(mut input: SubscriptionInput) -> CoreResult<SubscriptionOutput> {
     }
     let mut selected = Vec::new();
     let mut warnings = Vec::new();
+    let mut filtered = 0;
     for node in &mut input.nodes {
         node.transport.extra = crate::xhttp::normalize_extra(&node.transport.extra)?;
     }
@@ -672,6 +692,7 @@ pub fn render(mut input: SubscriptionInput) -> CoreResult<SubscriptionOutput> {
                 .iter()
                 .any(|v| haystack.contains(&v.to_lowercase()))
         {
+            filtered += 1;
             continue;
         }
         let ech_dns_supported = !n.tls.ech.enabled
@@ -701,6 +722,11 @@ pub fn render(mut input: SubscriptionInput) -> CoreResult<SubscriptionOutput> {
                 _ => false,
             };
         if supported(input.format, n) && ech_dns_supported {
+            if n.protocol == Protocol::Naive
+                && !(1..=9_007_199_254_740_991).contains(&input.user_id)
+            {
+                return Err("Naive authentication requires a positive user ID".into());
+            }
             selected.push(n);
         } else {
             warnings.push(if n.transport.kind == "h2" && input.format == Format::Clash && n.protocol == Protocol::Vless {
@@ -720,6 +746,52 @@ pub fn render(mut input: SubscriptionInput) -> CoreResult<SubscriptionOutput> {
             count: 0,
             warnings,
         });
+    }
+    let real_count = selected.len();
+    if input.information_labels.len() > 3
+        || input
+            .information_labels
+            .iter()
+            .any(|s| s.len() > 192 || s.chars().any(char::is_control))
+    {
+        return Err("Invalid subscription information".into());
+    }
+    // SIP008 exposes usage in the envelope and requires a unique persistent
+    // UUID for every real server. Other formats can display informational rows.
+    if filtered > 0 && input.format != Format::Shadowsocks {
+        input
+            .information_labels
+            .push(format!("过滤掉{filtered}条线路"));
+    }
+    let mut presented = Vec::new();
+    if input.show_protocol
+        || (!input.information_labels.is_empty() && input.format != Format::Shadowsocks)
+    {
+        if input.format != Format::Shadowsocks {
+            for title in &input.information_labels {
+                let mut node = (*selected[0]).clone();
+                node.name.clone_from(title);
+                node.information_row = true;
+                presented.push(node);
+            }
+        }
+        presented.extend(selected.iter().map(|node| (**node).clone()));
+        if input.show_protocol {
+            for node in &mut presented {
+                node.display_prefix = match node.protocol {
+                    Protocol::Vless => "[vless]",
+                    Protocol::Vmess => "[vmess]",
+                    Protocol::Trojan => "[trojan]",
+                    Protocol::Shadowsocks => "[ss]",
+                    Protocol::Tuic => "[tuic]",
+                    Protocol::Socks => "[socks]",
+                    Protocol::Anytls => "[anytls]",
+                    Protocol::Hysteria2 => "[Hy2]",
+                    Protocol::Http | Protocol::Naive => "",
+                };
+            }
+        }
+        selected = presented.iter().collect();
     }
     let content = match input.format {
         Format::Shadowsocks => crate::sip008::render(&selected, c)?,
@@ -760,7 +832,7 @@ pub fn render(mut input: SubscriptionInput) -> CoreResult<SubscriptionOutput> {
                     } else if input.format == Format::Clash {
                         clash(n, c)
                     } else {
-                        singbox(n, c)
+                        singbox(n, c, input.user_id)
                     }
                 })
                 .collect();
@@ -809,9 +881,9 @@ pub fn render(mut input: SubscriptionInput) -> CoreResult<SubscriptionOutput> {
                 .iter()
                 .map(|n| {
                     if input.format == Format::Shadowrocket {
-                        shadowrocket(n, c)
+                        shadowrocket(n, c, input.user_id)
                     } else {
-                        uri(n, c)
+                        uri(n, c, input.user_id)
                     }
                 })
                 .collect::<Vec<_>>()
@@ -834,7 +906,7 @@ pub fn render(mut input: SubscriptionInput) -> CoreResult<SubscriptionOutput> {
             _ => "text/plain",
         }
         .into(),
-        count: selected.len(),
+        count: real_count,
         warnings,
     })
 }
@@ -1032,7 +1104,7 @@ fn clash(n: &Node, c: &str) -> Value {
     v
 }
 
-fn singbox(n: &Node, c: &str) -> Value {
+fn singbox(n: &Node, c: &str, user_id: u64) -> Value {
     let mut v = json!({"tag":label(n),"type":n.protocol,"server":n.host,"server_port":n.port});
     if n.multiplex.enabled {
         v["multiplex"] = crate::multiplex::outbound(&n.multiplex, false);
@@ -1067,7 +1139,7 @@ fn singbox(n: &Node, c: &str) -> Value {
         v["password"] = json!(password(n, c));
     }
     if n.protocol == Protocol::Naive {
-        v["username"] = json!(c);
+        v["username"] = json!(user_id.to_string());
     }
     if n.protocol == Protocol::Shadowsocks {
         v["method"] = json!(n.cipher);
@@ -1248,7 +1320,7 @@ fn loon(n: &Node, c: &str) -> String {
     }
     out
 }
-fn shadowrocket(n: &Node, c: &str) -> String {
+fn shadowrocket(n: &Node, c: &str, user_id: u64) -> String {
     if n.protocol == Protocol::Socks {
         return format!(
             "socks://{}?method=auto#{}",
@@ -1273,7 +1345,7 @@ fn shadowrocket(n: &Node, c: &str) -> String {
             encode(&label(n))
         );
     }
-    let mut value = uri(n, c);
+    let mut value = uri(n, c, user_id);
     if n.protocol == Protocol::Hysteria2 {
         // Shadowrocket's native URI accepts bandwidth while the generic Hy2 specification does not.
         let suffix = format!(
@@ -1432,7 +1504,7 @@ fn quantumult(n: &Node, c: &str) -> String {
     )
 }
 
-fn uri(n: &Node, c: &str) -> String {
+fn uri(n: &Node, c: &str, user_id: u64) -> String {
     if matches!(n.protocol, Protocol::Socks | Protocol::Http) {
         let kind = if n.protocol == Protocol::Socks {
             "socks"
@@ -1465,9 +1537,7 @@ fn uri(n: &Node, c: &str) -> String {
     }
     if n.protocol == Protocol::Naive {
         return format!(
-            "naive+https://{}:{}@{}#{}",
-            encode(c),
-            encode(c),
+            "naive+https://{user_id}:{c}@{}#{}",
             authority(n),
             encode(&label(n))
         );
@@ -1643,7 +1713,10 @@ mod tests {
         SubscriptionInput {
             format,
             credential: "550e8400-e29b-41d4-a716-446655440000".into(),
+            user_id: 47,
             nodes: vec![Node {
+                display_prefix: "",
+                information_row: false,
                 multiplex: Default::default(),
                 id: 1,
                 subscription_id: String::new(),
@@ -1668,6 +1741,8 @@ mod tests {
                 tuic: TuicSettings::default(),
                 anytls: AnytlsSettings::default(),
             }],
+            show_protocol: false,
+            information_labels: vec![],
             include: vec![],
             exclude: vec![],
             types: vec![],
@@ -2055,17 +2130,37 @@ mod tests {
             if format == Format::SingBox {
                 let v: Value = serde_json::from_str(&output.content).unwrap();
                 assert_eq!(v["outbounds"][2]["type"], "naive");
-                assert_eq!(v["outbounds"][2]["username"], v["outbounds"][2]["password"]);
+                assert_eq!(v["outbounds"][2]["username"], "47");
+                assert_eq!(
+                    v["outbounds"][2]["password"],
+                    "550e8400-e29b-41d4-a716-446655440000"
+                );
                 assert!(v["outbounds"][2]["tls"].get("insecure").is_none());
             } else if format == Format::Base64 {
                 assert!(
                     String::from_utf8(STANDARD.decode(output.content).unwrap())
                         .unwrap()
-                        .starts_with("naive+https://")
+                        .starts_with("naive+https://47:550e8400-e29b-41d4-a716-446655440000@")
                 );
             } else {
                 assert_eq!(output.count, 0);
                 assert_eq!(output.warnings.len(), 1);
+            }
+        }
+    }
+    #[test]
+    fn naive_requires_the_node_agent_user_id() {
+        for format in [Format::SingBox, Format::Base64] {
+            let mut test = extended_fixture(format, Protocol::Naive);
+            test.nodes[0].tls = Tls {
+                enabled: true,
+                ..Default::default()
+            };
+            for id in [0, 9_007_199_254_740_992] {
+                test.user_id = id;
+                let error = render(test.clone()).unwrap_err();
+                assert!(error.contains("user ID"));
+                assert!(!error.contains(&test.credential));
             }
         }
     }

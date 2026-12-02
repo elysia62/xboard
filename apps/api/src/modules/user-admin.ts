@@ -1,7 +1,15 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { hash_password } from "@xboard/wasm/worker";
-import { id, resetPolicy, safeInt, userFiltersInput } from "@xboard/contracts";
+import {
+  emailAddress,
+  id,
+  resetPolicy,
+  safeInt,
+  subscriptionUrl,
+  userFiltersInput,
+} from "@xboard/contracts";
+import { reservedAdministratorEmail } from "./bootstrap-admin";
 import type { AppEnv } from "../env";
 import { ApiError, audit, body, db, now, page, queryId } from "../lib";
 
@@ -12,7 +20,7 @@ const adminOnlineCount = `(SELECT COUNT(DISTINCT o.ip) FROM online_device o
    JOIN server_group_members g ON g.server_id=s.id AND g.group_id=u.group_id
    WHERE o.user_id=u.id AND o.seen_at>unixepoch()-180 AND o.seen_at<=unixepoch() AND u.banned=0 AND u.plan_id IS NOT NULL
    AND (u.expired_at IS NULL OR u.expired_at>unixepoch()) AND u.u<u.transfer_enable-u.d)`;
-export const adminUserFields = `u.id,u.email,u.plan_id,u.group_id,
+export const adminUserFields = `u.id,u.email,u.remarks,u.plan_id,u.group_id,
  u.u,u.d,u.transfer_enable,u.expired_at,u.next_reset_at,u.reset_policy AS reset_traffic_method,
  u.reset_day,u.reset_month,u.speed_limit,u.device_limit,u.banned,u.is_admin,
  u.config_version,u.service_generation,u.created_at,u.archived_at,
@@ -83,6 +91,16 @@ export function applyServiceChangeSql(input: string) {
     FROM scheduled WHERE TRUE ON CONFLICT(request_id) DO NOTHING`;
 }
 
+const accountInput = z.strictObject({
+  id,
+  config_version: safeInt.min(1),
+  email: emailAddress,
+  remarks: z
+    .string()
+    .trim()
+    .max(2000)
+    .refine((value) => !value.includes("\0")),
+});
 const banInput = z.strictObject({ id, banned: z.boolean() });
 const serviceInput = z
   .strictObject({
@@ -259,6 +277,43 @@ userAdminRoutes.get("/user/fetch", async (c) => {
     },
   });
 });
+userAdminRoutes.get("/user/subscriptionUrl", async (c) => {
+  const user = await db(c.env).first<{ token: string }>(
+    "SELECT token FROM v2_user WHERE id=? AND archived_at IS NULL",
+    [queryId(c)],
+  );
+  if (!user) throw new ApiError(404, "用户不存在或已归档");
+  const site = c.get("site");
+  c.header("Cache-Control", "private, no-store");
+  return c.json({
+    data: subscriptionUrl(site.api_url, user.token, site.subscribe_path),
+  });
+});
+userAdminRoutes.get("/stat/getStatUser", async (c) => {
+  const userId = queryId(c, "user_id");
+  const { page, page_size } = z
+    .object({
+      page: z.coerce.number().int().min(1).max(1000000).default(1),
+      page_size: z.coerce.number().int().min(1).max(100).default(10),
+    })
+    .parse(c.req.query());
+  const group = "FROM user_traffic_daily WHERE user_id=? GROUP BY day,rate_bps";
+  const d = db(c.env);
+  const [items, count] = await d.batch([
+    d.statement(
+      `SELECT day AS record_at,rate_bps/10000.0 AS server_rate,SUM(raw_u) AS raw_u,SUM(raw_d) AS raw_d,SUM(u) AS u,SUM(d) AS d ${group}
+      ORDER BY day DESC,rate_bps LIMIT ? OFFSET ?`,
+      [userId, page_size, (page - 1) * page_size],
+    ),
+    d.statement(`SELECT COUNT(*) AS total FROM (SELECT 1 ${group})`, [userId]),
+  ]);
+  return c.json({
+    data: {
+      items: items!.results,
+      total: (count!.results[0] as { total: number }).total,
+    },
+  });
+});
 userAdminRoutes.get("/user/detail", async (c) => {
   const row = await db(c.env).first(
     `SELECT ${adminUserFields} FROM v2_user u WHERE u.id=?`,
@@ -295,8 +350,34 @@ userAdminRoutes.get("/user/serviceHistory", async (c) => {
   });
 });
 userAdminRoutes.post("/user/update", async (c) => {
-  const v = await body(c, z.union([banInput, serviceInput])),
+  const v = await body(c, z.union([accountInput, banInput, serviceInput])),
     d = db(c.env);
+  if ("email" in v) {
+    if (reservedAdministratorEmail(c.env) === v.email)
+      throw new ApiError(409, "该邮箱已预留给管理员");
+    const condition =
+      "id=? AND config_version=? AND is_admin=0 AND archived_at IS NULL";
+    const row = [v.id, v.config_version];
+    // All statements check the same version within one transaction. A failed
+    // rename also rolls back the audit and any session revocation.
+    const results = await d.batch([
+      d.statement(
+        `DELETE FROM sessions WHERE user_id=? AND EXISTS(SELECT 1 FROM v2_user WHERE ${condition} AND email<>?)`,
+        [v.id, ...row, v.email],
+      ),
+      d.statement(
+        `INSERT INTO audit_log(actor_id,action,target,detail) SELECT ?,'user.edit',CAST(id AS TEXT),json_object('email_changed',email<>?) FROM v2_user WHERE ${condition}`,
+        [c.get("user").id, v.email, ...row],
+      ),
+      d.statement(
+        `UPDATE v2_user SET email=?,remarks=?,updated_at=unixepoch(),config_version=config_version+1 WHERE ${condition} RETURNING id`,
+        [v.email, v.remarks, ...row],
+      ),
+    ]);
+    if (!results[2]?.results.length)
+      throw new ApiError(409, "用户信息已变化或该账号不能编辑，请刷新后重试");
+    return c.json({ data: true });
+  }
   if ("banned" in v) {
     if (v.id === c.get("user").id)
       throw new ApiError(409, "不能封禁当前管理员");

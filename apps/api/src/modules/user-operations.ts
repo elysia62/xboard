@@ -101,8 +101,8 @@ userOperationsAdminRoutes.post("/user/generate", async (c) => {
       const batch = accounts.slice(offset, offset + 50);
       statements.push(
         d.statement(
-          `INSERT INTO v2_user(email,password,uuid,token,expired_at,reset_policy,reset_traffic_method)
-         SELECT j.value->>'email',j.value->>'hash',j.value->>'uuid',j.value->>'token',?,'never','never'
+          `INSERT INTO v2_user(email,password,uuid,token,expired_at,reset_policy)
+         SELECT j.value->>'email',j.value->>'hash',j.value->>'uuid',j.value->>'token',?,'never'
          FROM json_each(?) j WHERE EXISTS(SELECT 1 FROM admin_user_operation WHERE id=? AND owner=?)`,
           [input.expired_at, JSON.stringify(batch), request_id, owner],
         ),
@@ -126,7 +126,7 @@ userOperationsAdminRoutes.post("/user/generate", async (c) => {
         SELECT i.user_id,op.actor_id,u.uuid AS request_id,json_object('operation',op.id,'plan_id',?) AS request_json,
          i.expected_version,op.note,? AS plan_id,p.group_id,p.transfer_enable,u.expired_at,p.speed_limit,p.device_limit,
          CASE WHEN u.expired_at IS NULL THEN 'never' WHEN p.reset_policy='inherit'
-          THEN COALESCE((SELECT json_extract(value,'$') FROM v2_settings WHERE key='reset_traffic_method'),'monthly')
+          THEN COALESCE((SELECT json_extract(value,'$') FROM v2_settings WHERE key='reset_traffic_method'),'first_day_month')
           ELSE p.reset_policy END AS reset_policy,0 AS reset_usage,unixepoch() AS created_at
         FROM admin_user_operation op JOIN admin_user_operation_item i ON op.id=i.operation_id
         JOIN v2_user u ON u.id=i.user_id LEFT JOIN v2_plan p ON p.id=?

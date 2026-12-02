@@ -12,7 +12,7 @@ import {
   messageOf,
 } from "@xboard/ui";
 export type OperationalUser = AdminUser & { archived_at: number | null };
-type Action = "ban" | "unban" | "archive" | "reset";
+type Action = "ban" | "unban" | "archive";
 export function UserOperations({
   selected,
   search,
@@ -72,13 +72,11 @@ export function UserOperations({
           note,
         });
       else
-        await api.post(
-          ADMIN +
-            (action === "archive"
-              ? "/user/archive"
-              : "/user/resetSubscription"),
-          { request_id: requestId, ...users[0], note },
-        );
+        await api.post(ADMIN + "/user/archive", {
+          request_id: requestId,
+          ...users[0],
+          note,
+        });
       setAction(null);
       onSaved();
     } catch (cause) {
@@ -112,7 +110,6 @@ export function UserOperations({
     ban: "批量封禁",
     unban: "批量解禁",
     archive: "归档用户",
-    reset: "重置订阅",
   };
   return (
     <>
@@ -191,13 +188,6 @@ export function UserOperations({
                   <Button
                     variant="ghost"
                     disabled={!eligible || selected.length !== 1 || busy}
-                    onClick={() => open("reset")}
-                  >
-                    重置订阅
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    disabled={!eligible || selected.length !== 1 || busy}
                     onClick={() => open("archive")}
                   >
                     归档用户
@@ -239,11 +229,9 @@ export function UserOperations({
             <p className="muted text-small">
               {action === "archive"
                 ? "归档不可恢复：撤销登录会话和订阅、清空当前权益，保留邮箱、流量和审计历史。"
-                : "reset" === action
-                  ? "旧订阅链接与节点凭据立即失效，用户需重新导入订阅。"
-                  : action === "ban"
-                    ? "封禁后撤销登录会话，订阅停止提供。"
-                    : "允许所选用户重新登录并使用有效权益。"}
+                : action === "ban"
+                  ? "封禁后撤销登录会话，订阅停止提供。"
+                  : "允许所选用户重新登录并使用有效权益。"}
             </p>
             <Field label="操作原因（至少 5 字）">
               <Input

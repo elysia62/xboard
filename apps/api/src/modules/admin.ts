@@ -31,11 +31,7 @@ import {
   settings,
 } from "../lib";
 import { intervalSettings } from "../lib/node-intervals";
-import {
-  registrationConfigFields,
-  registrationPolicy,
-  validatedRegistrationConfig,
-} from "./registration";
+import { registrationConfigFields, registrationPolicy } from "./registration";
 import { plans } from "./catalog";
 import { encodeBase64, realityKeys, vlessKeys } from "../lib/node-keys";
 import { echKeys } from "../lib/advanced-tls";
@@ -77,8 +73,8 @@ adminRoutes.post("/plan/save", async (c) => {
     d = db(c.env);
   await d.batch([
     d.statement(
-      `INSERT INTO v2_plan(id,name,content,tags,group_id,transfer_enable,speed_limit,device_limit,reset_traffic_method,renew,sort,reset_policy,capacity_limit)
-   VALUES(?,?,?,COALESCE(?,'[]'),?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,content=excluded.content,tags=COALESCE(?,v2_plan.tags),group_id=excluded.group_id,transfer_enable=excluded.transfer_enable,speed_limit=excluded.speed_limit,device_limit=excluded.device_limit,reset_traffic_method=excluded.reset_traffic_method,reset_policy=excluded.reset_policy,renew=excluded.renew,sort=excluded.sort,capacity_limit=excluded.capacity_limit,updated_at=unixepoch()`,
+      `INSERT INTO v2_plan(id,name,content,tags,group_id,transfer_enable,speed_limit,device_limit,renew,sort,reset_policy,capacity_limit)
+   VALUES(?,?,?,COALESCE(?,'[]'),?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,content=excluded.content,tags=COALESCE(?,v2_plan.tags),group_id=excluded.group_id,transfer_enable=excluded.transfer_enable,speed_limit=excluded.speed_limit,device_limit=excluded.device_limit,reset_policy=excluded.reset_policy,renew=excluded.renew,sort=excluded.sort,capacity_limit=excluded.capacity_limit,updated_at=unixepoch()`,
       [
         v.id ?? null,
         v.name,
@@ -88,7 +84,6 @@ adminRoutes.post("/plan/save", async (c) => {
         v.transfer_enable,
         v.speed_limit,
         v.device_limit,
-        v.reset_traffic_method === "never" ? "never" : "monthly",
         Number(v.renew),
         v.sort,
         v.reset_traffic_method,
@@ -340,38 +335,56 @@ adminRoutes.get("/config/fetch", async (c) => {
       site_name: value.site_name ?? "Xboard Edge",
       ...siteBrandingInput.parse(value),
       site: siteSettingsInput.parse(value.site ?? {}),
-      reset_traffic_method: value.reset_traffic_method ?? "monthly",
+      reset_traffic_method: value.reset_traffic_method ?? "first_day_month",
       ...registration,
       ...intervalSettings(value),
+      show_info_to_server_enable: value.show_info_to_server_enable === true,
+      show_protocol_to_server_enable:
+        value.show_protocol_to_server_enable === true,
     },
   });
 });
 adminRoutes.post("/config/save", async (c) => {
-  const v = await body(
+  const patch = await body(
     c,
-    z.strictObject({
-      site_name: z.string().min(1).max(100),
-      ...siteBrandingFields,
-      site: siteSettingsInput.optional(),
-      registration_open: z.boolean(),
-      reset_traffic_method: resetPolicy.optional(),
-      server_push_interval: serverPushInterval.optional(),
-      server_pull_interval: serverPullInterval.optional(),
-      ...registrationConfigFields,
-    }),
+    z
+      .strictObject({
+        site_name: z.string().trim().min(1).max(100).optional(),
+        ...siteBrandingFields,
+        site: siteSettingsInput.optional(),
+        registration_open: z.boolean().optional(),
+        reset_traffic_method: resetPolicy.optional(),
+        server_push_interval: serverPushInterval.optional(),
+        server_pull_interval: serverPullInterval.optional(),
+        show_info_to_server_enable: z.boolean().optional(),
+        show_protocol_to_server_enable: z.boolean().optional(),
+        ...registrationConfigFields,
+      })
+      .refine((value) => Object.keys(value).length > 0, "请提供需要保存的设置"),
   );
-  const registration = await validatedRegistrationConfig(c.env, v),
-    d = db(c.env);
+  if (
+    patch.email_whitelist_enable !== undefined ||
+    patch.email_whitelist_suffix !== undefined
+  ) {
+    if (
+      patch.email_whitelist_enable === undefined ||
+      !patch.email_whitelist_suffix
+    )
+      throw new ApiError(422, "请同时提供邮箱白名单开关和域名");
+    if (patch.email_whitelist_enable && !patch.email_whitelist_suffix.length)
+      throw new ApiError(422, "启用邮箱白名单时至少填写一个完整域名");
+  }
+  const d = db(c.env);
   await d.batch([
-    ...Object.entries({ ...v, ...registration })
-      .filter(([, value]) => value !== undefined)
-      .map(([k, value]) =>
-        d.statement(
-          "INSERT INTO v2_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=unixepoch()",
-          [k, JSON.stringify(value)],
-        ),
+    ...Object.entries(patch).map(([key, value]) =>
+      d.statement(
+        "INSERT INTO v2_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=unixepoch() WHERE v2_settings.value<>excluded.value",
+        [key, JSON.stringify(value)],
       ),
-    audit(c.env, c.get("user").id, "settings.save", "system"),
+    ),
+    audit(c.env, c.get("user").id, "settings.save", "system", {
+      fields: Object.keys(patch),
+    }),
   ]);
   return c.json({ data: true });
 });

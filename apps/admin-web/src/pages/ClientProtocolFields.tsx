@@ -1,5 +1,6 @@
 import type { ProtocolSettings } from "@xboard/api-client";
-import { Field, Input } from "@xboard/ui";
+import { useId } from "react";
+import { Button, Field, Input } from "@xboard/ui";
 
 export function TuicClientFields({
   value,
@@ -105,5 +106,53 @@ export function AnyTlsClientFields({
         </Field>
       </div>
     </section>
+  );
+}
+
+const anyTlsPaddingScheme = [
+  "stop=8",
+  "0=30-30",
+  "1=100-400",
+  "2=400-500,c,500-1000,c,500-1000,c,500-1000,c,500-1000",
+  "3=9-9,500-1000",
+  "4=500-1000",
+  "5=500-1000",
+  "6=500-1000",
+  "7=500-1000",
+];
+export function AnyTlsPaddingField({
+  value,
+  onChange,
+}: {
+  value: string[];
+  onChange: (lines: string[]) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="field">
+      <div className="row-between">
+        <label htmlFor={id}>填充方案</label>
+        <Button
+          variant="ghost"
+          onClick={() => onChange([...anyTlsPaddingScheme])}
+        >
+          使用默认方案
+        </Button>
+      </div>
+      <textarea
+        id={id}
+        rows={5}
+        spellCheck={false}
+        value={value.join("\n")}
+        placeholder="选择填充方案"
+        aria-describedby={id + "-help"}
+        onChange={(event) =>
+          onChange(event.target.value ? event.target.value.split("\n") : [])
+        }
+      />
+      <small id={id + "-help"}>
+        用于混淆流量特征的填充方案，每行一条规则。
+      </small>
+    </div>
   );
 }

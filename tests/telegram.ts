@@ -263,13 +263,7 @@ try {
       await page.getByLabel("机器人令牌", { exact: true }).fill(token);
       await page.getByLabel("启用Telegram绑定引导").check();
       await page.getByLabel("群组链接", { exact: true }).fill(link);
-      await page
-        .locator("#settings-telegram")
-        .getByRole("button", { name: "保存设置", exact: true })
-        .click();
-      await expect(
-        page.getByText("Telegram 设置已保存。", { exact: true }),
-      ).toBeVisible();
+      await expect(page.getByText("已自动保存", { exact: true })).toBeVisible();
       await expect(page.getByLabel("机器人令牌", { exact: true })).toHaveValue(
         "",
       );

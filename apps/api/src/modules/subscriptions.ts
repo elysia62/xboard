@@ -147,9 +147,16 @@ async function subscribe(c: Context<AppEnv>, token: string | undefined) {
     throw new ApiError(403, "订阅令牌无效");
   // Authorization and revision are always read from D1, even on a content-cache hit.
   const user = await db(c.env).first<
-    UserRow & { node_revision: number; template_revision: number }
+    UserRow & {
+      node_revision: number;
+      template_revision: number;
+      show_info: number;
+      show_protocol: number;
+    }
   >(
-    `SELECT ${userColumns},r.value AS node_revision,tr.value AS template_revision FROM v2_user u CROSS JOIN revisions r CROSS JOIN revisions tr WHERE u.token=? AND r.key='nodes' AND tr.key='subscription_templates'`,
+    `SELECT ${userColumns},r.value AS node_revision,tr.value AS template_revision,
+      COALESCE((SELECT json_extract(value,'$') FROM v2_settings WHERE key='show_info_to_server_enable'),0) AS show_info,
+      COALESCE((SELECT json_extract(value,'$') FROM v2_settings WHERE key='show_protocol_to_server_enable'),0) AS show_protocol FROM v2_user u CROSS JOIN revisions r CROSS JOIN revisions tr WHERE u.token=? AND r.key='nodes' AND tr.key='subscription_templates'`,
     [token],
   );
   if (!user || !available(user))
@@ -213,15 +220,19 @@ async function subscribe(c: Context<AppEnv>, token: string | undefined) {
   // Arbitrary filters can create unbounded personalized cache keys. Render those
   // requests directly while reusing the shared, revisioned node projection.
   const key =
-    include.length || exclude.length || types.length
+    include.length ||
+    exclude.length ||
+    types.length ||
+    (user.show_info && target !== "shadowsocks")
       ? null
-      : "subscription:v15:" +
+      : "subscription:v16:" +
         (await digest(
           JSON.stringify([
             user.id,
             user.config_version,
             user.node_revision,
             user.template_revision,
+            user.show_protocol,
             user.group_id,
             target,
             include,
@@ -246,6 +257,32 @@ async function subscribe(c: Context<AppEnv>, token: string | undefined) {
           [target],
         )
       : null;
+    const information: string[] = [];
+    if (user.show_info && target !== "shadowsocks") {
+      const remaining = user.transfer_enable - user.u - user.d;
+      const unit = [
+        [2 ** 30, "GB"],
+        [2 ** 20, "MB"],
+        [1024, "KB"],
+      ] as const;
+      const [scale, suffix] = unit.find(([scale]) => remaining > scale) ?? [
+        1,
+        "B",
+      ];
+      information.push(
+        `剩余流量：${Number((remaining / scale).toFixed(2))} ${suffix}`,
+      );
+      const days =
+        user.next_reset_at === null
+          ? 0
+          : Math.ceil((user.next_reset_at - now()) / 86400);
+      if (days > 0) information.push(`距离下次重置剩余：${days} 天`);
+      const expiry =
+        user.expired_at === null
+          ? "长期有效"
+          : new Date(user.expired_at * 1000).toISOString().slice(0, 10);
+      information.push("套餐到期：" + expiry);
+    }
     let output: SubscriptionOutput;
     try {
       output = JSON.parse(
@@ -253,6 +290,9 @@ async function subscribe(c: Context<AppEnv>, token: string | undefined) {
           JSON.stringify({
             format: target,
             credential: user.uuid,
+            user_id: user.id,
+            information_labels: information,
+            show_protocol: !!user.show_protocol,
             nodes,
             include,
             exclude,

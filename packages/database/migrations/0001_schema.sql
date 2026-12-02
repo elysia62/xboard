@@ -19,7 +19,6 @@ CREATE TABLE v2_plan (
   transfer_enable INTEGER NOT NULL CHECK(transfer_enable BETWEEN 1 AND 9007199254740991),
   speed_limit INTEGER NOT NULL DEFAULT 0 CHECK(speed_limit>=0),
   device_limit INTEGER NOT NULL DEFAULT 0 CHECK(device_limit>=0),
-  reset_traffic_method TEXT NOT NULL DEFAULT 'monthly' CHECK(reset_traffic_method IN ('monthly','never')),
   renew INTEGER NOT NULL DEFAULT 1 CHECK(renew IN (0,1)),
   sort INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL DEFAULT (unixepoch()),
@@ -31,6 +30,7 @@ CREATE TABLE v2_plan (
 CREATE TABLE v2_user (
   id INTEGER PRIMARY KEY,
   email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+  remarks TEXT NOT NULL DEFAULT '' CHECK(length(remarks)<=2000),
   telegram_id INTEGER UNIQUE CHECK(telegram_id IS NULL OR telegram_id BETWEEN 1 AND 4503599627370495),
   password TEXT NOT NULL,
   uuid TEXT NOT NULL UNIQUE,
@@ -43,7 +43,6 @@ CREATE TABLE v2_user (
   expired_at INTEGER,
   next_reset_at INTEGER,
   reset_day INTEGER CHECK(reset_day BETWEEN 1 AND 31),
-  reset_traffic_method TEXT NOT NULL DEFAULT 'monthly' CHECK(reset_traffic_method IN ('monthly','never')),
   speed_limit INTEGER NOT NULL DEFAULT 0 CHECK(speed_limit>=0),
   device_limit INTEGER NOT NULL DEFAULT 0 CHECK(device_limit>=0),
   banned INTEGER NOT NULL DEFAULT 0 CHECK(banned IN (0,1)),
@@ -600,7 +599,7 @@ INSERT INTO v2_settings(key,value) VALUES
   ('site','{"subscribe_path":"s"}'),
   ('site_name','"Xboard Edge"'),
   ('registration_open','true'),
-  ('reset_traffic_method','"monthly"'),
+  ('reset_traffic_method','"first_day_month"'),
   ('email_whitelist_enable','false'),
   ('email_whitelist_suffix','[]');
 
@@ -734,7 +733,7 @@ END;
 CREATE TRIGGER service_change_apply AFTER INSERT ON user_service_change BEGIN
  UPDATE v2_user SET plan_id=NEW.plan_id,group_id=NEW.group_id,transfer_enable=NEW.transfer_enable,
  expired_at=NEW.expired_at,speed_limit=NEW.speed_limit,device_limit=NEW.device_limit,
- reset_policy=NEW.reset_policy,reset_traffic_method=CASE WHEN NEW.reset_policy='never' THEN 'never' ELSE 'monthly' END,
+ reset_policy=NEW.reset_policy,
  u=CASE WHEN NEW.reset_usage=1 THEN 0 ELSE u END,d=CASE WHEN NEW.reset_usage=1 THEN 0 ELSE d END,
  traffic_epoch=traffic_epoch+NEW.reset_usage,
  reset_day=json_extract(NEW.after_json,'$.reset_day'),reset_month=json_extract(NEW.after_json,'$.reset_month'),
@@ -907,7 +906,7 @@ CREATE TRIGGER user_operation_apply AFTER INSERT ON admin_user_operation_item BE
   config_version=config_version+1,updated_at=unixepoch()
  WHERE id=NEW.user_id AND (SELECT kind FROM admin_user_operation WHERE id=NEW.operation_id) IN ('ban','unban');
  UPDATE v2_user SET banned=1,archived_at=unixepoch(),telegram_id=NULL,plan_id=NULL,group_id=NULL,transfer_enable=0,expired_at=0,
-  next_reset_at=NULL,reset_day=NULL,reset_month=NULL,reset_policy='never',reset_traffic_method='never',
+  next_reset_at=NULL,reset_day=NULL,reset_month=NULL,reset_policy='never',
   reset_retry_at=0,reset_error_code=NULL,speed_limit=0,device_limit=0,
   service_generation=service_generation+1,config_version=config_version+1,updated_at=unixepoch()
  WHERE id=NEW.user_id AND (SELECT kind FROM admin_user_operation WHERE id=NEW.operation_id)='archive';

@@ -17,7 +17,7 @@
 
 首次管理员支持运行时 Secret 初始化，沿用 `/auth/login`；仅空管理员库创建一次，且不覆盖已有账户，见 [身份](identity.md)。
 
-`GET /api/v1/guest/comm/config` 返回站点名、注册开放、邮箱白名单及验证要求。`GET /api/v1/guest/plan/fetch` 返回空数组。知识库公共接口见下文；访客没有订阅凭据或受限正文。
+`GET /api/v1/guest/comm/config` 返回站点名、注册状态和邮箱后缀白名单。`GET /api/v1/guest/plan/fetch` 返回空数组。知识库公共接口见下文；访客没有订阅凭据或受限正文。
 
 `GET /api/v1/client/subscribe?token=…&flag=shadowsocks` 提供 SIP008 JSON，也接受 `sip008` 别名；包含持久线路 UUID 与实时用户用量，完整字段和过滤语义见 [SIP008](sip008.md)。
 
@@ -41,7 +41,7 @@
 | POST | `/logout`                                                         | 撤销当前会话                                                 |
 | POST | `/resetSecurity`                                                  | 轮换订阅 token 与代理 UUID，旧订阅立即失效                   |
 | GET  | `/getActiveSession`                                               | 会话列表，current 标注当前登录                               |
-| POST | `/removeActiveSession`、`/removeOtherSessions`                    | 撤销指定会话 / 其他会话                                      |
+| POST | `/removeActiveSession`                                            | 撤销本账户的指定会话                                         |
 | GET  | `/notice/fetch`                                                   | 公告分页                                                     |
 
 套餐额度和期限只由管理员或续费兑换更新。有效用户续费保持个人限额与重置日历；过期续费从当前时间开始并清零用量。预览与保存发生权益版本冲突时返回 409，客户端重新预览；网络重试复用原 request_id。
@@ -63,24 +63,26 @@
 
 固定前缀 `/api/v2/admin`：
 
-| 方法     | 路径                                                       | 行为                                                             |
-| -------- | ---------------------------------------------------------- | ---------------------------------------------------------------- |
-| GET      | `/stat/overview`、`/stat/traffic`                          | 用户 / 有效服务 / 节点 / 在线 / 续费 / 流量统计                  |
-| GET      | `/user/fetch`、`/user/detail?id=`                          | 用户目录返回 items/total/page/per_page，详情返回权益；不返回凭据 |
-| POST     | `/user/generate`、`/user/dumpCSV`                          | 创建单个或批量用户，导出用户 CSV                                 |
-| POST     | `/user/update`                                             | `{id,banned}`，或完整权益变更（下述合同）                        |
-| GET      | `/user/serviceHistory?id=`                                 | 不可变权益前后快照与审计                                         |
-| POST     | `/user/resetTraffic`                                       | `{id,request_id,reason}`；人工重置                               |
-| GET      | `/user/resetLogs?id=`                                      | 包含管理员原因的重置历史                                         |
-| GET/POST | `/plan/fetch`、`/plan/save`                                | 权益模板；无价格 / 销售字段                                      |
-| GET/POST | `/server/group/fetch`、`/server/group/save`                | 权限组                                                           |
-| GET/POST | `/server/manage/getNodes`、`/server/manage/save`           | 节点及完整协议参数                                               |
-| POST     | `/server/manage/generateKey`、`/server/manage/rotateToken` | 生成协议密钥 / 轮换节点鉴权 token                                |
-| GET/POST | `/config/fetch`、`/config/save`                            | 站点、注册域名及重置策略                                         |
-| GET/POST | `/notice/fetch`、`/notice/save`                            | 公告分页、创建与带 revision 的编辑                               |
-| GET      | `/audit/fetch`                                             | 操作审计分页                                                     |
-| GET      | `/system/status`                                           | 三项任务状态、运行历史、积压                                     |
-| POST     | `/system/jobs/run`                                         | job 仅 traffic_reset / cleanup                                   |
+| 方法     | 路径                                                       | 行为                                                              |
+| -------- | ---------------------------------------------------------- | ----------------------------------------------------------------- |
+| GET      | `/stat/overview`、`/stat/traffic`                          | 用户 / 有效服务 / 节点 / 在线 / 续费 / 流量统计                   |
+| GET      | `/user/fetch`、`/user/detail?id=`                          | 用户目录返回 items/total/page/per_page，详情返回权益；不返回凭据  |
+| POST     | `/user/generate`、`/user/dumpCSV`                          | 创建单个或批量用户，导出用户 CSV                                  |
+| POST     | `/user/update`                                             | `{id,banned}`，带版本的邮箱与备注编辑，或完整权益变更（下述合同） |
+| GET      | `/user/subscriptionUrl?id=`                                | 按当前订阅路径取一个用户的链接，响应禁止缓存                      |
+| GET      | `/stat/getStatUser?user_id=&page=&page_size=`              | 对应用户的分页流量记录及总数                                      |
+| GET      | `/user/serviceHistory?id=`                                 | 不可变权益前后快照与审计                                          |
+| POST     | `/user/resetTraffic`                                       | `{id,request_id,reason}`；人工重置                                |
+| GET      | `/user/resetLogs?id=`                                      | 包含管理员原因的重置历史                                          |
+| GET/POST | `/plan/fetch`、`/plan/save`                                | 权益模板；无价格 / 销售字段                                       |
+| GET/POST | `/server/group/fetch`、`/server/group/save`                | 权限组                                                            |
+| GET/POST | `/server/manage/getNodes`、`/server/manage/save`           | 节点及完整协议参数                                                |
+| POST     | `/server/manage/generateKey`、`/server/manage/rotateToken` | 生成协议密钥 / 轮换节点鉴权 token                                 |
+| GET/POST | `/config/fetch`、`/config/save`                            | 站点、注册域名及重置策略                                          |
+| GET/POST | `/notice/fetch`、`/notice/save`                            | 公告分页、创建与带 revision 的编辑                                |
+| GET      | `/audit/fetch`                                             | 操作审计分页                                                      |
+| GET      | `/system/status`                                           | 三项任务状态、运行历史、积压                                      |
+| POST     | `/system/jobs/run`                                         | job 仅 traffic_reset / cleanup                                    |
 
 权限组管理页请求 `GET /api/v2/admin/server/group/fetch?details=1`，返回 `{items,total,page,per_page}`。可按组名 `search`、排序字段 `sort`（`id`、`name`、`users_count`、`server_count`）、方向 `direction`、页码 `page` 和每页行数 `page_size`（1–500）查询，默认按 ID 降序取 10 行。用户数统计该组未归档的成员，节点数统计该组未归档的节点和线路别名，均包含停用记录。节点与套餐选择器仍可使用 `?all=1` 获取精简列表。权限组改名同时提交 `id`、新 `name` 和打开表单时的 `previous_name`。原名已变或记录已删除返回 409。组名长度为 2–50，仅支持英文字母、数字、U+4E00–U+9FA5 范围内的汉字、下划线及连字符。
 
@@ -105,6 +107,8 @@
 `GET /api/v1/client/subscribe?token=...&flag=clash|sing-box|surge|quantumult%20x|v2ray|loon|stash|surfboard|shadowrocket|shadowsocks`；过滤参数、URI 形式及协议能力见 [兼容性](compatibility.md)。每次响应先检查 D1 权益再使用 KV。ETag 的 304 也不能绕过封禁、额度或凭据轮换。
 
 V1 为 `/api/v1/server/UniProxy`；V2 为 `/api/v2/server`。支持 config/user/alivelist、push/alive/status，V2 另有握手、机器发现和 report 合并上报。server-token 或 machine-token 权限始终在 D1 校验。完整正文最多 256 KiB，单次流量最多 500 用户，稳定 X-Report-Id 可安全重试。详细合同见 [节点 V2](node-v2.md)，不要把路径相近视为任意节点程序完全兼容。
+
+系统设置自动保存修改的字段。`/config/save` 接受非空的部分更新。白名单开关和域名列表须一起提交。`show_info_to_server_enable` 和 `show_protocol_to_server_enable` 分别控制订阅信息行与协议名前缀，默认关闭。
 
 管理 `/config/fetch`、`/config/save` 支持 `server_push_interval`（30–120）和 `server_pull_interval`（30–3600）整数秒，默认均为 120，保存时可省略并保留旧值。V1/V2、机器与 WebSocket 的 `base_config` 按当前设置下发，旧 ETag 随修改失效；边界与延迟见 [节点同步间隔](node-intervals.md)。
 

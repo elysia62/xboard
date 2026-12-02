@@ -49,6 +49,12 @@ const fields = [
     type: "date",
     operators: ["lt", "gt", "eq"],
   },
+  {
+    value: "remarks",
+    label: "备注",
+    type: "text",
+    operators: ["contains", "eq"],
+  },
   { value: "uuid", label: "UUID", type: "text", operators: ["eq"] },
   { value: "token", label: "订阅 Token", type: "text", operators: ["eq"] },
   { value: "banned", label: "用户状态", type: "status", operators: ["eq"] },

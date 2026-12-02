@@ -171,6 +171,38 @@ for (const prefix of ["s", "feed"]) {
       const result = await equivalent(user.token, "flag=" + format);
       assert.ok(!result.content.includes("Private tenant"));
     }
+    const presentation = (enabled) =>
+      h.api(A + "/config/save", 1, {
+        show_info_to_server_enable: enabled,
+        show_protocol_to_server_enable: enabled,
+      });
+    await presentation(true);
+    const display = await equivalent(user.token, "flag=sing_box");
+    const tags = JSON.parse(display.content).outbounds.map((row) => row.tag);
+    for (const text of ["剩余流量：", "距离下次重置剩余：", "套餐到期："])
+      assert.ok(tags.some((tag) => tag.startsWith("[trojan]" + text)));
+    assert.ok(tags.some((tag) => tag.startsWith("[ss]Hong Kong")));
+    assert.ok(!display.content.includes("Private tenant"));
+    await h.run("UPDATE v2_user SET u=1000000 WHERE id=2");
+    const changed = await fetch(short(user.token, "flag=sing_box"), {
+      headers: { "If-None-Match": display.etag },
+    });
+    assert.equal(changed.status, 200);
+    assert.notEqual(changed.headers.get("etag"), display.etag);
+    assert.match(await changed.text(), /剩余流量：976.56 KB/);
+    const native = JSON.parse(
+      (await equivalent(user.token, "flag=shadowsocks")).content,
+    );
+    assert.equal(native.servers.length, 1);
+    assert.equal(native.servers[0].remarks, "[ss]Hong Kong");
+    assert.equal(native.bytes_used, 1000000);
+    await h.run("UPDATE v2_user SET u=0 WHERE id=2");
+    await presentation(false);
+    assert.ok(
+      !(await equivalent(user.token, "flag=sing_box")).content.includes(
+        "剩余流量：",
+      ),
+    );
     for (const [query, ua, canonical] of [
       ["format=sing-box", "", "sing_box"],
       ["flag=mihomo", "", "clashmeta"],
@@ -192,7 +224,7 @@ for (const prefix of ["s", "feed"]) {
     );
     assert.deepEqual(
       JSON.parse(filtered.content).proxies.map((p) => p.name),
-      ["Tokyo 日本 (1)"],
+      ["过滤掉1条线路", "Tokyo 日本 (1)"],
     );
     await failure(short(user.token, "flag=clash&filter=missing"), 422);
     await failure(
