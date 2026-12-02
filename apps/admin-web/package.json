@@ -7,10 +7,11 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@xboard/contracts": "workspace:*",
     "@xboard/api-client": "workspace:*",
+    "@xboard/contracts": "workspace:*",
     "@xboard/ui": "workspace:*",
     "@xboard/wasm": "workspace:*",
+    "monaco-editor": "0.55.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   }

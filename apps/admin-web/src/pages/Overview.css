@@ -1,9 +1,9 @@
 .dashboard-range {
-  width: auto;
-  min-width: 118px;
-  height: 32px;
-  min-height: 32px;
-  font-size: 12px;
+  width: 120px;
+  min-width: 120px;
+  height: 36px;
+  min-height: 36px;
+  font-size: 14px;
 }
 .dashboard-ranking-panel .panel-heading {
   margin-bottom: 8px;
@@ -81,4 +81,77 @@
 }
 .dashboard-ranking progress::-moz-progress-bar {
   background: var(--primary);
+}
+
+.traffic-ranking-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) max-content;
+  align-items: end;
+  gap: 16px;
+}
+.traffic-ranking-filters .field {
+  min-width: 0;
+}
+.traffic-ranking-filters .input,
+.traffic-ranking-filters select,
+.traffic-ranking-filters .button {
+  min-height: 36px;
+  height: 36px;
+  min-width: 0;
+}
+@media (max-width: 639px) {
+  .traffic-ranking-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+.dashboard-ranking-panel .panel-heading {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dashboard-range-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+.dashboard-date-range {
+  position: relative;
+}
+.dashboard-date-range > summary {
+  cursor: pointer;
+  font-size: 12px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.dashboard-date-range form {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 4px);
+  right: 0;
+  display: grid;
+  gap: 8px;
+  width: min(250px, 75vw);
+  padding: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 10%);
+}
+.dashboard-date-range label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.dashboard-range-controls {
+  gap: 4px;
+}
+.dashboard-range-controls > svg {
+  color: var(--muted);
+  flex-shrink: 0;
 }

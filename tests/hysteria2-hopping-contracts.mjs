@@ -13,14 +13,14 @@ initSync({
     new URL("../packages/wasm/generated/xboard_wasm_bg.wasm", import.meta.url),
   ),
 });
-const base = { id: 1, name: "Hopping", host: "2001:db8::1", port: 443 };
+const base = { name: "Hopping", host: "2001:db8::1", port: 443 };
 const render = (hysteria2, format = "sing_box", protocol = "hysteria2") =>
   JSON.parse(
     generate_subscription(
       JSON.stringify({
         credential: "550e8400-e29b-41d4-a716-446655440000",
         format,
-        nodes: [{ ...base, protocol, tls: { enabled: true }, hysteria2 }],
+        nodes: [{ ...base, id: 1, protocol, tls: { enabled: true }, hysteria2 }],
       }),
     ),
   );
@@ -145,6 +145,7 @@ for (const type of [
     serverInput.safeParse({
       ...base,
       type,
+      server_port: 8443,
       group_ids: [1],
       protocol_settings: { hysteria2: settings },
     }).success,

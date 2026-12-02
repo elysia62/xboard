@@ -99,10 +99,6 @@ export async function artifactDigests(
   );
 }
 
-export async function directoryDigests(directory: string): Promise<Digests> {
-  return hashFiles(await files(directory), directory);
-}
-
 export function assertUnchanged(
   expected: unknown,
   actual: Digests,

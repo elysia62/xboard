@@ -34,6 +34,7 @@ export function DataTablePager({
   pageSize,
   total,
   selected,
+  pageSizes = [20, 50, 100],
   onPageChange,
   onPageSizeChange,
 }: {
@@ -41,6 +42,7 @@ export function DataTablePager({
   pageSize: number;
   total: number;
   selected: number;
+  pageSizes?: readonly number[];
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
 }) {
@@ -57,7 +59,7 @@ export function DataTablePager({
           value={pageSize}
           onChange={(event) => onPageSizeChange(Number(event.target.value))}
         >
-          {[20, 50, 100].map((size) => (
+          {pageSizes.map((size) => (
             <option key={size} value={size}>
               {size}
             </option>

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { harness, A } from "./harness.mjs";
 const h = await harness(),
   { run, one } = h;
@@ -21,7 +21,6 @@ try {
   let config = {
     site_name: "Registration",
     registration_open: true,
-    email_verify_required: false,
     reset_traffic_method: "monthly",
     email_whitelist_enable: false,
     email_whitelist_suffix: [],
@@ -34,21 +33,6 @@ try {
   };
   const register = (email, extra = {}, expected = 201) =>
     api(P + "/auth/register", { email, password, ...extra }, expected);
-  const send = (email, extra = {}, expected = 200) =>
-    api(
-      P + "/comm/sendEmailVerify",
-      { email, purpose: "register", ...extra },
-      expected,
-    );
-  const codeFor = async (email) => {
-    const row = await one(
-      "SELECT body FROM mail_outbox WHERE to_email=? ORDER BY created_at DESC LIMIT 1",
-      email,
-    );
-    const code = row?.body?.match(/\b(\d{12})\b/)?.[1];
-    assert.ok(code, "Expected local-only mail preview");
-    return code;
-  };
   const count = async (table) =>
     (await one(`SELECT COUNT(*) AS n FROM ${table}`)).n;
   const publicConfig = () => api("/api/v1/guest/comm/config");
@@ -64,10 +48,9 @@ try {
   await save({
     email_whitelist_enable: true,
     email_whitelist_suffix: [" EXAMPLE.TEST ", "example.test"],
-    email_verify_required: true,
   });
   const published = await publicConfig();
-  assert.equal(published.email_verify_required, true);
+  assert.equal("email_verify_required" in published, false);
   assert.deepEqual(published.email_whitelist_suffix, ["example.test"]);
   assert.deepEqual(
     (await api(A + "/config/fetch", undefined, 200, 1)).email_whitelist_suffix,
@@ -88,49 +71,27 @@ try {
     "deny@example.net",
   ]) {
     assert.equal(
-      (await send(email, {}, 422)).code,
-      "registration_email_domain",
-    );
-    assert.equal(
       (await register(email, {}, 422)).code,
       "registration_email_domain",
     );
   }
   await save({ registration_open: false });
   assert.equal(
-    (await send("closed@example.test", {}, 403)).code,
-    "registration_closed",
-  );
-  assert.equal(
     (await register("closed@example.test", {}, 403)).code,
     "registration_closed",
   );
   await save({ registration_open: true });
   console.log(
-    "✓ Registration normalizes email/domain policy, rejects malformed or unlisted domains, and enforces live registration closure before mail or account writes",
+    "✓ Registration normalizes email/domain policy, rejects malformed or unlisted domains, and enforces live registration closure before account writes",
   );
 
-  const email = "verified@example.test";
-  await send(email.toUpperCase());
-  const code = await codeFor(email),
-    bad = code === "000000000000" ? "111111111111" : "000000000000";
-  await register(email, {}, 422);
-  await register(email, { email_code: bad }, 422);
-  const attempts = (
-    await one("SELECT attempts FROM email_challenge WHERE email=?", email)
-  ).attempts;
-  assert.ok(attempts >= 1);
-  const parallel = await Promise.all(
-    Array.from({ length: 6 }, () =>
-      request(P + "/auth/register", { email, password, email_code: code }),
-    ),
-  );
-  assert.equal(parallel.filter((r) => r.response.status === 201).length, 1);
-  assert.ok(parallel.every((r) => [201, 409, 422].includes(r.response.status)));
-  const user = await one("SELECT * FROM v2_user WHERE email=?", email);
-  assert.ok(user.email_verified_at);
-  assert.equal(user.plan_id, null);
-  assert.equal(user.service_generation, 0);
+  const email = "concurrent@example.test";
+  const attempts = await Promise.all([
+    request(P + "/auth/register", { email, password }),
+    request(P + "/auth/register", { email, password }),
+  ]);
+  assert.deepEqual(attempts.map((r) => r.response.status).sort(), [201, 409]);
+  const user = await one("SELECT id FROM v2_user WHERE email=?", email);
   assert.equal(
     (
       await one(
@@ -140,91 +101,28 @@ try {
     ).n,
     1,
   );
-  const challenge = await one(
-    "SELECT * FROM email_challenge WHERE email=?",
-    email,
-  );
-  assert.ok(challenge.consumed_at);
-  assert.ok(challenge.consumed_by);
-  assert.equal(
-    (
-      await one(
-        "SELECT body FROM mail_outbox WHERE challenge_id=?",
-        challenge.id,
-      )
-    ).body,
-    null,
-  );
-  await assert.rejects(
-    run(
-      "UPDATE account_registration SET verification_required=0 WHERE user_id=?",
-      user.id,
-    ),
-    /immutable_registration/,
-  );
   await assert.rejects(
     run("DELETE FROM account_registration WHERE user_id=?", user.id),
     /immutable_registration/,
   );
-  console.log(
-    "✓ Concurrent verified registrations consume one code once, produce one account/event, clear private mail and preserve immutable registration evidence",
-  );
-
-  // Inject a policy change after user insertion but before the guarded registration
-  // event to exercise the exact transaction boundary, not a sequential HTTP race.
   const raceEmail = "policy-race@example.test";
-  await send(raceEmail);
-  const raceCode = await codeFor(raceEmail);
-  const beforeChallenge = await one(
-    "SELECT * FROM email_challenge WHERE email=?",
-    raceEmail,
-  );
   await run(
     `CREATE TRIGGER test_registration_policy_race AFTER INSERT ON v2_user WHEN NEW.email='${raceEmail}' BEGIN UPDATE v2_settings SET value='false' WHERE key='registration_open'; END`,
   );
   try {
-    const error = await register(raceEmail, { email_code: raceCode }, 409);
-    assert.equal(error.code, "registration_policy_changed");
+    assert.equal(
+      (await register(raceEmail, {}, 409)).code,
+      "registration_policy_changed",
+    );
     assert.equal(
       await one("SELECT id FROM v2_user WHERE email=?", raceEmail),
       null,
     );
-    const after = await one(
-      "SELECT * FROM email_challenge WHERE email=?",
-      raceEmail,
-    );
-    assert.equal(after.consumed_at, null);
-    assert.equal(after.consumed_by, null);
-    assert.equal(after.code_hash, beforeChallenge.code_hash);
-    assert.equal(
-      (await publicConfig()).registration_open,
-      true,
-      "Injected policy mutation must roll back too",
-    );
   } finally {
     await run("DROP TRIGGER test_registration_policy_race");
   }
-  await register(raceEmail, { email_code: raceCode });
-  await assert.rejects(
-    run(
-      "INSERT INTO email_challenge(id,email,purpose,code_hash,created_at,expires_at) VALUES(?,'race@evilexample.test','register',?,unixepoch(),unixepoch()+600)",
-      randomUUID(),
-      "0".repeat(64),
-    ),
-    /registration_email_domain/,
-  );
-  await save({ registration_open: false });
-  await assert.rejects(
-    run(
-      "INSERT INTO email_challenge(id,email,purpose,code_hash,created_at,expires_at) VALUES(?,'direct@example.test','register',?,unixepoch(),unixepoch()+600)",
-      randomUUID(),
-      "0".repeat(64),
-    ),
-    /registration_closed/,
-  );
   await save({
     registration_open: true,
-    email_verify_required: false,
     email_whitelist_enable: false,
   });
   assert.deepEqual((await publicConfig()).email_whitelist_suffix, []);
@@ -243,7 +141,7 @@ try {
     [],
   );
   console.log(
-    "✓ Mid-transaction policy changes roll back user, code claim and event; D1 independently rejects mail after closure or whitelist changes; direct account creation stays separate",
+    "✓ Mid-transaction policy changes roll back the user and registration event; direct account creation stays separate",
   );
 } finally {
   await h.dispose();

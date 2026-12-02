@@ -1,4 +1,6 @@
 import { ApiError } from "../lib";
+import type { VlessKeyType } from "@xboard/contracts";
+import { vless_mlkem_public_key } from "@xboard/wasm/worker";
 
 export const encodeBase64 = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes));
@@ -8,7 +10,7 @@ const urlBytes = (value: string) =>
     (c) => c.charCodeAt(0),
   );
 
-export async function realityKeys() {
+async function x25519Keys() {
   const pair = (await crypto.subtle.generateKey({ name: "X25519" }, true, [
     "deriveBits",
   ])) as CryptoKeyPair;
@@ -17,9 +19,44 @@ export async function realityKeys() {
     pair.privateKey,
   )) as JsonWebKey;
   if (!key.d || !key.x) throw new Error("X25519 export unavailable");
+  return { private_key: key.d, public_key: key.x };
+}
+
+export async function vlessKeys(
+  clientPrefix: string,
+  serverPrefix: string,
+  keyTypes: VlessKeyType[],
+) {
+  const pairs = await Promise.all(
+    keyTypes.map((type) => {
+      if (type === "x25519") return x25519Keys();
+      const seed = crypto.getRandomValues(new Uint8Array(64));
+      try {
+        return {
+          public_key: vless_mlkem_public_key(seed),
+          private_key: encodeBase64(seed)
+            .replaceAll("+", "-")
+            .replaceAll("/", "_")
+            .replace(/=+$/, ""),
+        };
+      } finally {
+        seed.fill(0);
+      }
+    }),
+  );
   return {
-    private_key: key.d,
-    public_key: key.x,
+    encryption: [clientPrefix, ...pairs.map((pair) => pair.public_key)].join(
+      ".",
+    ),
+    decryption: [serverPrefix, ...pairs.map((pair) => pair.private_key)].join(
+      ".",
+    ),
+  };
+}
+
+export async function realityKeys() {
+  return {
+    ...(await x25519Keys()),
     short_id: Array.from(crypto.getRandomValues(new Uint8Array(8)), (v) =>
       v.toString(16).padStart(2, "0"),
     ).join(""),

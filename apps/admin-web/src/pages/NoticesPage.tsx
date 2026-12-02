@@ -343,9 +343,6 @@ export function NoticesPage() {
           <div className="stack">
             {error && <Alert>{error}</Alert>}
             <p>删除「{drop.title}」后，公告将从管理列表和用户前台移除。</p>
-            <p className="tiny muted">
-              已创建的邮件任务保留自己的内容；删除公告不会撤回邮件。
-            </p>
             <div className="modal-actions">
               <Button
                 variant="secondary"

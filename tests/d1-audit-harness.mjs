@@ -1,10 +1,10 @@
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { readFile, readdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { Miniflare } from "miniflare";
-import { statements } from "./sql.mjs";
+import { installSchema } from "./sql.mjs";
 import { seedSite } from "./site-fixture.mjs";
 
 /** Test-only wrapper around the real release bundle. Product SQL and migrations
@@ -82,18 +82,7 @@ export default { async fetch(request, env, ctx) {
   });
   try {
     const db = await mf.getD1Database("DB");
-    const directory = new URL(
-      "../packages/database/migrations/",
-      import.meta.url,
-    );
-    for (const name of (await readdir(directory))
-      .filter((name) => name.endsWith(".sql"))
-      .sort())
-      await db.batch(
-        statements(await readFile(new URL(name, directory), "utf8")).map(
-          (sql) => db.prepare(sql),
-        ),
-      );
+    await installSchema(db);
     await seedSite(db);
     const run = (sql, ...values) =>
       db

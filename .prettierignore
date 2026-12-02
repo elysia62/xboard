@@ -4,6 +4,5 @@ build
 **/dist
 **/.wrangler
 packages/wasm/generated
-packages/database/schema.sql
 bun.lock
 Cargo.lock

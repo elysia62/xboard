@@ -6,29 +6,18 @@ import { join } from "node:path";
 import { harness, A, U, now } from "./harness.mjs";
 import { serveWorker, browserOptions } from "./worker-server.mjs";
 
-const deliveries = [];
 const h = await harness(
   3,
-  {
-    ENVIRONMENT: "production",
-    MAIL_FROM: "Xboard <mail@example.test>",
-    RESEND_API_KEY: "fixture-never-real",
-  },
+  { ENVIRONMENT: "production" },
   {
     assets: process.argv.includes("--browser"),
-    outboundService: async (request) => {
-      assert.equal(request.url, "https://api.resend.com/emails");
-      deliveries.push(await request.json());
-      return Response.json({ id: randomUUID() });
+    outboundService: async () => {
+      throw new Error("Unexpected outbound request");
     },
   },
 );
 let browser, server;
 const { api, request, run, one, grant } = h;
-const mailJob = async () => {
-  await run("UPDATE job_state SET next_allowed_at=0 WHERE job='mail'");
-  return api(A + "/system/jobs/run", 1, { job: "mail" });
-};
 try {
   for (const table of [
     "v2_ticket",
@@ -84,42 +73,13 @@ try {
     0,
   );
   assert.ok(!Object.hasOwn(config.features, "enable_ticket_system"));
-  await mailJob();
-  assert.equal(
-    deliveries.length,
-    0,
-    "A fresh installation must not create unrequested mail work",
-  );
   console.log(
     "✓ fresh baseline has no ticket/attachment/template/notification storage; retired APIs are rejected",
   );
 
-  await run("UPDATE v2_user SET email_verified_at=unixepoch() WHERE id=3");
   await grant(3, { expired_at: now() + 3600 });
   await run("UPDATE v2_user SET u=1600000 WHERE id=3");
-  await mailJob();
-  assert.equal(
-    deliveries.length,
-    0,
-    "Expiry and traffic thresholds must not create notification mail",
-  );
-  await api("/api/v1/passport/comm/sendEmailVerify", 0, {
-    email: "new-fixed-mail@example.test",
-    purpose: "register",
-  });
-  for (
-    let attempt = 0;
-    attempt < 50 &&
-    !deliveries.some((value) => value.subject === "注册邮箱验证码");
-    attempt++
-  )
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  const verification = deliveries.find(
-    (value) => value.subject === "注册邮箱验证码",
-  );
-  assert.ok(verification);
-  assert.match(verification.text, /\d{12}/);
-  assert.ok(!verification.text.includes("OVERRIDE"));
+  await api(A + "/system/jobs/run", 1, { job: "mail" }, 422);
   assert.deepEqual(
     (await h.db.prepare("PRAGMA foreign_key_check").all()).results,
     [],
@@ -144,7 +104,7 @@ try {
     /immutable_service_change/,
   );
   console.log(
-    "✓ expiry/traffic notifications are absent while fixed identity mail remains functional; assignment history survives account archival and remains immutable",
+    "✓ expiry/traffic notifications are absent; assignment history survives account archival and remains immutable",
   );
 
   if (process.argv.includes("--browser")) {

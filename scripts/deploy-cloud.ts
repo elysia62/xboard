@@ -1,16 +1,16 @@
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import {
   artifactDigests,
   assertUnchanged,
-  directoryDigests,
   outputDirectories,
   verifyRelease,
 } from "./artifacts";
 import { configurations } from "./preflight";
-import { root, run, writeJson } from "./common";
+import { checkSchema } from "./check-schema";
+import { root, run, schemaPath, writeJson } from "./common";
 
 // Use the repository's pinned Wrangler and its native authentication/account
 // selection. Captured discovery output is parsed, never printed on failure.
@@ -106,6 +106,7 @@ if (args.length > 1 || (args.length === 1 && args[0] !== "--dry-run"))
   throw new Error("Usage: bun run deploy [--dry-run]");
 const dryRun = args[0] === "--dry-run";
 const config = await configurations();
+await checkSchema();
 await verifyRelease(["worker", "assets"]);
 const db = config.api.d1_databases.find((row) => row.binding === "DB")!,
   kv = config.api.kv_namespaces.find((row) => row.binding === "CACHE")!;
@@ -146,13 +147,12 @@ try {
       `${target} source artifact`,
     );
   }
-  const migrations = resolve(root, "packages/database/migrations");
-  await cp(migrations, resolve(staged, "migrations"), { recursive: true });
-  assertUnchanged(
-    await directoryDigests(migrations),
-    await directoryDigests(resolve(staged, "migrations")),
-    "Frozen migrations",
-  );
+  const frozenMigrations = resolve(staged, "migrations");
+  await mkdir(frozenMigrations);
+  const frozenSchema = resolve(frozenMigrations, basename(schemaPath));
+  await cp(schemaPath, frozenSchema);
+  if (!(await readFile(frozenSchema)).equals(await readFile(schemaPath)))
+    throw new Error("D1 schema changed while preparing the release");
   const workerConfig = {
     ...config.api,
     $schema: undefined,

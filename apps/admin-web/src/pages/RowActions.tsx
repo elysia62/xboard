@@ -42,12 +42,11 @@ export function RowActions({
     if (!button || !content) return;
     const rect = button.getBoundingClientRect();
     anchor.current = rect;
-    const width = Math.min(192, window.innerWidth - 16);
-    content.style.width = `${width}px`;
+    const width = content.getBoundingClientRect().width;
     content.style.left = `${Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))}px`;
     const below = window.innerHeight - rect.bottom - 12;
     const above = rect.top - 12;
-    const placeBelow = below >= 240 || below >= above;
+    const placeBelow = below >= content.scrollHeight || below >= above;
     content.style.maxHeight = `${Math.max(40, Math.min(360, placeBelow ? below : above))}px`;
     if (placeBelow) {
       content.style.top = `${rect.bottom + 4}px`;
@@ -65,7 +64,16 @@ export function RowActions({
         className="admin-row-actions-trigger"
         aria-label={label}
         popoverTarget={id}
-        onClick={position}
+        onClick={(event) => {
+          const content = popup.current;
+          if (!content) return;
+          event.preventDefault();
+          if (content.matches(":popover-open")) content.hidePopover();
+          else {
+            content.showPopover({ source: event.currentTarget });
+            position();
+          }
+        }}
       >
         <svg
           width="18"

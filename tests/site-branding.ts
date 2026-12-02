@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
 import { siteBrandingInput } from "../packages/contracts/src/site-branding";
+import { telegramConfigInput } from "../packages/contracts/src/telegram";
 import { machineInstallCommand } from "../apps/api/src/lib/machine-install";
 
-assert.deepEqual(siteBrandingInput.parse({}), { logo: "", telegram_url: "" });
+assert.deepEqual(siteBrandingInput.parse({}), { logo: "" });
 assert.deepEqual(
   siteBrandingInput.parse({
     logo: "https://assets.example.test/logo.png",
-    telegram_url: "https://t.me/+example",
   }),
   {
     logo: "https://assets.example.test/logo.png",
-    telegram_url: "https://t.me/+example",
   },
 );
 for (const logo of [
@@ -20,13 +19,21 @@ for (const logo of [
   "http://example.test/logo.png",
 ])
   assert.equal(siteBrandingInput.safeParse({ logo }).success, false);
-for (const telegram_url of [
+for (const telegram_discuss_link of [
   "https://t.me.evil.test/group",
   "https://t.me/",
   "javascript:alert(1)",
   "https://user:secret@t.me/group",
 ])
-  assert.equal(siteBrandingInput.safeParse({ telegram_url }).success, false);
+  assert.equal(
+    telegramConfigInput.safeParse({
+      telegram_discuss_link,
+      telegram_webhook_url: "",
+      telegram_bot_enable: false,
+      revision: 0,
+    }).success,
+    false,
+  );
 const escaped = machineInstallCommand(
   "https://panel.example.test/path?unused=1",
   "token'$(touch /tmp/unsafe)",

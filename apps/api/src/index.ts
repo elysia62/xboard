@@ -19,6 +19,11 @@ import { nodeV2Routes } from "./modules/node-v2";
 import { nodeWebSocketRoutes } from "./modules/node-websocket";
 import { legacyNodeRoutes } from "./modules/node-legacy";
 import { appClientRoutes, appConfigAdminRoutes } from "./modules/app-config";
+import {
+  telegramAdminRoutes,
+  telegramGuestRoutes,
+  telegramUserRoutes,
+} from "./modules/telegram";
 import { communityRoutes } from "./modules/community";
 import { operationsAdminRoutes } from "./modules/operations-admin";
 import { knowledgeAdminRoutes } from "./modules/knowledge-admin";
@@ -122,6 +127,7 @@ app.route("/", shortSubscriptionRoutes);
 app.route("/api/v1/passport", authRoutes);
 app.route("/api/v1/guest", catalogRoutes);
 app.route("/api/v1/guest", knowledgeRoutes);
+app.route("/api/v1/guest", telegramGuestRoutes);
 app.route("/api/v1/client", subscriptionRoutes);
 app.route("/api/v2/client", appClientRoutes);
 app.route("/api/v1/server/UniProxy", nodeRoutes);
@@ -137,12 +143,14 @@ user.route("/", xboardCompatRoutes);
 user.route("/", knowledgeRoutes);
 user.route("/", userSubscriptionRoutes);
 user.route("/", communityRoutes);
+user.route("/", telegramUserRoutes);
 user.route("/", userTrafficRoutes);
 user.route("/", renewalRoutes);
 app.route("/api/v1/user", user);
 const admin = new Hono<AppEnv>();
 admin.use("*", userAuth, adminAuth);
 admin.route("/", adminRoutes);
+admin.route("/", telegramAdminRoutes);
 admin.route("/", templateAdminRoutes);
 admin.route("/", nodeTelemetryAdminRoutes);
 admin.route("/", userAdminRoutes);

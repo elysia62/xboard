@@ -16,7 +16,6 @@ initSync({
   ),
 });
 const base = {
-  id: 1,
   name: "Multiplex 中文",
   host: "node.example.test",
   port: 443,
@@ -30,6 +29,7 @@ const render = (multiplex, format = "sing_box", extra = {}) =>
         nodes: [
           {
             ...base,
+            id: 1,
             protocol: "vmess",
             tls: { enabled: true },
             multiplex,

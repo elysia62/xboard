@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { A, U, harness } from "./harness.mjs";
+import { A, U, harness, nodeEditInput } from "./harness.mjs";
 
 const h = await harness(4);
 const base = A + "/server/manage";
@@ -34,10 +34,7 @@ const update = (node, extra, status = 200) =>
     base + "/save",
     1,
     {
-      ...node,
-      show: !!node.show,
-      enabled: !!node.enabled,
-      rate_time_enable: !!node.rate_time_enable,
+      ...nodeEditInput(node),
       request_id: randomUUID(),
       protocol_settings: {
         ...node.protocol_settings,

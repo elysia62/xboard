@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
-import { apiConfig, exists, isPlaceholder, root } from "./common";
+import { dirname, resolve } from "node:path";
+import { apiConfig, exists, isPlaceholder, root, schemaPath } from "./common";
 import { verifyRelease } from "./artifacts";
+import { checkSchema } from "./check-schema";
 
 export interface ApiConfiguration {
   name: string;
@@ -144,8 +145,7 @@ export async function configurations(production = false): Promise<{
   )
     throw new Error("Configure exactly one D1 DB and one KV CACHE binding");
   if (
-    resolve(root, "apps/api", db[0]["migrations_dir"]) !==
-    resolve(root, "packages/database/migrations")
+    resolve(root, "apps/api", db[0]["migrations_dir"]) !== dirname(schemaPath)
   )
     throw new Error(
       "DB migrations_dir must point to packages/database/migrations",
@@ -190,6 +190,7 @@ if (import.meta.main) {
   )
     throw new Error("Usage: bun run preflight [--production] [--artifacts]");
   await configurations(production);
+  await checkSchema();
   if (checkArtifacts) await verifyRelease(["worker", "assets"]);
   console.log(
     `Preflight passed: ${production ? "production" : "local/sample"} configuration${checkArtifacts ? " and matching build artifacts" : ""}. No cloud calls were made; runtime Secrets and account access are not checked.`,

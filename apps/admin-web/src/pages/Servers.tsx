@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import "./Servers.css";
 import { DynamicRateFields, NodeRoutesFields } from "./NodeOperationFields";
 import { NodeConfigFields } from "./NodeConfigFields";
+import { GroupEditor } from "./GroupEditor";
 import {
   NodeTagsField,
   NodeGroupsField,
@@ -59,6 +60,27 @@ import {
   messageOf,
 } from "@xboard/ui";
 
+function PortHint({
+  label,
+  id,
+  children,
+}: {
+  label: string;
+  id: string;
+  children: string;
+}) {
+  return (
+    <span className="server-port-help">
+      <button type="button" aria-label={label + "说明"} aria-describedby={id}>
+        ?
+      </button>
+      <span role="tooltip" id={id}>
+        {children}
+      </span>
+    </span>
+  );
+}
+
 function ServerEditor({
   node,
   groups,
@@ -69,7 +91,7 @@ function ServerEditor({
   onSaved,
 }: {
   node: AdminNode | null;
-  groups: Group[];
+  groups: ReturnType<typeof useQuery<Group[]>>;
   machines: Machine[];
   parents: AdminNode[];
   routes: NodeRoute[];
@@ -78,6 +100,8 @@ function ServerEditor({
 }) {
   const request = useRequestId();
   const formId = useId();
+  const groupTrigger = useRef<HTMLButtonElement | null>(null);
+  const [groupNotice, setGroupNotice] = useState("");
   const [parentId, setParentId] = useState<number | null>(
       node?.parent_id ?? null,
     ),
@@ -86,13 +110,20 @@ function ServerEditor({
     [ranges, setRanges] = useState<RateTimeRange[]>(
       node?.rate_time_ranges ?? [],
     ),
-    [tags, setTags] = useState<string[]>(node?.tags ?? []);
+    [tags, setTags] = useState<string[]>(node?.tags ?? []),
+    [creatingGroup, setCreatingGroup] = useState(false);
+  useEffect(() => {
+    if (!creatingGroup && groupTrigger.current) {
+      groupTrigger.current.focus();
+      groupTrigger.current = null;
+    }
+  }, [creatingGroup]);
   const parent = parents.find((item) => item.id === parentId);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [type, setType] = useState<AdminNode["type"]>(node?.type ?? "vless"),
+    [type, setType] = useState<AdminNode["type"] | "">(node?.type ?? ""),
     [selected, setSelected] = useState<number[]>(
-      node?.group_ids ?? (groups[0] ? [groups[0].id] : []),
+      node?.group_ids ?? (groups.data?.[0] ? [groups.data[0].id] : []),
     ),
     [protocolLocked, setProtocolLocked] = useState(false),
     [nodeConfigLocked, setNodeConfigLocked] = useState(false),
@@ -109,12 +140,17 @@ function ServerEditor({
   const save = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (protocolLocked || nodeConfigLocked) return;
+    if (!parent && !type) {
+      setError("请先选择协议类型");
+      return;
+    }
     const form = new FormData(e.currentTarget);
     setBusy(true);
     setError("");
     try {
       const value = serverInput.parse({
         ...(node ? { id: node.id, revision: node.revision } : {}),
+        code: form.get("code") || null,
         parent_id: parentId,
         ...(parent ? { parent_revision: parent.revision } : {}),
         route_ids: parent?.route_ids ?? routeIds,
@@ -153,7 +189,7 @@ function ServerEditor({
       setBusy(false);
     }
   };
-  return (
+  const nodeDialog = (
     <Modal
       title={node ? "编辑节点" : "新建节点"}
       className="server-editor-dialog"
@@ -163,12 +199,18 @@ function ServerEditor({
           name="type"
           form={formId}
           aria-label="协议类型"
+          required
           disabled={busy || protocolLocked || nodeConfigLocked || !!parent}
           value={parent?.type ?? type}
           onChange={(event) =>
             changeType(event.target.value as AdminNode["type"])
           }
         >
+          {!type && (
+            <option value="" disabled>
+              选择协议类型
+            </option>
+          )}
           {protocol.options.map((p) => (
             <option key={p} value={p}>
               {p === "socks"
@@ -233,33 +275,61 @@ function ServerEditor({
               onRanges={setRanges}
               disabled={busy || !!parent}
             />
-            <Field
-              label="流量限制（GB）"
-              hint="0 表示不限制。达到上限后停止提供订阅线路。"
-            >
-              <Input
-                name="transfer_enable"
-                disabled={!!parent}
-                type="number"
-                min="0"
-                max={Number.MAX_SAFE_INTEGER / 1024 ** 3}
-                step="any"
-                required
-                key={parent?.id ?? "independent"}
-                defaultValue={
-                  (parent?.transfer_enable ?? node?.transfer_enable ?? 0) /
-                  1024 ** 3
-                }
-                placeholder="0 表示不限制"
-              />
-            </Field>
+            <div className="server-limit-id">
+              <div className="field">
+                <label htmlFor={formId + "-traffic-limit"}>
+                  流量限制 <small>(GB)</small>
+                </label>
+                <Input
+                  id={formId + "-traffic-limit"}
+                  name="transfer_enable"
+                  disabled={!!parent}
+                  type="number"
+                  min="0"
+                  max={Number.MAX_SAFE_INTEGER / 1024 ** 3}
+                  step="any"
+                  required
+                  key={parent?.id ?? "independent"}
+                  defaultValue={
+                    (parent?.transfer_enable ?? node?.transfer_enable ?? 0) /
+                    1024 ** 3
+                  }
+                  placeholder="0 表示不限制"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={formId + "-custom-id"}>
+                  自定义节点ID<small>((选填))</small>
+                </label>
+                <Input
+                  id={formId + "-custom-id"}
+                  name="code"
+                  defaultValue={node?.code ?? ""}
+                  placeholder="请输入自定义节点ID"
+                />
+              </div>
+            </div>
             <NodeTagsField value={tags} onChange={setTags} disabled={busy} />
             <NodeGroupsField
-              groups={groups}
+              groups={groups.data ?? []}
               value={parent?.group_ids ?? selected}
               onChange={setSelected}
               disabled={busy || !!parent}
+              onCreate={(button) => {
+                groupTrigger.current = button;
+                setGroupNotice("");
+                setCreatingGroup(true);
+              }}
             />
+            {groupNotice && <Alert kind="success">{groupNotice}</Alert>}
+            {groups.error && (
+              <Alert>
+                {groups.error}{" "}
+                <Button variant="ghost" onClick={groups.reload}>
+                  重新加载权限组
+                </Button>
+              </Alert>
+            )}
             <Field label="节点地址">
               <Input
                 name="host"
@@ -271,7 +341,12 @@ function ServerEditor({
             </Field>
             <div className="form-grid">
               <div className="field">
-                <label htmlFor={`${formId}-port`}>连接端口</label>
+                <div className="server-port-label">
+                  <label htmlFor={`${formId}-port`}>连接端口</label>
+                  <PortHint label="连接端口" id={`${formId}-port-hint`}>
+                    用户实际连接使用的端口号。如果使用了中转或隧道，这个端口可能与服务器实际监听的端口不同。
+                  </PortHint>
+                </div>
                 <div className="server-port-control">
                   <Input
                     id={`${formId}-port`}
@@ -281,6 +356,7 @@ function ServerEditor({
                     min="1"
                     max="65535"
                     required
+                    placeholder="用户连接端口"
                     defaultValue={node?.port ?? 443}
                   />
                   <Button
@@ -313,27 +389,35 @@ function ServerEditor({
                     </svg>
                   </Button>
                 </div>
-                <small id={`${formId}-port-hint`}>用户实际连接的端口。</small>
               </div>
-              <Field label="服务端口" hint="服务器上的实际监听端口。">
+              <div className="field">
+                <div className="server-port-label">
+                  <label htmlFor={`${formId}-server-port`}>服务端口</label>
+                  <PortHint label="服务端口" id={`${formId}-server-port-hint`}>
+                    服务器上的实际监听端口。
+                  </PortHint>
+                </div>
                 <Input
                   name="server_port"
+                  id={`${formId}-server-port`}
+                  aria-describedby={`${formId}-server-port-hint`}
                   disabled={!!parent}
                   type="number"
                   min="1"
                   max="65535"
                   required
+                  placeholder="请输入服务端口"
                   key={parent?.id ?? "independent"}
                   defaultValue={parent?.server_port ?? node?.server_port ?? 443}
                 />
-              </Field>
+              </div>
             </div>
           </section>
           {parent ? (
             <p className="muted">
               协议配置继承自「{parent.name}」，请编辑父节点修改。
             </p>
-          ) : (
+          ) : type ? (
             <ProtocolEditor
               key={type}
               type={type}
@@ -342,12 +426,11 @@ function ServerEditor({
               disabled={busy || nodeConfigLocked}
               onLock={setProtocolLocked}
             />
+          ) : (
+            <p className="server-protocol-prompt">请先选择协议类型</p>
           )}
           <section className="stack">
-            <Field
-              label="父级节点"
-              hint="子节点共享父节点的协议、权限组和流量规则。"
-            >
+            <Field label="父级节点">
               <select
                 value={parentId ?? ""}
                 disabled={busy || protocolLocked || nodeConfigLocked}
@@ -426,7 +509,7 @@ function ServerEditor({
                   defaultValue={node?.sort ?? 0}
                 />
               </Field>
-              {!parent && (
+              {!parent && type && (
                 <NodeConfigFields
                   value={settings.node}
                   onChange={(node) => setSettings({ ...settings, node })}
@@ -451,6 +534,18 @@ function ServerEditor({
         </div>
       </form>
     </Modal>
+  );
+  return (
+    <>
+      {nodeDialog}
+      {creatingGroup && (
+        <GroupEditor
+          onClose={() => setCreatingGroup(false)}
+          reloadGroups={groups.reload}
+          onSaved={() => setGroupNotice("创建成功")}
+        />
+      )}
+    </>
   );
 }
 
@@ -745,10 +840,7 @@ export function ServersPage() {
             </Button>
             <Button
               disabled={
-                !groups.data?.length ||
-                !machines.data ||
-                !parents.data ||
-                !routes.data
+                !groups.data || !machines.data || !parents.data || !routes.data
               }
               onClick={() => setEdit(null)}
             >
@@ -758,9 +850,6 @@ export function ServersPage() {
           </div>
         </div>
       </div>
-      {!groups.loading && !groups.data?.length && (
-        <Alert kind="info">请先创建权限分组，再添加节点。</Alert>
-      )}
       {selectedNodes.length > 0 && (
         <Panel className="section-gap">
           <div className="row-wrap">
@@ -1265,7 +1354,7 @@ export function ServersPage() {
       {edit !== undefined && (
         <ServerEditor
           node={edit}
-          groups={groups.data ?? []}
+          groups={groups}
           machines={machines.data ?? []}
           parents={parents.data ?? []}
           routes={routes.data ?? []}

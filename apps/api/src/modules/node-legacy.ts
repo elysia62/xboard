@@ -25,13 +25,9 @@ export function legacyNodeRoutes(protocol: "shadowsocks" | "trojan") {
     if (bearer && !/^Bearer\s+\S+$/i.test(bearer))
       throw new ApiError(403, "节点鉴权失败");
     const token = bearer?.replace(/^Bearer\s+/i, "") ?? supplied ?? "";
-    if (
-      !/^[1-9]\d*$/.test(nodeId ?? "") ||
-      (supplied !== undefined && supplied !== token)
-    )
+    if (supplied !== undefined && supplied !== token)
       throw new ApiError(403, "节点鉴权失败");
-    const node = await authenticateNode(c.env, Number(nodeId), token);
-    if (node.type !== protocol) throw new ApiError(422, "节点协议不匹配");
+    const node = await authenticateNode(c.env, nodeId, token, protocol);
     const settings = protocolSettings.parse(JSON.parse(node.protocol_settings));
     // These legacy agents cannot express modern transport wrappers or SS2022 multi-user keys.
     if (

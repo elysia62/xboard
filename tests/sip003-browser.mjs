@@ -1,3 +1,7 @@
+import {
+  openQuickSubscription,
+  deliveredSubscription,
+} from "./browser-subscription.ts";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
@@ -172,45 +176,33 @@ try {
   await expect(page.getByRole("dialog")).toContainText("0 条可用节点");
   await button("关闭").click();
   await authenticate(2);
-  await page.goto(server.origin + "/subscription");
-  await field("包含线路").fill(name);
-  const user = await h.one("SELECT token FROM v2_user WHERE id=2");
+  const link = await openQuickSubscription(page, server.origin);
   for (const format of ["clash", "sing_box", "base64", "shadowsocks"]) {
-    await field("客户端格式").selectOption(format);
-    await button("生成预览").click();
-    await expect(page.locator("pre.preview")).toContainText(
-      format === "base64" ? "ss://" : "v2ray-plugin",
-    );
-    const response = await h.mf.dispatchFetch(
-      "https://api.test/api/v1/client/subscribe?" +
-        new URLSearchParams({ token: user.token, flag: format, filter: name }),
-    );
-    assert.equal(response.status, 200);
+    const response = await deliveredSubscription(page, link, {
+      flag: format,
+      filter: name,
+    });
     const output = await response.text();
-    if (format === "shadowsocks") {
-      assert.deepEqual(
-        JSON.parse(await page.locator("pre.preview").textContent()).servers,
-        JSON.parse(output).servers,
-      );
-      const download = page.waitForEvent("download");
-      await button("下载配置").click();
-      assert.equal((await download).suggestedFilename(), "subscription.json");
-      continue;
-    }
-    const expected =
+    const text =
       format === "base64" ? Buffer.from(output, "base64").toString() : output;
-    assert.equal(
-      (await page.locator("pre.preview").textContent()).trim(),
-      expected.trim(),
-    );
+    assert.ok(text.includes(format === "base64" ? "ss://" : "v2ray-plugin"));
+    if (format === "shadowsocks") {
+      assert.match(
+        response.headers()["content-disposition"],
+        /subscription\.json/,
+      );
+      assert.ok(JSON.parse(text).servers.length);
+    }
   }
-  await field("客户端格式").selectOption("quantumult_x");
-  await button("生成预览").click();
-  await expect(page.getByText("0 条可用线路", { exact: true })).toBeVisible();
-  await expect(button("下载配置")).toBeDisabled();
+  await deliveredSubscription(
+    page,
+    link,
+    { flag: "quantumult_x", filter: name },
+    422,
+  );
   assert.deepEqual(await page.evaluate(() => window.__sip003Csp), []);
   console.log(
-    "✓ admin and user browser WASM agree with Worker Clash/Sing-box/URI/SIP008 servers, preserve SIP003 escapes and certificate verification, download JSON, and filter unsupported clients",
+    "✓ subscriber Clash/Sing-box/URI/SIP008 deliver plugin settings and filter unsupported formats",
   );
 
   await authenticate(1);

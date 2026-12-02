@@ -8,9 +8,6 @@ export interface Env {
   ADMIN_EMAIL?: string;
   ADMIN_PASSWORD?: string;
   NODE_TOKEN?: string;
-  MAIL_FROM?: string;
-  RESEND_API_KEY?: string;
-  EMAIL_VERIFY_REQUIRED?: string;
 }
 export type MachineIdentity = { id: number; token_hash: string };
 export type NodeContext = ServerRow & { machine_auth?: MachineIdentity };

@@ -41,19 +41,16 @@ for (const directory of ["build/worker", "apps/web/dist"]) {
 const dist = resolve(root, "apps/web/dist");
 const staticWasm = (await files(dist)).find((file) => file.endsWith(".wasm"));
 const staticUrl = "/" + relative(dist, staticWasm);
-assert.match(staticUrl, /^\/assets\/[^/]+\.wasm$/);
+assert.match(staticUrl, /^\/admin\/assets\/[^/]+\.wasm$/);
 for (const directory of ["assets", "admin/assets"]) {
   const scripts = await Promise.all(
     (await files(resolve(dist, directory)))
       .filter((file) => file.endsWith(".js"))
       .map((file) => readFile(file, "utf8")),
   );
-  assert.ok(
+  assert.equal(
     scripts.some((source) => source.includes(staticUrl)),
-    `${directory} references the common URL`,
-  );
-  assert.ok(
-    scripts.every((source) => !/\/admin\/assets\/[^"\s]+\.wasm/.test(source)),
+    directory === "admin/assets",
   );
 }
 
@@ -127,7 +124,10 @@ for (const fixture of fixtures) {
 const db = new DatabaseSync(":memory:");
 try {
   db.exec(
-    await readFile(resolve(root, "packages/database/schema.sql"), "utf8"),
+    await readFile(
+      resolve(root, "packages/database/migrations/0001_schema.sql"),
+      "utf8",
+    ),
   );
   const insert = db.prepare(
     "INSERT INTO v2_server(name,type,host,port,server_port,group_ids) VALUES(?,?,?,443,443,'[]')",

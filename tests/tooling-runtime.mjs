@@ -82,11 +82,8 @@ try {
   await cp(join(root, "build/worker"), join(fixture, "build/worker"), {
     recursive: true,
   });
-  await cp(
-    join(root, "packages/database/migrations"),
-    join(fixture, "packages/database/migrations"),
-    { recursive: true },
-  );
+  const schemaFile = "packages/database/migrations/0001_schema.sql";
+  await cp(join(root, schemaFile), join(fixture, schemaFile));
   await writeFile(
     join(fixture, "apps/api/src/index.ts"),
     "export default {fetch:()=>new Response('fixture')};\n",
@@ -152,7 +149,6 @@ try {
   const dbConfig = join(fixture, "apps/api/wrangler.jsonc");
   const originalDb = join(fixture, "apps/api/.wrangler/state"),
     restoredDb = join(temp, "restored-db");
-  await run(["bun", join(fixture, "scripts/generate-schema.ts")]);
   await run(["bun", join(fixture, "scripts/setup-local.ts")]);
   await run([
     wrangler,
@@ -388,11 +384,11 @@ try {
   await writeFile(
     seed,
     `
-INSERT INTO v2_server_group(id,name) VALUES(1,'Backup fixture');
+INSERT INTO v2_server_group(id,name) VALUES(1,'Backup-fixture');
 INSERT INTO v2_plan(id,name,group_id,transfer_enable,reset_policy,renew) VALUES(1,'Fixture',1,1000000,'monthly',1);
 INSERT INTO v2_user(id,email,password,uuid,token,is_admin) VALUES(1,'backup-admin@example.test','unused-fixture-hash','e45ca8ea-6086-4dc2-b54f-e9b9cd502784','123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0',1);
 INSERT INTO v2_user(id,email,password,uuid,token) VALUES(2,'backup-user@example.test','unused-fixture-hash','e45ca8ea-6086-4dc2-b54f-e9b9cd502785','223456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0');
-INSERT INTO account_registration(user_id,expected_revision,verification_required) SELECT 2,value,0 FROM revisions WHERE key='settings';
+INSERT INTO account_registration(user_id,expected_revision) SELECT 2,value FROM revisions WHERE key='settings';
 INSERT INTO user_service_change(user_id,actor_id,request_id,request_json,expected_version,note,plan_id,group_id,transfer_enable,expired_at,speed_limit,device_limit,reset_policy,reset_usage,before_json,after_json)
 SELECT 2,1,'backup-assignment','{}',config_version,'Backup explicit administrator assignment',1,1,1000000,unixepoch()+86400*30,50,3,'monthly',1,
 json_object('plan_id',plan_id,'group_id',group_id,'transfer_enable',transfer_enable,'expired_at',expired_at),
@@ -452,6 +448,7 @@ DELETE FROM v2_knowledge WHERE id=9001;
     return result.map((item) => item.results);
   }
   const snapshotTables = [
+    "d1_migrations",
     "v2_user",
     "traffic_batch",
     "traffic_event",
@@ -481,6 +478,10 @@ DELETE FROM v2_knowledge WHERE id=9001;
     ";SELECT name,seq FROM sqlite_sequence ORDER BY name;SELECT * FROM plan_capacity_usage ORDER BY plan_id;SELECT name,sql FROM sqlite_master WHERE type IN('trigger','view') ORDER BY name;";
   const before = await query(originalDb, snapshotSql);
   const rows = (table) => before[snapshotTables.indexOf(table)];
+  assert.deepEqual(
+    rows("d1_migrations").map((row) => row.name),
+    ["0001_schema.sql"],
+  );
   const account = rows("v2_user").find((user) => user.id === 2);
   assert.equal(account.plan_id, 1);
   assert.equal(account.u, 100);
@@ -537,6 +538,12 @@ DELETE FROM v2_knowledge WHERE id=9001;
     ]),
   );
   assert.equal(restored[0].results[0].value, "12345");
+  await run([
+    "bun",
+    join(fixture, "scripts/setup-local.ts"),
+    "--persist-to",
+    restoredDb,
+  ]);
   assert.deepEqual(
     await query(restoredDb, snapshotSql),
     before,

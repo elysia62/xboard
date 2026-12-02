@@ -53,7 +53,7 @@ export function AppConfigPage() {
   return (
     <>
       <PageHeader
-        title="客户端配置"
+        title="APP设置"
         description="设置自有客户端的站点信息、版本与 HTTPS 下载地址。"
       />
       <Panel>
@@ -118,20 +118,26 @@ export function AppConfigPage() {
                   disabled={busy}
                 >
                   <legend>{label}</legend>
-                  <Field label={label + " 版本号"}>
+                  <Field
+                    label={label + "版本"}
+                    hint={label + "客户端当前版本号"}
+                  >
                     <Input
                       name={key + "_version"}
                       maxLength={50}
                       defaultValue={query.data![key].version}
-                      placeholder="例如 1.0.0"
+                      placeholder="请输入"
                     />
                   </Field>
-                  <Field label={label + " 下载地址"}>
+                  <Field
+                    label={label + "下载地址"}
+                    hint={label + "客户端下载链接"}
+                  >
                     <Input
                       name={key + "_url"}
                       type="url"
                       defaultValue={query.data![key].download_url}
-                      placeholder="https://"
+                      placeholder="请输入"
                     />
                   </Field>
                 </fieldset>

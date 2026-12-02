@@ -1,6 +1,5 @@
 import { NodeTelemetryPage } from "./pages/NodeTelemetry";
 import { NavigationSearch } from "./pages/NavigationSearch";
-import { SubscriptionTemplatesPage } from "./pages/SubscriptionTemplates";
 import { api, USER } from "@xboard/api-client";
 import {
   useSession,
@@ -48,7 +47,7 @@ const nav: NavItem[] = [
   },
   {
     path: "/app-config",
-    label: "客户端配置",
+    label: "APP设置",
     icon: "settings",
     group: "系统管理",
   },
@@ -79,12 +78,6 @@ const nav: NavItem[] = [
     path: "/renewal-codes",
     label: "续费码管理",
     icon: "gift",
-    group: "订阅管理",
-  },
-  {
-    path: "/subscription-templates",
-    label: "订阅模板",
-    icon: "layers",
     group: "订阅管理",
   },
   {
@@ -144,7 +137,12 @@ export function App() {
         </Button>
       </div>
     );
-  const currentPath = nav.some((item) => item.path === path) ? path : "/";
+  const templatePage = path === "/config/system/subscribe-template";
+  const currentPath = templatePage
+    ? "/settings"
+    : nav.some((item) => item.path === path)
+      ? path
+      : "/";
   const content =
     currentPath === "/renewal-codes" ? (
       <RenewalCodesPage />
@@ -158,8 +156,6 @@ export function App() {
       <NodeRoutesPage />
     ) : currentPath === "/node-telemetry" ? (
       <NodeTelemetryPage />
-    ) : currentPath === "/subscription-templates" ? (
-      <SubscriptionTemplatesPage />
     ) : currentPath === "/machines" ? (
       <MachinesPage />
     ) : currentPath === "/groups" ? (
@@ -173,7 +169,7 @@ export function App() {
     ) : currentPath === "/tasks" ? (
       <TasksPage />
     ) : currentPath === "/settings" ? (
-      <SettingsPage />
+      <SettingsPage templatePage={templatePage} navigate={navigate} />
     ) : currentPath === "/app-config" ? (
       <AppConfigPage />
     ) : currentPath === "/audit" ? (

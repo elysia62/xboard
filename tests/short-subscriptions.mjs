@@ -1,3 +1,7 @@
+import {
+  openQuickSubscription,
+  deliveredSubscription,
+} from "./browser-subscription.ts";
 import assert from "node:assert/strict";
 import { harness, A, U } from "./harness.mjs";
 import { serveWorker, browserOptions } from "./worker-server.mjs";
@@ -89,11 +93,12 @@ for (const prefix of ["s", "feed"]) {
   }
   async function equivalent(token, query = "", headers = {}) {
     const a = await fetch(short(token, query), { headers });
-    const b = await fetch(long(token, query), { headers });
-    assert.equal(a.status, 200, await a.clone().text());
-    assert.equal(b.status, 200, await b.clone().text());
     const content = await a.text();
-    assert.equal(await b.text(), content);
+    assert.equal(a.status, 200, "short subscription status");
+    const b = await fetch(long(token, query), { headers });
+    const longContent = await b.text();
+    assert.equal(b.status, 200, "long subscription status");
+    assert.equal(longContent, content);
     for (const header of responseHeaders)
       assert.equal(a.headers.get(header), b.headers.get(header), header);
     assert.equal(a.headers.get("cache-control"), "private, no-store");
@@ -114,7 +119,6 @@ for (const prefix of ["s", "feed"]) {
       [3, "Private tenant", "trojan", 2, "private"],
     ]) {
       await h.api(A + "/server/manage/save", 1, {
-        id,
         name,
         type,
         host: `node${id}.example.test`,
@@ -169,7 +173,7 @@ for (const prefix of ["s", "feed"]) {
     }
     for (const [query, ua, canonical] of [
       ["format=sing-box", "", "sing_box"],
-      ["flag=mihomo", "", "clash"],
+      ["flag=mihomo", "", "clashmeta"],
       ["flag=sip008", "", "shadowsocks"],
       ["", "Surge/6.0", "surge"],
       ["", "Stash/5.0", "stash"],
@@ -472,50 +476,36 @@ for (const prefix of ["s", "feed"]) {
       ]);
       const page = await context.newPage();
       page.on("pageerror", (e) => errors.push(e.message));
-      await page.goto(server.origin + "/subscription");
-      const link = page.getByRole("textbox", { name: "订阅链接", exact: true });
-      await expect(link).toHaveValue(
-        "https://api.test" + short(user.token, "flag=clash"),
-      );
-      await page
-        .getByLabel("客户端格式", { exact: true })
-        .selectOption("sing_box");
-      await page.getByLabel("包含线路", { exact: true }).fill("日本|premium");
-      await page.getByLabel("排除线路", { exact: true }).fill("standard");
-      await page.getByLabel("协议筛选", { exact: true }).selectOption("trojan");
-      const chosen = new URL(await link.inputValue());
+      const chosen = await openQuickSubscription(page, server.origin);
       assert.equal(chosen.pathname, short(user.token));
-      assert.deepEqual(Object.fromEntries(chosen.searchParams), {
+      await page
+        .getByRole("button", { name: "扫描二维码订阅", exact: true })
+        .click();
+      await page.getByRole("button", { name: "Trojan", exact: true }).click();
+      await expect(
+        page.getByRole("button", { name: "Trojan", exact: true }),
+      ).toHaveAttribute("aria-pressed", "true");
+      await deliveredSubscription(page, chosen, {
+        types: "trojan",
         flag: "sing_box",
         filter: "日本|premium",
         exclude: "standard",
-        types: "trojan",
       });
-      const fromLink = await h.mf.dispatchFetch(chosen.toString());
-      assert.equal(fromLink.status, 200);
-      await page.getByRole("button", { name: "生成预览", exact: true }).click();
-      await expect(page.locator("pre.preview")).toHaveText(
-        await fromLink.text(),
-        { useInnerText: false },
-      );
+      await page.goto(server.origin + "/profile");
+      await page.getByRole("button", { name: "重置", exact: true }).click();
       await page
-        .getByRole("button", { name: "重置订阅凭据", exact: true })
+        .getByRole("dialog")
+        .getByRole("button", { name: "确认", exact: true })
         .click();
-      await page.getByRole("button", { name: "确认重置", exact: true }).click();
       await expect(page.getByRole("dialog")).toHaveCount(0);
-      await expect(link).toHaveValue(
-        new RegExp(`^https://api\\.test/${prefix}/[a-f0-9]{64}\\?`),
-      );
-      await expect(link).not.toHaveValue(chosen.toString());
-      const after = new URL(await link.inputValue());
-      assert.ok(after.pathname.startsWith(`/${prefix}/`));
+      const after = await openQuickSubscription(page, server.origin);
+      assert.ok(after.pathname.startsWith("/" + prefix + "/"));
       assert.notEqual(after.pathname, chosen.pathname);
-      assert.equal(after.search, chosen.search);
-      assert.equal((await h.mf.dispatchFetch(chosen.toString())).status, 403);
-      assert.equal((await h.mf.dispatchFetch(after.toString())).status, 200);
+      await deliveredSubscription(page, chosen, {}, 403);
+      await deliveredSubscription(page, after);
       assert.deepEqual(errors, []);
       console.log(
-        `✓ /${prefix}: mobile browser displays, filters, previews and rotates short subscription links`,
+        `✓ /${prefix}: mobile browser opens, filters and rotates short subscription links`,
       );
     }
   } finally {

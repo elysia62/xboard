@@ -109,7 +109,6 @@ try {
   await editable.api(A + "/config/save", 1, setting(chosen));
   const branding = {
     logo: "https://static.example.test/logo.png",
-    telegram_url: "https://t.me/xboard_test",
   };
   await editable.api(A + "/config/save", 1, {
     ...setting(chosen),
@@ -117,7 +116,27 @@ try {
   });
   const guest = await editable.api("/api/v1/guest/comm/config", 0);
   assert.equal(guest.logo, branding.logo);
-  assert.equal(guest.telegram_url, branding.telegram_url);
+  const telegram = {
+    telegram_discuss_link: "https://t.me/xboard_test",
+    telegram_bot_enable: false,
+    telegram_webhook_url: "",
+    revision: 0,
+  };
+  await editable.api(A + "/config/telegram", 1, telegram);
+  assert.equal(
+    (await editable.api("/api/v1/user/comm/config", 2)).telegram_discuss_link,
+    telegram.telegram_discuss_link,
+  );
+  await editable.api(
+    A + "/config/telegram",
+    1,
+    {
+      ...telegram,
+      revision: 1,
+      telegram_discuss_link: "https://untrusted.test/room",
+    },
+    422,
+  );
   assert.equal(
     JSON.parse(
       (await editable.one("SELECT value FROM v2_settings WHERE key='logo'"))
@@ -125,10 +144,7 @@ try {
     ),
     branding.logo,
   );
-  for (const invalid of [
-    { logo: "javascript:alert(1)" },
-    { telegram_url: "https://untrusted.test/room" },
-  ])
+  for (const invalid of [{ logo: "javascript:alert(1)" }])
     await editable.api(
       A + "/config/save",
       1,

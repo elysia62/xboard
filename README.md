@@ -9,7 +9,7 @@
 - 多种客户端订阅格式、短订阅地址、自定义模板。
 - 节点与机器管理、公告、知识库、后台任务。
 
-不包含购买、支付、订单、钱包、邀请、工单和可编辑邮件模板。详细范围见 [对齐说明](docs/xboard-alignment.md)。
+不包含购买、支付、订单、钱包、邀请、工单和邮件发送。详细范围见 [对齐说明](docs/xboard-alignment.md)。
 
 ## Cloudflare 部署
 
@@ -23,7 +23,7 @@
 | Build command  | `bun run build`  |
 | Deploy command | `bun run deploy` |
 
-构建使用的 API Token 需要 **Workers Scripts、D1、Workers KV Storage** 的编辑权限。部署会自动创建或复用 D1、KV，并初始化数据库。
+构建使用的 API Token 需要 **Workers Scripts、D1、Workers KV Storage** 的编辑权限。部署会自动创建或复用 D1、KV，并通过 Wrangler 应用唯一的建库文件 [0001_schema.sql](packages/database/migrations/0001_schema.sql)。
 
 部署成功后，打开 Worker 地址进入用户端；管理端地址为 `https://你的域名/admin/`。如需自定义域名，在该 Worker 的 **Settings → Domains & Routes** 中添加 **Custom Domain**。
 
@@ -41,8 +41,7 @@
 ### 开始使用
 
 1. 在管理端创建权限组、套餐和节点，再给用户分配套餐。
-2. 站点、订阅及机器接入地址使用当前访问域名，无需填写站点地址。「系统配置」可配置站点 Logo、Telegram 群链接和订阅路径（默认 `/s/`），保存到 D1 后生效。
-3. 如需账户邮箱验证码，配置已验证的发件地址 `MAIL_FROM`，并将 `RESEND_API_KEY` 设为加密 Secret，详见 [邮件配置](docs/identity.md)。
+2. 站点、订阅及机器接入地址使用当前访问域名，无需填写站点地址。在「系统设置」中可配置站点 Logo 和订阅路径（默认 `/s/`）。「Telegram 设置」提供机器人绑定引导和个人中心的讨论组链接。[Telegram 配置](docs/telegram.md)
 
 ## 文档
 

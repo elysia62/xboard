@@ -124,7 +124,7 @@ add("download insecure rejected", {
     tlsSettings: { ...download.tlsSettings, allowInsecure: true },
   },
 });
-for (const fingerprint of ["", "chrome", "firefox", "unsafe", "none"])
+for (const fingerprint of ["", "chrome", "firefox", "qq", "unsafe", "none"])
   for (const alpn of [[], ["h2"], ["http/1.1"], ["h2", "http/1.1"]])
     add(`download fingerprint ${fingerprint} ALPN ${alpn}`, {
       downloadSettings: {

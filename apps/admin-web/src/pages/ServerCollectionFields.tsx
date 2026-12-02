@@ -71,11 +71,13 @@ export function NodeGroupsField({
   value,
   onChange,
   disabled,
+  onCreate,
 }: {
   groups: Group[];
   value: number[];
   onChange: (value: number[]) => void;
   disabled: boolean;
+  onCreate: (button: HTMLButtonElement) => void;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -101,7 +103,16 @@ export function NodeGroupsField({
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
     >
-      <label htmlFor={id}>权限组</label>
+      <div className="server-group-heading">
+        <label htmlFor={id}>权限组</label>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={(event) => onCreate(event.currentTarget)}
+        >
+          添加权限组
+        </button>
+      </div>
       <div className="server-collection-control">
         {value.map((groupId) => (
           <span className="server-collection-chip" key={groupId}>

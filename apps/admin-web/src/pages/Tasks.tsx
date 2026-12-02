@@ -25,13 +25,11 @@ import {
 const names: Record<ScheduledJobName, string> = {
   traffic_reset: "到期流量重置",
   cleanup: "过期记录清理",
-  mail: "邮件发送",
 };
 const descriptions: Record<ScheduledJobName, string> = {
   traffic_reset: "重置已到计划时间且符合条件的订阅用量，保留每次重置记录。",
   cleanup:
     "分批清理过期会话、登录尝试、离线设备及超过 30 天的流量明细；保留每日统计和报告去重记录。",
-  mail: "向已配置的邮件服务提交待发送邮件；本地开发环境仅保留预览。",
 };
 const statuses: Record<ScheduledJobState["status"] | "skipped", string> = {
   never: "尚未执行",
@@ -49,8 +47,6 @@ const backlogNames: Record<string, string> = {
   expired_login_attempts: "过期登录尝试",
   stale_online_devices: "过期在线记录",
   expired_traffic_events: "超过 30 天的流量明细",
-  pending_mail: "待发送邮件",
-  failed_mail: "失败邮件",
 };
 const countNames: Record<string, string> = {
   processed: "已处理",
@@ -60,7 +56,6 @@ const countNames: Record<string, string> = {
   deleted: "已删除",
   expired: "已过期",
   succeeded: "成功",
-  sent: "已发送",
   failed: "失败",
   skipped: "已跳过",
   pending: "待处理",
@@ -185,7 +180,7 @@ export function TasksPage() {
         <Panel
           className="section-gap"
           title="任务执行记录"
-          description="所有时间使用 UTC。批次完成并不代表所有邮件均已发送成功。"
+          description="所有时间使用 UTC。"
         >
           {query.data?.jobs.length ? (
             <div className="table-scroll">

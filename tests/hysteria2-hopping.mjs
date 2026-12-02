@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { A, U, harness } from "./harness.mjs";
+import { A, U, harness, nodeEditInput } from "./harness.mjs";
 const h = await harness(3),
   path = A + "/server/manage";
 const list = () => h.api(path + "/getNodes?all=1", 1);
@@ -26,10 +26,7 @@ const update = async (id, ports, hop_interval, expected = 200) => {
     path + "/save",
     1,
     {
-      ...n,
-      show: !!n.show,
-      enabled: !!n.enabled,
-      rate_time_enable: !!n.rate_time_enable,
+      ...nodeEditInput(n),
       request_id: randomUUID(),
       protocol_settings: {
         ...n.protocol_settings,

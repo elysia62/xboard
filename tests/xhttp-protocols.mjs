@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID, generateKeyPairSync } from "node:crypto";
-import { A, U, harness } from "./harness.mjs";
+import { A, U, harness, nodeEditInput } from "./harness.mjs";
 const h = await harness(4),
   base = A + "/server/manage",
   pair = generateKeyPairSync("x25519").privateKey.export({ format: "jwk" });
@@ -45,10 +45,7 @@ const update = (n, p, expected = 200) =>
     base + "/save",
     1,
     {
-      ...n,
-      show: !!n.show,
-      enabled: !!n.enabled,
-      rate_time_enable: !!n.rate_time_enable,
+      ...nodeEditInput(n),
       request_id: randomUUID(),
       protocol_settings: p,
     },

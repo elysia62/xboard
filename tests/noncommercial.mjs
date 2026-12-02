@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { A, U, harness, now } from "./harness.mjs";
-import { readFile, readdir } from "node:fs/promises";
 import { Miniflare } from "miniflare";
-import { statements } from "./sql.mjs";
+import { schemaStatements } from "./sql.mjs";
 
 // Validate the installation boundary in isolated databases, before exercising
 // the production Worker. Existing development state must fail without mutation.
@@ -14,18 +13,7 @@ const installFixture = new Miniflare({
   d1Databases: ["FRESH", "EXISTING"],
 });
 try {
-  const directory = new URL(
-    "../packages/database/migrations/",
-    import.meta.url,
-  );
-  const parts = await Promise.all(
-    (await readdir(directory))
-      .filter((name) => name.endsWith(".sql"))
-      .sort()
-      .map(async (name) =>
-        statements(await readFile(new URL(name, directory), "utf8")),
-      ),
-  );
+  const schema = await schemaStatements();
   const fresh = await installFixture.getD1Database("FRESH");
   const objects = async (db) =>
     (
@@ -35,25 +23,20 @@ try {
         )
         .all()
     ).results;
-  for (const part of parts) {
-    const before = await objects(fresh),
-      broken = [...part];
-    broken.splice(
-      Math.floor(part.length / 2),
-      0,
-      "INSERT INTO missing_install_fixture VALUES(1)",
-    );
-    await assert.rejects(
-      fresh.batch(broken.map((sql) => fresh.prepare(sql))),
-      /missing_install_fixture/,
-    );
-    assert.deepEqual(
-      await objects(fresh),
-      before,
-      "Failed installation must roll back DDL and triggers",
-    );
-    await fresh.batch(part.map((sql) => fresh.prepare(sql)));
-  }
+  const empty = await objects(fresh);
+  await assert.rejects(
+    fresh.batch([
+      ...schema.map((sql) => fresh.prepare(sql)),
+      fresh.prepare("INSERT INTO missing_install_fixture VALUES(1)"),
+    ]),
+    /missing_install_fixture/,
+  );
+  assert.deepEqual(
+    await objects(fresh),
+    empty,
+    "Failed installation must roll back tables, indexes, views and triggers",
+  );
+  await fresh.batch(schema.map((sql) => fresh.prepare(sql)));
   assert.deepEqual(
     (await fresh.prepare("PRAGMA foreign_key_check").all()).results,
     [],
@@ -67,7 +50,7 @@ try {
   ]);
   const before = await objects(existing);
   await assert.rejects(
-    existing.batch(parts[0].map((sql) => existing.prepare(sql))),
+    existing.batch(schema.map((sql) => existing.prepare(sql))),
     /already exists/,
   );
   assert.deepEqual(
@@ -379,7 +362,7 @@ try {
   const status = await api(A + "/system/status", 1);
   assert.deepEqual(
     status.jobs.map((v) => v.job),
-    ["traffic_reset", "cleanup", "mail"],
+    ["traffic_reset", "cleanup"],
   );
   assert.equal("stripe_configured" in status, false);
   const overview = await api(A + "/stat/overview", 1);

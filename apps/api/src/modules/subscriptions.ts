@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import {
   format,
   protocol,
+  templateFormat,
   subscriptionPath,
   subscriptionUrl,
   type SubscriptionNode,
@@ -162,11 +163,12 @@ async function subscribe(c: Context<AppEnv>, token: string | undefined) {
     "quantumult-x": "quantumult_x",
     "quantumult x": "quantumult_x",
     "quantumult%20x": "quantumult_x",
-    mihomo: "clash",
-    clashmeta: "clash",
+    mihomo: "clashmeta",
+    "clash.meta": "clashmeta",
     v2ray: "base64",
     sip008: "shadowsocks",
   };
+  const metaClient = ua.includes("mihomo") || /clash[. -]?meta/.test(ua);
   const flag = (
     c.req.query("flag") ??
     c.req.query("format") ??
@@ -180,13 +182,15 @@ async function subscribe(c: Context<AppEnv>, token: string | undefined) {
             ? "surfboard"
             : ua.includes("shadowrocket")
               ? "shadowrocket"
-              : ua.includes("clash") || ua.includes("mihomo")
-                ? "clash"
-                : ua.includes("surge")
-                  ? "surge"
-                  : ua.includes("quantumult")
-                    ? "quantumult_x"
-                    : "base64")
+              : metaClient
+                ? "clashmeta"
+                : ua.includes("clash")
+                  ? "clash"
+                  : ua.includes("surge")
+                    ? "surge"
+                    : ua.includes("quantumult")
+                      ? "quantumult_x"
+                      : "base64")
   ).toLowerCase();
   const target = format.parse(aliases[flag] ?? flag);
   const include = split(c.req.query("filter")),
@@ -209,7 +213,7 @@ async function subscribe(c: Context<AppEnv>, token: string | undefined) {
   const key =
     include.length || exclude.length || types.length
       ? null
-      : "subscription:v14:" +
+      : "subscription:v15:" +
         (await digest(
           JSON.stringify([
             user.id,
@@ -234,11 +238,12 @@ async function subscribe(c: Context<AppEnv>, token: string | undefined) {
   const cacheHit = cached !== null;
   if (!cached) {
     const nodes = await visibleNodes(c.env, user, user.node_revision);
-    const template = ["clash", "sing_box", "surge", "stash"].includes(target)
-      ? (await activeTemplates(c.env)).templates.find(
-          (t) => t.format === target,
-        )?.content
-      : undefined;
+    const profile = templateFormat.options.some((format) => format === target)
+      ? await db(c.env).first<{ content: string }>(
+          "SELECT content FROM v2_subscribe_templates WHERE format=? AND enabled=1",
+          [target],
+        )
+      : null;
     let output: SubscriptionOutput;
     try {
       output = JSON.parse(
@@ -250,7 +255,7 @@ async function subscribe(c: Context<AppEnv>, token: string | undefined) {
             include,
             exclude,
             types,
-            ...(template ? { template } : {}),
+            ...(profile ? { template: JSON.parse(profile.content) } : {}),
           }),
         ),
       ) as SubscriptionOutput;
@@ -307,7 +312,7 @@ async function subscribe(c: Context<AppEnv>, token: string | undefined) {
     "X-Subscription-Template-Revision": String(user.template_revision),
     "Content-Disposition":
       'inline; filename="subscription.' +
-      (target === "clash" || target === "stash"
+      (target === "clash" || target === "clashmeta" || target === "stash"
         ? "yaml"
         : target === "sing_box" || target === "shadowsocks"
           ? "json"

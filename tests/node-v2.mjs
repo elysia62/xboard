@@ -1,11 +1,11 @@
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Miniflare } from "miniflare";
-import { statements } from "./sql.mjs";
+import { installSchema } from "./sql.mjs";
 import { seedSite } from "./site-fixture.mjs";
 
 const temporary = await mkdtemp(join(tmpdir(), "xboard-node-v2-"));
@@ -111,18 +111,7 @@ try {
           .bind(...args)
           .all()
       ).results;
-  const migrations = new URL(
-    "../packages/database/migrations/",
-    import.meta.url,
-  );
-  for (const name of (await readdir(migrations))
-    .filter((name) => name.endsWith(".sql"))
-    .sort())
-    await d.batch(
-      statements(await readFile(new URL(name, migrations), "utf8")).map((sql) =>
-        d.prepare(sql),
-      ),
-    );
+  await installSchema(d);
   await seedSite(d);
   await run(
     "INSERT INTO v2_server_group(id,name) VALUES(1,'Nodes'),(2,'Outside')",

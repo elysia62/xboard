@@ -10,7 +10,6 @@
     "@xboard/contracts": "workspace:*",
     "@xboard/api-client": "workspace:*",
     "@xboard/ui": "workspace:*",
-    "@xboard/wasm": "workspace:*",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "qrcode": "1.5.4"

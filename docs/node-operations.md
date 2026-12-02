@@ -5,13 +5,15 @@
 ## 管理操作
 
 - `GET /api/v2/admin/server/route/fetch?page=1`：每页 50 条；`all=1` 最多 2000 条。`POST .../save` 接收 `id?`、`revision?`、`request_id`、`remarks`、`match: string[]`、`action`、`action_value`；`.../drop` 接收 `id`、`revision`、`request_id`。修改已有规则必须带版本。正在绑定的规则不能删除。
-- `POST /api/v2/admin/server/manage/save`：原节点字段另支持 `revision`、`request_id`、`parent_id`、`parent_revision`、`route_ids`、`rate_time_enable`、`rate_time_ranges`、`transfer_enable`。管理页面始终提交版本与稳定请求编号。旧客户端可省略新增字段，其已有配置会保留；无版本的旧客户端仍可指定从未使用的 ID 创建节点。已归档 ID 不可复用。
+- `POST /api/v2/admin/server/manage/save` 创建时由数据库分配数字主键。表单的“自定义节点ID”写入可选文本 `code`，最长 255 个字符，在同一协议的现有节点中唯一。编辑请求同时提交 `id` 和当前 `revision`，可修改标识或用 `null` 清空。保存成功返回 `data: true`。同协议标识冲突返回 409 和 `node_code_conflict`。
 - `POST .../batchUpdate`：`{request_id,nodes:[{id,revision,sort?}],enabled?,show?}`；最多 100 个节点，只有明确提交的字段会修改。任一版本冲突都会回滚整批操作。
-- `POST .../copy`：`{id,revision,request_id,name}`。副本默认停用、隐藏，解除父节点及机器绑定，接入密钥、Reality、SS2022 和启用的 Hy2 混淆密钥都会重新生成。启用前修改地址并重新生成可用的接入密钥。
+- `POST .../copy` 接受 `{id,revision,request_id,name}`。副本的自定义标识为空。副本默认停用、隐藏，解除父节点及机器绑定。接入密钥、Reality、SS2022、启用的 Hy2 混淆密钥及 VLESS 认证链中的每对密钥都会重新生成。启用前修改地址并生成可用的接入密钥。
 - `POST .../drop` 与 `.../batchDelete`：分别接收 `{id,revision,request_id}`、`{nodes:[{id,revision}],request_id}`。删除为归档，保留流量、报告批次、路由绑定和审计历史；父节点仍有未选中子节点时拒绝删除。没有恢复入口。
 - `POST /api/v2/admin/plan/drop` 与 `/server/group/drop`：`{id,name,request_id}`。名称用于确认，数据库外键会阻止删除仍被用户、节点、续费码或历史记录引用的项目。不会通过清理历史来绕过保护。
 
-幂等编号是 UUID。相同管理员以相同编号重试同一内容会返回原结果；同编号换内容返回 409。所有节点管理接口只允许管理员访问。新客户端应使用版本校验；省略版本的旧客户端只能获得请求执行期间的并发保护，不能检测编辑表单打开前发生的修改。
+幂等编号是 UUID。相同管理员以相同编号重试同一内容会返回原结果；同编号换内容返回 409。所有节点管理接口只允许管理员访问。节点编辑缺少版本返回 422，版本过期返回 409，目标已归档或不存在返回 404。
+
+使用节点令牌的 HTTP 和 WebSocket 接口接受自定义标识或系统数字 ID，优先匹配自定义标识。V1 指定协议时优先在该协议内匹配。V2 机器令牌按机器绑定的系统数字 ID 访问节点。流量计数和上报始终记在系统 ID 上。[上游节点查找](https://github.com/cedar2025/Xboard/blob/d826a3b32f73bde24acce2a3ab033c6538ce121d/app/Services/ServerService.php#L405)
 
 ## 路由与父子节点
 

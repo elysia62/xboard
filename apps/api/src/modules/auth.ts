@@ -5,12 +5,7 @@ import {
 import { Hono, type MiddlewareHandler } from "hono";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { z } from "zod";
-import {
-  authInput,
-  emailCode,
-  forgetPasswordInput,
-  sendEmailInput,
-} from "@xboard/contracts";
+import { authInput } from "@xboard/contracts";
 import type { UserRow } from "@xboard/database";
 import { hash_password, verify_password } from "@xboard/wasm/worker";
 import type { AppEnv } from "../env";
@@ -30,16 +25,6 @@ import {
   registrationStatement,
   validateRegistration,
 } from "./registration";
-import {
-  claimCode,
-  clearClaimMail,
-  flushOutbox,
-  invalidCode,
-  mailAvailable,
-  queueVerification,
-  validateCode,
-  verificationRequired,
-} from "./mail";
 
 const COOKIE = "xboard_session";
 export const userAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
@@ -80,45 +65,6 @@ authRoutes.use("*", async (c, next) => {
   await next();
 });
 
-authRoutes.post("/comm/sendEmailVerify", async (c) => {
-  const input = await body(c, sendEmailInput);
-  let confirmedUserId: number | undefined;
-  if (input.purpose === "verify_email") {
-    await userAuth(c, async () => {});
-    if (c.get("user").email !== input.email)
-      throw new ApiError(403, "只能确认当前账户的邮箱");
-    confirmedUserId = c.get("user").id;
-  }
-  if (input.purpose === "register")
-    await validateRegistration(c.env, input.email);
-  try {
-    await queueVerification(
-      c.env,
-      input.email,
-      input.purpose,
-      c.req.header("cf-connecting-ip") ?? "local",
-      confirmedUserId,
-    );
-  } catch (error) {
-    registrationFailure(error);
-  }
-  // Durability comes from D1; waitUntil is only the first delivery attempt.
-  c.executionCtx.waitUntil(
-    flushOutbox(c.env).catch(() => {
-      console.error(
-        JSON.stringify({
-          event: "mail_flush_failed",
-          request_id: c.get("requestId"),
-        }),
-      );
-    }),
-  );
-  return c.json({
-    data: true,
-    message: "若邮箱符合条件，验证码将发送至该邮箱，请稍后查收。",
-  });
-});
-
 authRoutes.post("/auth/register", async (c) => {
   const input = await body(c, authInput);
   if (reservedAdministratorEmail(c.env) === input.email)
@@ -129,87 +75,25 @@ authRoutes.post("/auth/register", async (c) => {
     throw new ApiError(409, "该邮箱已注册", "email_exists");
   if (new TextEncoder().encode(input.password).length > 128)
     throw new ApiError(422, "密码 UTF-8 长度不能超过 128 字节");
-  if (policy.email_verify_required && !input.email_code) throw invalidCode();
-  const challenge = input.email_code
-    ? await validateCode(c.env, input.email, "register", input.email_code)
-    : null;
   const hash = hash_password(
     input.password,
     crypto.getRandomValues(new Uint8Array(16)),
   );
   const uuid = crypto.randomUUID();
   try {
-    if (challenge) {
-      const owner = crypto.randomUUID();
-      const result = await d.batch([
-        claimCode(c.env, challenge, owner),
-        d.statement(
-          `INSERT INTO v2_user(email,password,uuid,token,email_verified_at)
-          SELECT ?,?,?,?,unixepoch() WHERE EXISTS(SELECT 1 FROM email_challenge WHERE id=? AND consumed_by=?)`,
-          [input.email, hash, uuid, randomToken(), challenge.id, owner],
-        ),
-        registrationStatement(c.env, uuid, policy),
-        clearClaimMail(c.env, challenge, owner),
-      ]);
-      if (!result[1]?.meta.changes) throw invalidCode();
-    } else {
-      await d.batch([
-        d.statement(
-          "INSERT INTO v2_user(email,password,uuid,token) VALUES(?,?,?,?)",
-          [input.email, hash, uuid, randomToken()],
-        ),
-        registrationStatement(c.env, uuid, policy),
-      ]);
-    }
+    await d.batch([
+      d.statement(
+        "INSERT INTO v2_user(email,password,uuid,token) VALUES(?,?,?,?)",
+        [input.email, hash, uuid, randomToken()],
+      ),
+      registrationStatement(c.env, uuid, policy),
+    ]);
   } catch (e) {
     registrationFailure(e);
   }
   return c.json({ data: true }, 201);
 });
 
-authRoutes.post("/auth/forget", async (c) => {
-  const input = await body(c, forgetPasswordInput);
-  if (new TextEncoder().encode(input.password).length > 128)
-    throw new ApiError(422, "密码 UTF-8 长度不能超过 128 字节");
-  const challenge = await validateCode(
-    c.env,
-    input.email,
-    "reset_password",
-    input.email_code,
-  );
-  const passwordHash = hash_password(
-    input.password,
-    crypto.getRandomValues(new Uint8Array(16)),
-  );
-  const owner = crypto.randomUUID(),
-    d = db(c.env);
-  const result = await d.batch([
-    claimCode(c.env, challenge, owner),
-    d.statement(
-      `UPDATE v2_user SET password=?,email_verified_at=unixepoch(),token=?,uuid=?,
-      config_version=config_version+1,updated_at=unixepoch() WHERE id=? AND email=? AND banned=0
-      AND EXISTS(SELECT 1 FROM email_challenge WHERE id=? AND consumed_by=?)`,
-      [
-        passwordHash,
-        randomToken(),
-        crypto.randomUUID(),
-        challenge.user_id,
-        input.email,
-        challenge.id,
-        owner,
-      ],
-    ),
-    d.statement(
-      `DELETE FROM sessions WHERE user_id=?
-      AND EXISTS(SELECT 1 FROM email_challenge WHERE id=? AND consumed_by=?)`,
-      [challenge.user_id, challenge.id, owner],
-    ),
-    clearClaimMail(c.env, challenge, owner),
-  ]);
-  if (!result[1]?.meta.changes) throw invalidCode();
-  deleteCookie(c, COOKIE, { path: "/" });
-  return c.json({ data: true });
-});
 authRoutes.post("/auth/login", async (c) => {
   const input = await body(
     c,
@@ -301,51 +185,6 @@ authRoutes.post("/auth/login", async (c) => {
 
 export const accountRoutes = new Hono<AppEnv>();
 accountRoutes.get("/info", (c) => c.json({ data: publicUser(c.get("user")) }));
-accountRoutes.get("/emailStatus", async (c) => {
-  const row = await db(c.env).first<{ email_verified_at: number | null }>(
-    "SELECT email_verified_at FROM v2_user WHERE id=?",
-    [c.get("user").id],
-  );
-  return c.json({
-    data: {
-      email: c.get("user").email,
-      verified:
-        row?.email_verified_at !== null && row?.email_verified_at !== undefined,
-      verification_required: await verificationRequired(c.env),
-      mail_available: mailAvailable(c.env),
-    },
-  });
-});
-accountRoutes.post("/verifyEmail", async (c) => {
-  const input = await body(c, z.object({ email_code: emailCode }));
-  const user = c.get("user"),
-    d = db(c.env),
-    owner = crypto.randomUUID();
-  const challenge = await validateCode(
-    c.env,
-    user.email,
-    "verify_email",
-    input.email_code,
-  );
-  if (challenge.user_id !== user.id) throw invalidCode();
-  const result = await d.batch([
-    claimCode(c.env, challenge, owner),
-    d.statement(
-      `UPDATE v2_user SET email_verified_at=unixepoch(),updated_at=unixepoch()
-      WHERE id=? AND email=? AND banned=0 AND EXISTS(SELECT 1 FROM email_challenge WHERE id=? AND consumed_by=?)`,
-      [user.id, user.email, challenge.id, owner],
-    ),
-    d.statement(
-      `DELETE FROM sessions WHERE user_id=?
-      AND EXISTS(SELECT 1 FROM email_challenge WHERE id=? AND consumed_by=?)`,
-      [user.id, challenge.id, owner],
-    ),
-    clearClaimMail(c.env, challenge, owner),
-  ]);
-  if (!result[1]?.meta.changes) throw invalidCode();
-  deleteCookie(c, COOKIE, { path: "/" });
-  return c.json({ data: true });
-});
 accountRoutes.post("/logout", async (c) => {
   await db(c.env).run("DELETE FROM sessions WHERE token_hash=?", [
     c.get("sessionHash"),

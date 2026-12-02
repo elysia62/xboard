@@ -1,14 +1,17 @@
 import { Hono } from "hono";
-import { hash_password } from "@xboard/wasm/worker";
+import { z } from "zod";
+import { reservedAdministratorEmail } from "./bootstrap-admin";
+import { hash_initial_password } from "@xboard/wasm/worker";
 import {
-  batchCreateUsersInput,
+  generateUsersInput,
+  subscriptionUrl,
+  userFiltersInput,
   batchUpdateUsersInput,
   singleUserOperationInput,
-  type CreatedUser,
 } from "@xboard/contracts";
 import type { AppEnv } from "../env";
 import { ApiError, body, db, digest, randomToken } from "../lib";
-import { adminUserFields, adminUserFilterWhere } from "./user-admin";
+import { applyServiceChangeSql, adminUserFilterWhere } from "./user-admin";
 
 export const userOperationsAdminRoutes = new Hono<AppEnv>();
 function operationError(error: unknown): never {
@@ -26,18 +29,25 @@ function operationError(error: unknown): never {
   throw error;
 }
 
-userOperationsAdminRoutes.post("/user/batchCreate", async (c) => {
-  const value = await body(c, batchCreateUsersInput),
-    d = db(c.env),
-    actor = c.get("user").id;
-  const hash = await digest(JSON.stringify(value)),
+userOperationsAdminRoutes.post("/user/generate", async (c) => {
+  const input = await body(c, generateUsersInput);
+  const { password, request_id = crypto.randomUUID(), ...fields } = input;
+  const d = db(c.env);
+  const actor = c.get("user").id,
     owner = crypto.randomUUID();
+  // Keep a slow, per-request password fingerprint out of the audit log.
+  const salt = Uint8Array.from(
+    request_id.replaceAll("-", "").match(/../g)!,
+    (v) => parseInt(v, 16),
+  );
+  const fingerprint = password ? hash_initial_password(password, salt) : "";
+  const hash = await digest(JSON.stringify({ ...fields, fingerprint }));
   const previous = await d.first<{
     actor_id: number;
     kind: string;
     request_hash: string;
   }>("SELECT actor_id,kind,request_hash FROM admin_user_operation WHERE id=?", [
-    value.request_id,
+    request_id,
   ]);
   if (
     previous &&
@@ -46,70 +56,143 @@ userOperationsAdminRoutes.post("/user/batchCreate", async (c) => {
       previous.request_hash !== hash)
   )
     throw new ApiError(409, "请求编号已被其它操作使用", "request_id_conflict");
-  const credentials: Array<{
-    email: string;
-    password: string;
-    hash: string;
-    uuid: string;
-    token: string;
-  }> = [];
-  // Hash only a bounded batch; generated plaintext exists only during this request.
-  if (!previous)
-    for (const email of value.emails) {
-      const password = randomToken().slice(0, 32);
-      credentials.push({
+  let first = false;
+  if (!previous) {
+    if (
+      input.plan_id !== null &&
+      !(await d.first("SELECT id FROM v2_plan WHERE id=?", [input.plan_id]))
+    )
+      throw new ApiError(422, "订阅计划不存在");
+    const accounts = [];
+    const seen = new Set<string>();
+    const reserved = reservedAdministratorEmail(c.env);
+    for (let i = 1; i <= (input.generate_count ?? 1); i++) {
+      let prefix = input.email_prefix;
+      if (!prefix) {
+        do {
+          const bytes = crypto.getRandomValues(new Uint8Array(6));
+          prefix = Array.from(bytes, (value) => (value % 36).toString(36)).join(
+            "",
+          );
+        } while (seen.has(prefix));
+        seen.add(prefix);
+      } else if (input.generate_count) prefix += "_" + i;
+      const email = prefix + "@" + input.email_suffix;
+      if (email === reserved)
+        throw new ApiError(409, "该邮箱已预留给管理员", "email_reserved");
+      accounts.push({
         email,
-        password,
-        hash: hash_password(
-          password,
+        hash: hash_initial_password(
+          password || email,
           crypto.getRandomValues(new Uint8Array(16)),
         ),
         uuid: crypto.randomUUID(),
         token: randomToken(),
       });
     }
-  const statements = [
-    d.statement(
-      "INSERT INTO admin_user_operation(id,actor_id,kind,request_hash,owner,note) VALUES(?,?,'create',?,?,?) ON CONFLICT(id) DO NOTHING",
-      [value.request_id, actor, hash, owner, value.note],
-    ),
-  ];
-  for (const user of credentials) {
-    statements.push(
+    const statements = [
       d.statement(
-        `INSERT INTO v2_user(email,password,uuid,token,expired_at,reset_policy,reset_traffic_method)
-      SELECT ?,?,?,?,0,'never','never' WHERE EXISTS(SELECT 1 FROM admin_user_operation WHERE id=? AND owner=?)`,
-        [user.email, user.hash, user.uuid, user.token, value.request_id, owner],
+        "INSERT INTO admin_user_operation(id,actor_id,kind,request_hash,owner,note) VALUES(?,?,'create',?,?,'管理员创建用户') ON CONFLICT(id) DO NOTHING",
+        [request_id, actor, hash, owner],
       ),
-    );
-    statements.push(
-      d.statement(
-        `INSERT INTO admin_user_operation_item(operation_id,user_id,expected_version)
-      SELECT ?,u.id,1 FROM v2_user u WHERE u.email=? AND EXISTS(SELECT 1 FROM admin_user_operation WHERE id=? AND owner=?)`,
-        [value.request_id, user.email, value.request_id, owner],
-      ),
-    );
+    ];
+    // Small JSON bindings keep a 500-account batch within D1 statement limits.
+    for (let offset = 0; offset < accounts.length; offset += 50) {
+      const batch = accounts.slice(offset, offset + 50);
+      statements.push(
+        d.statement(
+          `INSERT INTO v2_user(email,password,uuid,token,expired_at,reset_policy,reset_traffic_method)
+         SELECT j.value->>'email',j.value->>'hash',j.value->>'uuid',j.value->>'token',?,'never','never'
+         FROM json_each(?) j WHERE EXISTS(SELECT 1 FROM admin_user_operation WHERE id=? AND owner=?)`,
+          [input.expired_at, JSON.stringify(batch), request_id, owner],
+        ),
+        d.statement(
+          `INSERT INTO admin_user_operation_item(operation_id,user_id,expected_version)
+         SELECT ?,u.id,1 FROM json_each(?) j JOIN v2_user u ON u.uuid=j.value
+         WHERE EXISTS(SELECT 1 FROM admin_user_operation WHERE id=? AND owner=?)`,
+          [
+            request_id,
+            JSON.stringify(batch.map((row) => row.uuid)),
+            request_id,
+            owner,
+          ],
+        ),
+      );
+    }
+    if (input.plan_id !== null) {
+      statements.push(
+        d.statement(
+          applyServiceChangeSql(`
+        SELECT i.user_id,op.actor_id,u.uuid AS request_id,json_object('operation',op.id,'plan_id',?) AS request_json,
+         i.expected_version,op.note,? AS plan_id,p.group_id,p.transfer_enable,u.expired_at,p.speed_limit,p.device_limit,
+         CASE WHEN u.expired_at IS NULL THEN 'never' WHEN p.reset_policy='inherit'
+          THEN COALESCE((SELECT json_extract(value,'$') FROM v2_settings WHERE key='reset_traffic_method'),'monthly')
+          ELSE p.reset_policy END AS reset_policy,0 AS reset_usage,unixepoch() AS created_at
+        FROM admin_user_operation op JOIN admin_user_operation_item i ON op.id=i.operation_id
+        JOIN v2_user u ON u.id=i.user_id LEFT JOIN v2_plan p ON p.id=?
+        WHERE op.id=? AND op.owner=?`),
+          [input.plan_id, input.plan_id, input.plan_id, request_id, owner],
+        ),
+      );
+    }
+    try {
+      const result = await d.batch(statements);
+      first = result[0]?.meta.changes === 1;
+    } catch (error) {
+      operationError(error);
+    }
   }
-  try {
-    await d.batch(statements);
-  } catch (error) {
-    operationError(error);
-  }
-  const saved = await d.first<{ owner: string }>(
-    "SELECT owner FROM admin_user_operation WHERE id=?",
-    [value.request_id],
+  const rows = await d.all<{
+    id: number;
+    email: string;
+    expired_at: number | null;
+    created_at: number;
+    uuid: string;
+    token: string;
+  }>(
+    "SELECT u.id,u.email,u.expired_at,u.created_at,u.uuid,u.token FROM admin_user_operation_item i JOIN v2_user u ON u.id=i.user_id WHERE i.operation_id=? ORDER BY u.id",
+    [request_id],
   );
-  const first = saved?.owner === owner;
-  const users = await d.all<CreatedUser>(
-    "SELECT u.id,u.email FROM admin_user_operation_item i JOIN v2_user u ON u.id=i.user_id WHERE i.operation_id=? ORDER BY u.id",
-    [value.request_id],
+  const site = c.get("site");
+  const users = rows.map(
+    ({ id, email, expired_at, created_at, uuid, token }) =>
+      first
+        ? {
+            id,
+            email,
+            password: password || email,
+            expired_at,
+            created_at,
+            uuid,
+            subscribe_url: subscriptionUrl(
+              site.api_url,
+              token,
+              site.subscribe_path,
+            ),
+          }
+        : { id, email },
   );
-  if (first)
-    for (const user of users)
-      user.password = credentials.find(
-        (entry) => entry.email === user.email,
-      )!.password;
   c.header("Cache-Control", "private, no-store");
+  if (input.download_csv && first) {
+    csvHeaders(c);
+    return c.body(
+      "\ufeff" +
+        csvRow(["账号", "密码", "过期时间", "UUID", "创建时间", "订阅地址"]) +
+        users
+          .map((user) =>
+            csvRow([
+              user.email,
+              user.password,
+              csvDate(user.expired_at ?? null),
+              user.uuid,
+              csvDate(user.created_at!),
+              user.subscribe_url,
+            ]),
+          )
+          .join(""),
+      201,
+    );
+  }
   return c.json(
     { data: { users, credentials_available: first, replayed: !first } },
     first ? 201 : 200,
@@ -210,48 +293,115 @@ function csv(value: unknown): string {
   if (/^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/u.test(text)) text = "'" + text;
   return '"' + text.replaceAll('"', '""') + '"';
 }
-userOperationsAdminRoutes.get("/user/export", async (c) => {
-  const after = Number(c.req.query("after_id") ?? 0);
-  if (!Number.isSafeInteger(after) || after < 0)
-    throw new ApiError(422, "after_id 必须是非负整数");
-  const serialized = c.req.query("filters") ?? "[]";
-  if (serialized.length > 8192) throw new ApiError(422, "筛选条件过长");
-  const { where, bindings } = adminUserFilterWhere(
-    (c.req.query("search") ?? "").slice(0, 100),
-    serialized,
-  );
-  const rows = await db(c.env).all<Record<string, string | number | null>>(
-    `SELECT ${adminUserFields} ${where} AND u.id>? ORDER BY u.id LIMIT 1001`,
-    [...bindings, after],
-  );
-  const more = rows.length > 1000;
-  if (more) rows.pop();
-  const fields = [
-    "id",
-    "email",
-    "plan_id",
-    "group_id",
-    "u",
-    "d",
-    "transfer_enable",
-    "expired_at",
-    "banned",
-    "archived_at",
-    "created_at",
-  ];
+function csvRow(values: unknown[]): string {
+  return values.map(csv).join(",") + "\r\n";
+}
+function csvDate(seconds: number | null): string {
+  return seconds === null
+    ? "长期有效"
+    : new Date(seconds * 1000).toISOString().slice(0, 19).replace("T", " ");
+}
+function csvHeaders(c: Parameters<typeof body>[0]) {
   c.header("Content-Type", "text/csv; charset=utf-8");
   c.header("Content-Disposition", 'attachment; filename="users.csv"');
   c.header("Cache-Control", "private, no-store");
-  c.header("X-Next-User-Id", more ? String(rows.at(-1)?.["id"]) : "");
+}
+const exportUsers = z.strictObject({
+  scope: z.enum(["all", "selected", "filtered"]),
+  user_ids: z.array(z.number().int().positive()).max(1000).default([]),
+  search: z.string().max(100).default(""),
+  filters: userFiltersInput.default([]),
+});
+userOperationsAdminRoutes.post("/user/dumpCSV", async (c) => {
+  const input = await body(c, exportUsers),
+    d = db(c.env);
+  if (input.scope === "selected" && !input.user_ids.length)
+    throw new ApiError(422, "请选择要导出的用户");
+  const filtered = input.scope === "filtered";
+  const query = adminUserFilterWhere(
+    filtered ? input.search : "",
+    JSON.stringify(filtered ? input.filters : []),
+  );
+  if (input.scope === "selected") {
+    query.where += " AND u.id IN (SELECT value FROM json_each(?))";
+    query.bindings.push(JSON.stringify(input.user_ids));
+  }
+  const max = await d.first<{ id: number }>(
+    "SELECT COALESCE(MAX(id),0) AS id FROM v2_user",
+  );
+  const site = c.get("site");
+  const encoder = new TextEncoder();
+  let cursor = 0;
+  csvHeaders(c);
   return c.body(
-    "\ufeff" +
-      [
-        fields.map(csv).join(","),
-        ...rows.map((row) => fields.map((field) => csv(row[field])).join(",")),
-      ].join("\r\n") +
-      "\r\n",
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            "\ufeff" +
+              csvRow([
+                "邮箱",
+                "总流量",
+                "剩余流量",
+                "套餐到期时间",
+                "订阅计划",
+                "订阅地址",
+              ]),
+          ),
+        );
+      },
+      async pull(controller) {
+        const rows = await d.all<{
+          id: number;
+          email: string;
+          transfer_enable: number;
+          remaining: number;
+          expired_at: number | null;
+          plan: string;
+          token: string;
+        }>(
+          `SELECT u.id,u.email,u.transfer_enable,MAX(0,u.transfer_enable-u.u-u.d) AS remaining,u.expired_at,
+          COALESCE((SELECT name FROM v2_plan WHERE id=u.plan_id),'无订阅') AS plan,u.token
+         ${query.where} AND u.id>? AND u.id<=? ORDER BY u.id LIMIT 500`,
+          [...query.bindings, cursor, max?.id ?? 0],
+        );
+        if (rows.length) {
+          controller.enqueue(
+            encoder.encode(
+              rows
+                .map((row) =>
+                  csvRow([
+                    row.email,
+                    trafficSize(row.transfer_enable),
+                    trafficSize(row.remaining),
+                    csvDate(row.expired_at),
+                    row.plan,
+                    subscriptionUrl(
+                      site.api_url,
+                      row.token,
+                      site.subscribe_path,
+                    ),
+                  ]),
+                )
+                .join(""),
+            ),
+          );
+          cursor = rows[rows.length - 1]!.id;
+        }
+        if (rows.length < 500 || cursor === max?.id) controller.close();
+      },
+    }),
   );
 });
+function trafficSize(bytes: number) {
+  const unit =
+    bytes > 1024 ** 3 ? 3 : bytes > 1024 ** 2 ? 2 : bytes > 1024 ? 1 : 0;
+  return (
+    Number((bytes / 1024 ** unit).toFixed(2)) +
+    " " +
+    ["B", "KB", "MB", "GB"][unit]
+  );
+}
 
 function day(value: string | undefined, fallback: number): number {
   if (value === undefined) return fallback;

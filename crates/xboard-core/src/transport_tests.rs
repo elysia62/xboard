@@ -615,51 +615,80 @@ fn h2_rejects_unrepresentable_host_tls_and_transport_combinations() {
 }
 
 #[test]
-fn ios_fingerprint_and_aes192_are_emitted_only_where_supported() {
-    for protocol in [
-        Protocol::Vmess,
-        Protocol::Vless,
-        Protocol::Trojan,
-        Protocol::Anytls,
-    ] {
-        for format in [
-            Format::Clash,
-            Format::SingBox,
-            Format::Base64,
-            Format::Stash,
-            Format::Surge,
-            Format::Loon,
-            Format::QuantumultX,
-            Format::Shadowrocket,
+fn ios_and_qq_fingerprints_are_emitted_only_where_supported() {
+    for fingerprint in ["ios", "qq"] {
+        for protocol in [
+            Protocol::Vmess,
+            Protocol::Vless,
+            Protocol::Trojan,
+            Protocol::Anytls,
         ] {
-            let mut f = input(protocol, "tcp", format);
-            f.nodes[0].tls.fingerprint = "ios".into();
-            let out = render(f).unwrap();
-            let supported = matches!(format, Format::Clash | Format::SingBox)
-                || (format == Format::Base64 && protocol != Protocol::Anytls);
-            assert_eq!(out.count, usize::from(supported), "{protocol:?}/{format:?}");
-            if format == Format::Clash {
-                let value: Value = serde_json::from_str(&out.content).unwrap();
-                assert_eq!(value["proxies"][0]["client-fingerprint"], "ios");
-            } else if format == Format::SingBox {
-                let value: Value = serde_json::from_str(&out.content).unwrap();
-                assert_eq!(value["outbounds"][2]["tls"]["utls"]["fingerprint"], "ios");
-            } else if supported {
-                let uri = String::from_utf8(STANDARD.decode(out.content).unwrap()).unwrap();
-                if protocol == Protocol::Vmess {
-                    let value: Value = serde_json::from_slice(
-                        &STANDARD
-                            .decode(uri.strip_prefix("vmess://").unwrap())
-                            .unwrap(),
-                    )
-                    .unwrap();
-                    assert_eq!(value["fp"], "ios");
-                } else {
-                    assert!(uri.contains("fp=ios"));
+            for format in [
+                Format::Clash,
+                Format::SingBox,
+                Format::Base64,
+                Format::Stash,
+                Format::Surge,
+                Format::Loon,
+                Format::QuantumultX,
+                Format::Shadowrocket,
+            ] {
+                let mut f = input(protocol, "tcp", format);
+                f.nodes[0].tls.fingerprint = fingerprint.into();
+                let out = render(f).unwrap();
+                let supported = matches!(format, Format::Clash | Format::SingBox)
+                    || (format == Format::Base64 && protocol != Protocol::Anytls);
+                assert_eq!(out.count, usize::from(supported), "{protocol:?}/{format:?}");
+                if format == Format::Clash {
+                    let value: Value = serde_json::from_str(&out.content).unwrap();
+                    assert_eq!(value["proxies"][0]["client-fingerprint"], fingerprint);
+                } else if format == Format::SingBox {
+                    let value: Value = serde_json::from_str(&out.content).unwrap();
+                    assert_eq!(
+                        value["outbounds"][2]["tls"]["utls"]["fingerprint"],
+                        fingerprint
+                    );
+                } else if supported {
+                    let uri = String::from_utf8(STANDARD.decode(out.content).unwrap()).unwrap();
+                    if protocol == Protocol::Vmess {
+                        let value: Value = serde_json::from_slice(
+                            &STANDARD
+                                .decode(uri.strip_prefix("vmess://").unwrap())
+                                .unwrap(),
+                        )
+                        .unwrap();
+                        assert_eq!(value["fp"], fingerprint);
+                    } else {
+                        assert!(uri.contains(&format!("fp={fingerprint}")));
+                    }
                 }
             }
         }
+        let mut f = input(Protocol::Hysteria2, "tcp", Format::Clash);
+        f.nodes[0].tls.fingerprint = fingerprint.into();
+        assert!(render(f).is_err());
     }
+}
+
+#[test]
+fn qq_rejects_ech_and_reality() {
+    for with_ech in [true, false] {
+        let mut f = input(Protocol::Vless, "tcp", Format::Clash);
+        let tls = &mut f.nodes[0].tls;
+        tls.fingerprint = "qq".into();
+        tls.server_name = "inner.example.test".into();
+        if with_ech {
+            tls.ech.enabled = true;
+            tls.ech.query_server_name = "outer.example.test".into();
+        } else {
+            tls.reality_public_key = "AT6iu3dKdkNUf_MuZCWz_YrdN7pqRjJv2S7_dDBvf1w".into();
+        }
+        assert!(render(f).unwrap_err().contains("QQ TLS fingerprint"));
+    }
+}
+
+#[test]
+fn aes192_is_emitted_only_where_supported() {
     for format in [
         Format::Clash,
         Format::SingBox,
@@ -703,9 +732,6 @@ fn ios_fingerprint_and_aes192_are_emitted_only_where_supported() {
     f.nodes[0].tls = Tls::default();
     f.nodes[0].cipher = "aes-192-gcm".into();
     f.nodes[0].sip003.enabled = true;
-    assert!(render(f).is_err());
-    let mut f = input(Protocol::Hysteria2, "tcp", Format::Clash);
-    f.nodes[0].tls.fingerprint = "ios".into();
     assert!(render(f).is_err());
 }
 

@@ -223,11 +223,6 @@ try {
   assert.ok(next.id > doomed.id);
   assert.ok(!(await all()).some((v) => v.id === doomed.id));
   assert.ok(!(await publicList()).some((v) => v.id === doomed.id));
-  assert.equal(
-    (await h.one("SELECT COUNT(*) AS n FROM mail_outbox")).n,
-    0,
-    "Notice management must not send email",
-  );
   assert.deepEqual(
     (await h.db.prepare("PRAGMA foreign_key_check").all()).results,
     [],

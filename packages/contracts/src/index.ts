@@ -1,3 +1,5 @@
+import { templateFormat, type TemplateFormat } from "./template-native";
+export * from "./telegram";
 import { z } from "./validation";
 import { nodeOperationFields } from "./node-operations";
 import { xhttpExtraSettings } from "./xhttp";
@@ -28,6 +30,19 @@ export * from "./site-settings";
 export * from "./site-branding";
 
 export const id = z.number().int().positive().max(2147483647);
+export const serverGroupName = z
+  .string()
+  .min(2, "组名至少需要2个字符")
+  .max(50, "组名不能超过50个字符")
+  .regex(
+    /^[a-zA-Z0-9\u4e00-\u9fa5_-]+$/,
+    "组名只能包含字母、数字、中文、下划线和连字符",
+  );
+export const serverCode = z
+  .string()
+  .trim()
+  .max(255)
+  .refine((s) => !s.includes("\0"), "节点标识不能包含空字符");
 export const safeInt = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 export const protocol = z.enum([
   "vmess",
@@ -43,6 +58,7 @@ export const protocol = z.enum([
 ]);
 export const format = z.enum([
   "clash",
+  "clashmeta",
   "sing_box",
   "surge",
   "quantumult_x",
@@ -71,20 +87,9 @@ export const emailAddress = z
   .trim()
   .toLowerCase()
   .pipe(z.email().max(254));
-export const emailCode = z.string().regex(/^\d{12}$/, "验证码必须是 12 位数字");
-export const sendEmailInput = z.strictObject({
-  email: emailAddress,
-  purpose: z.enum(["register", "reset_password", "verify_email"]),
-});
-export const forgetPasswordInput = z.object({
-  email: emailAddress,
-  email_code: emailCode,
-  password: z.string().min(12).max(128),
-});
 export const authInput = z.strictObject({
   email: emailAddress,
   password: z.string().min(12).max(128),
-  email_code: emailCode.optional(),
 });
 export const x25519Key = z.string().refine((value) => {
   if (value === "") return true;
@@ -110,7 +115,7 @@ export const tlsSettings = z.strictObject({
     .max(3)
     .default([]),
   fingerprint: z
-    .enum(["", "chrome", "firefox", "safari", "ios", "edge", "random"])
+    .enum(["", "chrome", "firefox", "safari", "ios", "qq", "edge", "random"])
     .default(""),
   reality_public_key: x25519Key.default(""),
   reality_short_id: z
@@ -332,9 +337,10 @@ export const protocolSettings = z.strictObject({
   anytls: anytlsSettings.prefault({}),
 });
 export const serverInput = z
-  .object({
+  .strictObject({
     ...nodeOperationFields,
     id: id.optional(),
+    code: serverCode.nullable().optional(),
     machine_id: id.nullable().optional(),
     name: clean(100).min(1),
     type: protocol,
@@ -361,16 +367,31 @@ export const serverInput = z
     sort: z.number().int().min(0).default(0),
   })
   .superRefine((v, ctx) => {
+    if ((v.id === undefined) !== (v.revision === undefined))
+      ctx.addIssue({
+        code: "custom",
+        path: ["revision"],
+        message: "编辑节点时须同时提交节点 ID 和版本号",
+      });
     const p = v.protocol_settings;
     if (
-      p.tls.fingerprint === "ios" &&
+      ["ios", "qq"].includes(p.tls.fingerprint) &&
       (!p.tls.enabled ||
         !["vmess", "vless", "trojan", "anytls"].includes(v.type))
     )
       ctx.addIssue({
         code: "custom",
         path: ["protocol_settings", "tls", "fingerprint"],
-        message: "iOS 指纹仅支持启用 TLS 的 VMess/VLESS/Trojan/AnyTLS",
+        message: "iOS 与 QQ 指纹仅支持启用 TLS 的 VMess/VLESS/Trojan/AnyTLS",
+      });
+    if (
+      p.tls.fingerprint === "qq" &&
+      (p.tls.ech.enabled || p.tls.reality_public_key)
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["protocol_settings", "tls", "fingerprint"],
+        message: "QQ 指纹不支持与 ECH 或 Reality 组合",
       });
     const nodeError = nodeConfigCombinationError(p.node, {
       type: v.type,
@@ -820,8 +841,6 @@ export type JsonValue =
 export interface JsonObject {
   [key: string]: JsonValue;
 }
-export const templateFormat = z.enum(["clash", "sing_box", "surge", "stash"]);
-export type TemplateFormat = z.infer<typeof templateFormat>;
 export const templateRevision = z
   .number()
   .int()

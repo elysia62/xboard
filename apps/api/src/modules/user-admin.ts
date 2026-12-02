@@ -51,6 +51,38 @@ export function adminUserFilterWhere(search: string, serialized: string) {
   };
 }
 
+/** Both single edits and creation batches apply the same entitlement and capacity rules. */
+export function applyServiceChangeSql(input: string) {
+  return `WITH input AS (
+    ${input}
+  ), change AS (
+    SELECT i.*,${snapshot} AS before_json,
+      (i.plan_id=u.plan_id AND i.reset_policy=u.reset_policy AND i.reset_usage=0 AND u.next_reset_at IS NOT NULL AND (u.expired_at IS NULL OR u.expired_at>i.created_at)) AS keep_schedule
+    FROM input i JOIN v2_user u ON u.id=i.user_id
+  ), scheduled AS (
+    SELECT change.*,CASE WHEN plan_id IS NULL OR reset_policy='never' OR expired_at<=created_at THEN NULL
+      WHEN keep_schedule THEN json_extract(before_json,'$.next_reset_at')
+      WHEN reset_policy='first_day_month' THEN unixepoch(created_at,'unixepoch','start of month','+1 month')
+      WHEN reset_policy='first_day_year' THEN unixepoch(created_at,'unixepoch','start of year','+1 year')
+      WHEN reset_policy='yearly' THEN unixepoch(created_at,'unixepoch','+1 year','floor')
+      ELSE unixepoch(created_at,'unixepoch','+1 month','floor') END AS next_reset_at
+    FROM change
+  ) INSERT INTO user_service_change(user_id,actor_id,request_id,request_json,expected_version,note,
+    plan_id,group_id,transfer_enable,expired_at,speed_limit,device_limit,reset_policy,reset_usage,before_json,after_json,created_at)
+  SELECT user_id,actor_id,request_id,request_json,expected_version,note,plan_id,group_id,transfer_enable,
+    expired_at,speed_limit,device_limit,reset_policy,reset_usage,before_json,
+    json_object('plan_id',plan_id,'group_id',group_id,'transfer_enable',transfer_enable,'expired_at',expired_at,
+      'speed_limit',speed_limit,'device_limit',device_limit,'reset_traffic_method',reset_policy,
+      'u',CASE WHEN reset_usage=1 THEN 0 ELSE json_extract(before_json,'$.u') END,
+      'd',CASE WHEN reset_usage=1 THEN 0 ELSE json_extract(before_json,'$.d') END,
+      'traffic_epoch',json_extract(before_json,'$.traffic_epoch')+reset_usage,
+      'reset_day',CASE WHEN next_reset_at IS NULL THEN NULL WHEN keep_schedule THEN json_extract(before_json,'$.reset_day') ELSE CAST(strftime('%d',created_at,'unixepoch') AS INTEGER) END,
+      'reset_month',CASE WHEN next_reset_at IS NULL THEN NULL WHEN keep_schedule THEN json_extract(before_json,'$.reset_month') ELSE CAST(strftime('%m',created_at,'unixepoch') AS INTEGER) END,
+      'next_reset_at',next_reset_at,'service_generation',json_extract(before_json,'$.service_generation')+1,
+      'service_started_at',created_at,'config_version',expected_version+1),created_at
+    FROM scheduled WHERE TRUE ON CONFLICT(request_id) DO NOTHING`;
+}
+
 const banInput = z.strictObject({ id, banned: z.boolean() });
 const serviceInput = z
   .strictObject({
@@ -296,36 +328,9 @@ userAdminRoutes.post("/user/update", async (c) => {
   // Replays reach ON CONFLICT before the trigger applies any mutation.
   const request = JSON.stringify(v);
   await d.run(
-    `WITH input AS (
-    SELECT ? AS user_id,? AS actor_id,? AS request_id,? AS request_json,? AS expected_version,
+    applyServiceChangeSql(`SELECT ? AS user_id,? AS actor_id,? AS request_id,? AS request_json,? AS expected_version,
       ? AS note,? AS plan_id,? AS group_id,? AS transfer_enable,? AS expired_at,? AS speed_limit,
-      ? AS device_limit,? AS reset_policy,? AS reset_usage,unixepoch() AS created_at
-  ), change AS (
-    SELECT i.*,${snapshot} AS before_json,
-      (i.plan_id=u.plan_id AND i.reset_policy=u.reset_policy AND i.reset_usage=0 AND u.next_reset_at IS NOT NULL AND (u.expired_at IS NULL OR u.expired_at>i.created_at)) AS keep_schedule
-    FROM input i JOIN v2_user u ON u.id=i.user_id
-  ), scheduled AS (
-    SELECT change.*,CASE WHEN plan_id IS NULL OR reset_policy='never' OR expired_at<=created_at THEN NULL
-      WHEN keep_schedule THEN json_extract(before_json,'$.next_reset_at')
-      WHEN reset_policy='first_day_month' THEN unixepoch(created_at,'unixepoch','start of month','+1 month')
-      WHEN reset_policy='first_day_year' THEN unixepoch(created_at,'unixepoch','start of year','+1 year')
-      WHEN reset_policy='yearly' THEN unixepoch(created_at,'unixepoch','+1 year','floor')
-      ELSE unixepoch(created_at,'unixepoch','+1 month','floor') END AS next_reset_at
-    FROM change
-  ) INSERT INTO user_service_change(user_id,actor_id,request_id,request_json,expected_version,note,
-    plan_id,group_id,transfer_enable,expired_at,speed_limit,device_limit,reset_policy,reset_usage,before_json,after_json,created_at)
-  SELECT user_id,actor_id,request_id,request_json,expected_version,note,plan_id,group_id,transfer_enable,
-    expired_at,speed_limit,device_limit,reset_policy,reset_usage,before_json,
-    json_object('plan_id',plan_id,'group_id',group_id,'transfer_enable',transfer_enable,'expired_at',expired_at,
-      'speed_limit',speed_limit,'device_limit',device_limit,'reset_traffic_method',reset_policy,
-      'u',CASE WHEN reset_usage=1 THEN 0 ELSE json_extract(before_json,'$.u') END,
-      'd',CASE WHEN reset_usage=1 THEN 0 ELSE json_extract(before_json,'$.d') END,
-      'traffic_epoch',json_extract(before_json,'$.traffic_epoch')+reset_usage,
-      'reset_day',CASE WHEN next_reset_at IS NULL THEN NULL WHEN keep_schedule THEN json_extract(before_json,'$.reset_day') ELSE CAST(strftime('%d',created_at,'unixepoch') AS INTEGER) END,
-      'reset_month',CASE WHEN next_reset_at IS NULL THEN NULL WHEN keep_schedule THEN json_extract(before_json,'$.reset_month') ELSE CAST(strftime('%m',created_at,'unixepoch') AS INTEGER) END,
-      'next_reset_at',next_reset_at,'service_generation',json_extract(before_json,'$.service_generation')+1,
-      'service_started_at',created_at,'config_version',expected_version+1),created_at
-    FROM scheduled WHERE TRUE ON CONFLICT(request_id) DO NOTHING`,
+      ? AS device_limit,? AS reset_policy,? AS reset_usage,unixepoch() AS created_at`),
     [
       v.id,
       c.get("user").id,

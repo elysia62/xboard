@@ -99,19 +99,24 @@ fn validate(n: &Node) -> CoreResult<()> {
     {
         return Err("Unsupported ALPN value".into());
     }
-    if !["", "chrome", "firefox", "safari", "edge", "random", "ios"]
-        .contains(&n.tls.fingerprint.as_str())
+    if ![
+        "", "chrome", "firefox", "safari", "edge", "random", "ios", "qq",
+    ]
+    .contains(&n.tls.fingerprint.as_str())
     {
         return Err("Unsupported TLS fingerprint".into());
     }
-    if n.tls.fingerprint == "ios"
+    if matches!(n.tls.fingerprint.as_str(), "ios" | "qq")
         && (!n.tls.enabled
             || !matches!(
                 n.protocol,
                 Protocol::Vmess | Protocol::Vless | Protocol::Trojan | Protocol::Anytls
             ))
     {
-        return Err("iOS fingerprint requires TLS on VMess, VLESS, Trojan or AnyTLS".into());
+        return Err("iOS and QQ fingerprints require TLS on VMess, VLESS, Trojan or AnyTLS".into());
+    }
+    if n.tls.fingerprint == "qq" && (n.tls.ech.enabled || !n.tls.reality_public_key.is_empty()) {
+        return Err("The QQ TLS fingerprint is incompatible with ECH and Reality".into());
     }
     if n.host.is_empty()
         || n.host.len() > 253
@@ -472,7 +477,7 @@ fn supported(format: Format, n: &Node) -> bool {
     {
         return false;
     }
-    if n.tls.fingerprint == "ios"
+    if matches!(n.tls.fingerprint.as_str(), "ios" | "qq")
         && !matches!(format, Format::Clash | Format::SingBox | Format::Base64)
     {
         return false;
@@ -626,6 +631,10 @@ fn supported(format: Format, n: &Node) -> bool {
 }
 
 pub fn render(mut input: SubscriptionInput) -> CoreResult<SubscriptionOutput> {
+    // Each client selects its own template before rendering the shared Clash wire format.
+    if input.format == Format::ClashMeta {
+        input.format = Format::Clash;
+    }
     if input.nodes.len() > 2000 || input.include.len() > 20 || input.exclude.len() > 20 {
         return Err("Subscription limit exceeded".into());
     }
@@ -760,7 +769,7 @@ pub fn render(mut input: SubscriptionInput) -> CoreResult<SubscriptionOutput> {
                 crate::template::assemble(input.format, input.template.as_ref(), nodes, &names)?;
             serde_json::to_string_pretty(&profile).map_err(|e| e.to_string())?
         }
-        Format::Surge => {
+        Format::Surge | Format::Surfboard => {
             let names = selected
                 .iter()
                 .map(|n| {
@@ -771,34 +780,22 @@ pub fn render(mut input: SubscriptionInput) -> CoreResult<SubscriptionOutput> {
                 })
                 .collect::<Vec<_>>();
             crate::template::surge::assemble(
+                input.format,
                 input.template.as_ref(),
-                selected.iter().map(|n| surge(n, c)).collect(),
+                selected
+                    .iter()
+                    .map(|n| {
+                        if input.format == Format::Surfboard {
+                            surfboard(n, c)
+                        } else {
+                            surge(n, c)
+                        }
+                    })
+                    .collect(),
                 &names,
             )?
         }
-        Format::Surfboard => {
-            let mut lines = vec![
-                "[General]".into(),
-                "loglevel = notify".into(),
-                "[Proxy]".into(),
-                "DIRECT = direct".into(),
-            ];
-            for n in &selected {
-                lines.push(surfboard(n, c));
-            }
-            let names = selected
-                .iter()
-                .map(|n| label(n))
-                .collect::<Vec<_>>()
-                .join(", ");
-            lines.extend([
-                "[Proxy Group]".into(),
-                format!("PROXY = select, {names}, DIRECT"),
-                "[Rule]".into(),
-                "FINAL,PROXY".into(),
-            ]);
-            lines.join("\n") + "\n"
-        }
+        Format::ClashMeta => unreachable!("normalized before rendering"),
         Format::QuantumultX => STANDARD.encode(
             selected
                 .iter()

@@ -1,9 +1,9 @@
 import { Hono } from "hono";
+import { userTelegramConfig } from "./telegram";
 import { siteBrandingInput } from "@xboard/contracts";
 import type { PlanRow, UserRow } from "@xboard/database";
 import type { AppEnv, Env } from "../env";
 import { ApiError, db, settings } from "../lib";
-import { mailAvailable } from "./mail";
 import { publicRegistration } from "./registration";
 import { capacityView, type CapacityUsage } from "./capacity";
 
@@ -63,8 +63,8 @@ catalogRoutes.get("/comm/config", async (c) => {
     data: {
       site_name: values["site_name"] ?? "Xboard Edge",
       ...siteBrandingInput.parse(values),
+      ...(c.get("user") ? await userTelegramConfig(c.env) : {}),
       ...(await publicRegistration(c.env)),
-      mail_available: mailAvailable(c.env),
     },
   });
 });

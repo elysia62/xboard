@@ -5,7 +5,7 @@ import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Miniflare } from "miniflare";
-import { statements } from "./sql.mjs";
+import { installSchema } from "./sql.mjs";
 import { seedSite } from "./site-fixture.mjs";
 import {
   initSync,
@@ -86,19 +86,7 @@ try {
       .prepare(sql)
       .bind(...args)
       .first();
-  const directory = new URL(
-    "../packages/database/migrations/",
-    import.meta.url,
-  );
-  const migrations = (await readdir(directory))
-    .filter((n) => n.endsWith(".sql"))
-    .sort();
-  for (const name of migrations.filter((n) => Number(n.slice(0, 4)) <= 10))
-    await d.batch(
-      statements(await readFile(new URL(name, directory), "utf8")).map((sql) =>
-        d.prepare(sql),
-      ),
-    );
+  await installSchema(d);
   await run(
     "INSERT INTO v2_server_group(id,name) VALUES(1,'Member'),(2,'Other')",
   );
@@ -124,12 +112,6 @@ try {
       "workflow fixture",
     );
   }
-  for (const name of migrations.filter((n) => Number(n.slice(0, 4)) > 10))
-    await d.batch(
-      statements(await readFile(new URL(name, directory), "utf8")).map((sql) =>
-        d.prepare(sql),
-      ),
-    );
   await seedSite(d);
 
   for (let i = 0; i < 25; i++)

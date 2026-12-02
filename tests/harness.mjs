@@ -1,15 +1,65 @@
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { readFile, readdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { Miniflare } from "miniflare";
-import { statements } from "./sql.mjs";
+import { installSchema } from "./sql.mjs";
 import { createAssets } from "./worker-server.mjs";
 export const U = "/api/v1/user",
   A = "/api/v2/admin";
 export const now = () => Math.floor(Date.now() / 1000);
 export const digest = (s) => createHash("sha256").update(s).digest("hex");
+// getNodes includes telemetry and other read-only fields. Send the same editable
+// fields and revision as the admin form.
+export function nodeEditInput(node) {
+  const {
+    id,
+    revision,
+    code,
+    name,
+    type,
+    host,
+    port,
+    server_port,
+    group_ids,
+    tags,
+    protocol_settings,
+    rate_bps,
+    transfer_enable,
+    sort,
+    machine_id,
+    parent_id,
+    route_ids,
+    rate_time_ranges,
+    show,
+    enabled,
+    rate_time_enable,
+  } = node;
+  return {
+    id,
+    revision,
+    code,
+    name,
+    type,
+    host,
+    port,
+    server_port,
+    group_ids,
+    tags,
+    protocol_settings,
+    rate_bps,
+    transfer_enable,
+    sort,
+    machine_id,
+    parent_id,
+    route_ids,
+    rate_time_ranges,
+    show: !!show,
+    enabled: !!enabled,
+    rate_time_enable: !!rate_time_enable,
+  };
+}
 export async function harness(
   count = 6,
   bindings = {},
@@ -67,16 +117,7 @@ export async function harness(
       .prepare(sql)
       .bind(...values)
       .first();
-  const dir = new URL("../packages/database/migrations/", import.meta.url);
-  for (const name of (await readdir(dir))
-    .filter((n) => n.endsWith(".sql"))
-    .sort()) {
-    await db.batch(
-      statements(await readFile(new URL(name, dir), "utf8")).map((sql) =>
-        db.prepare(sql),
-      ),
-    );
-  }
+  await installSchema(db);
   if (site)
     await run(
       "UPDATE v2_settings SET value=? WHERE key='site'",

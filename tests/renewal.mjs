@@ -5,7 +5,7 @@ import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Miniflare } from "miniflare";
-import { statements } from "./sql.mjs";
+import { installSchema } from "./sql.mjs";
 import { seedSite } from "./site-fixture.mjs";
 import {
   initSync,
@@ -88,15 +88,7 @@ try {
       .prepare(sql)
       .bind(...args)
       .first();
-  const dir = new URL("../packages/database/migrations/", import.meta.url);
-  for (const name of (await readdir(dir))
-    .filter((n) => n.endsWith(".sql"))
-    .sort())
-    await d.batch(
-      statements(await readFile(new URL(name, dir), "utf8")).map((sql) =>
-        d.prepare(sql),
-      ),
-    );
+  await installSchema(d);
   await seedSite(d);
   await run(
     "INSERT INTO v2_server_group(id,name) VALUES(1,'Assigned'),(2,'Custom')",

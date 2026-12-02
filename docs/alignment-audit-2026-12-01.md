@@ -11,7 +11,7 @@
 ## 范围划分
 
 - 支付、购买、订单、钱包、佣金、退款和邀请按项目已声明范围排除，不计作待补齐功能。
-- 仓库还将 Mieru、HY1、快捷邮件登录、Captcha、Telegram、插件、主题、工单及可编辑邮件模板列为不实现或暂不实现；这些范围声明见 [对齐核查](xboard-alignment.md) 和 [支持类功能范围](retired-support.md)。它们不能仅因不涉及支付就自动算作已保留功能。
+- 仓库还将 Mieru、HY1、快捷邮件登录、Captcha、插件、主题、工单及可编辑邮件模板列为不实现或暂不实现；这些范围声明见 [对齐核查](xboard-alignment.md) 和 [支持类功能范围](retired-support.md)。它们不能仅因不涉及支付就自动算作已保留功能。
 - 管理员首次分配、同套餐续费码、归档保留历史属于本项目的业务选择。上游礼品卡支持通用、套餐、盲盒等类型，本项目不复刻其全部奖励系统，见上游 [GiftCardTemplate.php](https://github.com/cedar2025/Xboard/blob/d826a3b32f73bde24acce2a3ab033c6538ce121d/app/Models/GiftCardTemplate.php)。
 
 ## 已有实现
@@ -25,7 +25,7 @@
 | 通信与统计 | UniProxy、V2 HTTP、机器模式、WebSocket、报告去重、原始节点计数和日汇总                    | WebSocket 同步时机、快照语义和上游有区别          |
 | 运营与内容 | 批量用户操作、流量排名、公告、知识库、固定通知、审计、任务、备份工具                      | 知识库支持 Markdown；实际邮件送达和云端运行未验收 |
 
-本项目入口见 [API](../apps/api/src/index.ts)、[共享校验](../packages/contracts/src/index.ts)、[Rust 模型](../crates/xboard-core/src/model.rs) 和 [事务约束](../packages/database/migrations/0002_invariants.sql)。
+本项目入口见 [API](../apps/api/src/index.ts)、[共享校验](../packages/contracts/src/index.ts)、[Rust 模型](../crates/xboard-core/src/model.rs) 和 [事务约束](../packages/database/migrations/0001_schema.sql)。
 
 ## 保留范围内的具体差异
 

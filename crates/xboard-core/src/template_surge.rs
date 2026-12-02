@@ -13,6 +13,7 @@ const GROUP_OPTIONS: &[&str] = &[
     "hidden",
 ];
 const GENERAL_OPTIONS: &[&str] = &[
+    "loglevel",
     "dns-server",
     "encrypted-dns-server",
     "encrypted-dns-follow-outbound-mode",
@@ -63,14 +64,22 @@ fn domain(value: &str) -> bool {
         })
 }
 
-fn general(value: &Value) -> CoreResult<()> {
+fn general(format: Format, value: &Value) -> CoreResult<()> {
     let o = object(value, "Surge General")?;
-    if o.contains_key("loglevel") {
+    if format == Format::Surge && o.contains_key("loglevel") {
         return Err(
             "Surge loglevel is a device setting and is no longer supported in profiles".into(),
         );
     }
     keys(o, GENERAL_OPTIONS, "Surge General")?;
+    if let Some(level) = o.get("loglevel")
+        && !matches!(
+            level.as_str(),
+            Some("notify" | "warning" | "info" | "verbose")
+        )
+    {
+        return Err("Invalid Surfboard log level".into());
+    }
     for k in ["ipv6", "encrypted-dns-follow-outbound-mode"] {
         optional_bool(o, k)?;
     }
@@ -254,7 +263,7 @@ fn rule(value: &Value, targets: &BTreeSet<String>, last: bool) -> CoreResult<()>
     Ok(())
 }
 
-pub(crate) fn validate(root: &Object) -> CoreResult<()> {
+pub(crate) fn validate(format: Format, root: &Object) -> CoreResult<()> {
     bounded(&Value::Object(root.clone()))?;
     keys(
         root,
@@ -262,7 +271,7 @@ pub(crate) fn validate(root: &Object) -> CoreResult<()> {
         "Surge template",
     )?;
     let general_value = root.get("general").cloned().unwrap_or_else(|| json!({}));
-    general(&general_value)?;
+    general(format, &general_value)?;
     let mut testing = false;
     for group in array(
         root.get("proxy-groups").unwrap_or(&Value::Null),
@@ -340,7 +349,7 @@ fn strip_comment(line: &str) -> CoreResult<&str> {
     Ok(line)
 }
 
-pub(crate) fn parse(input: &str) -> CoreResult<Value> {
+pub(crate) fn parse(format: Format, input: &str) -> CoreResult<Value> {
     if input.len() > MAX_BYTES {
         return Err("Template exceeds 64 KiB".into());
     }
@@ -350,6 +359,7 @@ pub(crate) fn parse(input: &str) -> CoreResult<Value> {
     let mut proxy_groups = Vec::new();
     let mut rules = Vec::new();
     let mut direct = false;
+    let mut proxy_slot = false;
     for raw in input.lines() {
         if raw.len() > 4096 || raw.chars().any(|c| c.is_control() && c != '\t') {
             return Err("Invalid Surge template line".into());
@@ -383,6 +393,13 @@ pub(crate) fn parse(input: &str) -> CoreResult<Value> {
                 general.insert(key.clone(), native_scalar(&key, value.trim())?);
             }
             "[Proxy]" => {
+                if line == "$proxies" {
+                    if proxy_slot {
+                        return Err("Duplicate proxy insertion slot".into());
+                    }
+                    proxy_slot = true;
+                    continue;
+                }
                 let (key, value) = line
                     .split_once('=')
                     .ok_or("Templates must not contain Surge proxies or credentials")?;
@@ -423,7 +440,11 @@ pub(crate) fn parse(input: &str) -> CoreResult<Value> {
                         if has_options || value.is_empty() {
                             return Err("Surge group members must precede all group options".into());
                         }
-                        proxies.push(json!(value));
+                        proxies.push(json!(if value == "$proxy_group" {
+                            NODE_SLOT
+                        } else {
+                            value
+                        }));
                     }
                 }
                 group.insert("proxies".into(), json!(proxies));
@@ -441,24 +462,32 @@ pub(crate) fn parse(input: &str) -> CoreResult<Value> {
         }
     }
     let value = json!({"general":general,"proxy-groups":proxy_groups,"rules":rules});
-    validate(object(&value, "Surge template")?)?;
+    validate(format, object(&value, "Surge template")?)?;
     Ok(value)
 }
 
-pub(crate) fn default_template() -> Value {
-    json!({"general":{},"proxy-groups":[{"name":"PROXY","type":"select","proxies":[NODE_SLOT,"DIRECT"]}],"rules":["FINAL,PROXY"]})
+pub(crate) fn default_template(format: Format) -> Value {
+    let general = if format == Format::Surfboard {
+        json!({"loglevel":"notify"})
+    } else {
+        json!({})
+    };
+    json!({"general":general,"proxy-groups":[{"name":"PROXY","type":"select","proxies":[NODE_SLOT,"DIRECT"]}],"rules":["FINAL,PROXY"]})
 }
 
 /// Proxy lines and names must come from the authorized subscription node renderer.
 /// Only group references are expanded; the template cannot replace these lines.
 pub(crate) fn assemble(
+    format: Format,
     template: Option<&Value>,
     nodes: Vec<String>,
     names: &[(String, String)],
 ) -> CoreResult<String> {
-    let value = template.cloned().unwrap_or_else(default_template);
+    let value = template
+        .cloned()
+        .unwrap_or_else(|| default_template(format));
     let root = object(&value, "Surge template")?;
-    validate(root)?;
+    validate(format, root)?;
     if nodes.len() != names.len()
         || names.iter().map(|(n, _)| n).collect::<BTreeSet<_>>().len() != names.len()
     {
@@ -524,7 +553,7 @@ mod tests {
 
     const INPUT: &str = "# ordinary comment\n[General]\nDNS-Server = system, 1.1.1.1, [2001:db8::1]:5353\nipv6 = true\nproxy-test-url = https://test.example/generate_204\ninternet-test-url = https://test.example/direct\nencrypted-dns-server = https://dns.example/dns-query\nencrypted-dns-follow-outbound-mode = true\ntest-timeout = 5\n[Proxy]\nDIRECT = direct\n[Proxy Group]\nPROXY = select, 自动, DIRECT # choose a group\n自动 = url-test, $nodes, interval=600, tolerance=0, timeout=5, evaluate-before-use=true, no-alert=true, hidden=false\n备用 = fallback, $nodes, DIRECT, interval=600\n[Rule]\nDOMAIN,example.test,DIRECT\nDOMAIN-SUFFIX,ads.example.test,REJECT\nIP-CIDR,192.0.2.0/24,DIRECT,no-resolve\nIP-CIDR6,2001:db8::/32,DIRECT\nRULE-SET,https://rules.example/a?version=2,自动,no-resolve\nFINAL,PROXY\n";
     fn valid(value: &Value) -> CoreResult<()> {
-        validate(object(value, "test template")?)
+        validate(Format::Surge, object(value, "test template")?)
     }
     fn nodes() -> (Vec<String>, Vec<(String, String)>) {
         (
@@ -535,7 +564,7 @@ mod tests {
 
     #[test]
     fn native_parser_preserves_types_order_unicode_and_https_query() {
-        let parsed = parse(INPUT).unwrap();
+        let parsed = parse(Format::Surge, INPUT).unwrap();
         assert_eq!(
             parsed["general"]["dns-server"],
             json!(["system", "1.1.1.1", "[2001:db8::1]:5353"])
@@ -544,7 +573,7 @@ mod tests {
         assert_eq!(parsed["proxy-groups"][1]["tolerance"], 0);
         assert_eq!(parsed["proxy-groups"][1]["evaluate-before-use"], true);
         let (nodes, names) = nodes();
-        let output = assemble(Some(&parsed), nodes, &names).unwrap();
+        let output = assemble(Format::Surge, Some(&parsed), nodes, &names).unwrap();
         assert!(output.contains("自动 = url-test, 香港 (1), interval=600, tolerance=0, timeout=5, evaluate-before-use=true, no-alert=true, hidden=false"));
         assert!(output.contains("备用 = fallback, 香港 (1), DIRECT, interval=600"));
         assert!(output.contains("RULE-SET,https://rules.example/a?version=2,自动,no-resolve"));
@@ -557,11 +586,11 @@ mod tests {
 
     #[test]
     fn graph_filter_fallback_and_empty_group_are_shared() {
-        let mut value = parse(INPUT).unwrap();
+        let mut value = parse(Format::Surge, INPUT).unwrap();
         value["proxy-groups"][1]["xboard-filter"] = json!({"include":["absent"]});
         value["proxy-groups"][1]["xboard-fallback"] = json!(["DIRECT"]);
         let (nodes, names) = nodes();
-        let output = assemble(Some(&value), nodes.clone(), &names).unwrap();
+        let output = assemble(Format::Surge, Some(&value), nodes.clone(), &names).unwrap();
         assert!(output.contains("自动 = url-test, DIRECT, interval=600"));
         assert!(!output.contains("xboard-"));
         value["proxy-groups"][1]
@@ -569,7 +598,7 @@ mod tests {
             .unwrap()
             .remove("xboard-fallback");
         assert!(
-            assemble(Some(&value), nodes, &names)
+            assemble(Format::Surge, Some(&value), nodes, &names)
                 .unwrap_err()
                 .contains("no matching")
         );
@@ -591,14 +620,23 @@ mod tests {
             "#!REQUIREMENT CORE_VERSION>=1\n",
             "[General]\n",
         ] {
-            assert!(parse(&format!("{INPUT}{extra}")).is_err(), "{extra}");
+            assert!(
+                parse(Format::Surge, &format!("{INPUT}{extra}")).is_err(),
+                "{extra}"
+            );
         }
         for replacement in [
             "A = trojan, server.example, 443, password=secret",
             "DIRECT = direct\nDIRECT = direct",
             "DIRECT = direct, interface=eth0",
         ] {
-            assert!(parse(&INPUT.replace("DIRECT = direct", replacement)).is_err());
+            assert!(
+                parse(
+                    Format::Surge,
+                    &INPUT.replace("DIRECT = direct", replacement)
+                )
+                .is_err()
+            );
         }
         for replacement in [
             "DNS-Server = system\ndns-server = system",
@@ -606,10 +644,13 @@ mod tests {
             "dns-server = system\nloglevel = notify",
         ] {
             assert!(
-                parse(&INPUT.replace(
-                    "DNS-Server = system, 1.1.1.1, [2001:db8::1]:5353",
-                    replacement
-                ))
+                parse(
+                    Format::Surge,
+                    &INPUT.replace(
+                        "DNS-Server = system, 1.1.1.1, [2001:db8::1]:5353",
+                        replacement
+                    )
+                )
                 .is_err()
             );
         }
@@ -621,13 +662,13 @@ mod tests {
             "interval=NaN",
             "interval=1e3",
         ] {
-            assert!(parse(&INPUT.replace("interval=600", replacement)).is_err());
+            assert!(parse(Format::Surge, &INPUT.replace("interval=600", replacement)).is_err());
         }
     }
 
     #[test]
     fn json_cannot_bypass_ini_validation_or_native_type_limits() {
-        let base = parse(INPUT).unwrap();
+        let base = parse(Format::Surge, INPUT).unwrap();
         for (key, value) in [
             ("url", json!("https://test.example")),
             ("interval", json!(59)),
@@ -668,7 +709,7 @@ mod tests {
             .remove("internet-test-url");
         assert!(valid(&t).is_err());
         for key in ["interval", "no-alert", "evaluate-before-use"] {
-            let mut t = default_template();
+            let mut t = default_template(Format::Surge);
             t["proxy-groups"][0][key] = json!(false);
             assert!(valid(&t).is_err());
         }
@@ -679,7 +720,7 @@ mod tests {
 
     #[test]
     fn rules_reject_dangling_targets_early_final_and_remote_injection() {
-        let base = default_template();
+        let base = default_template(Format::Surge);
         for rule in [
             "DOMAIN,example.test,Missing",
             "DOMAIN,*.example.test,PROXY",
@@ -706,23 +747,47 @@ mod tests {
 
     #[test]
     fn bounds_comments_crlf_and_generated_line_boundary() {
-        assert!(parse(&INPUT.replace('\n', "\r\n")).is_ok());
-        assert!(parse(&format!("; comment\n// comment\n{INPUT}")).is_ok());
-        assert!(parse(&" ".repeat(MAX_BYTES + 1)).is_err());
-        assert!(parse(&INPUT.replace("ipv6 = true", "ipv6 = true\0")).is_err());
-        assert!(parse(&INPUT.replace("ipv6 = true", "ipv6 = \"true\"")).is_err());
-        let mut value = default_template();
+        assert!(parse(Format::Surge, &INPUT.replace('\n', "\r\n")).is_ok());
+        assert!(parse(Format::Surge, &format!("; comment\n// comment\n{INPUT}")).is_ok());
+        assert!(parse(Format::Surge, &" ".repeat(MAX_BYTES + 1)).is_err());
+        assert!(
+            parse(
+                Format::Surge,
+                &INPUT.replace("ipv6 = true", "ipv6 = true\0")
+            )
+            .is_err()
+        );
+        assert!(
+            parse(
+                Format::Surge,
+                &INPUT.replace("ipv6 = true", "ipv6 = \"true\"")
+            )
+            .is_err()
+        );
+        let mut value = default_template(Format::Surge);
         value["rules"] = json!(vec!["FINAL,PROXY"; 1001]);
         assert!(valid(&value).is_err());
         let (nodes, names) = nodes();
-        assert!(assemble(None, nodes.clone(), &[]).is_err());
-        assert!(assemble(None, vec![format!("{}\n[Script]", nodes[0])], &names).is_err());
-        assert!(assemble(None, vec!["other = direct".into()], &names).is_err());
-        let output = assemble(None, nodes, &names).unwrap();
+        assert!(assemble(Format::Surge, None, nodes.clone(), &[]).is_err());
+        assert!(
+            assemble(
+                Format::Surge,
+                None,
+                vec![format!("{}\n[Script]", nodes[0])],
+                &names
+            )
+            .is_err()
+        );
+        assert!(assemble(Format::Surge, None, vec!["other = direct".into()], &names).is_err());
+        let output = assemble(Format::Surge, None, nodes, &names).unwrap();
         assert!(output.contains("PROXY = select, 香港 (1), DIRECT"));
         assert!(!output.contains("loglevel"));
         assert!(
-            parse("[Proxy]\n[Proxy Group]\nPROXY = select, $nodes\n[Rule]\nFINAL,PROXY").is_ok()
+            parse(
+                Format::Surge,
+                "[Proxy]\n[Proxy Group]\nPROXY = select, $nodes\n[Rule]\nFINAL,PROXY"
+            )
+            .is_ok()
         );
     }
 }

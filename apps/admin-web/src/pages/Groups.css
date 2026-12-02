@@ -1,0 +1,129 @@
+.group-name {
+  display: inline-block;
+  max-width: 128px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.group-empty {
+  display: grid;
+  min-height: 96px;
+  margin: 0;
+  place-items: center;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.group-name-error {
+  color: var(--danger);
+  margin: -8px 0 0;
+  font-size: 12px;
+}
+.group-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 16px;
+  font-weight: 500;
+}
+:root[data-ui="admin"] .group-delete-dialog {
+  width: min(425px, calc(100vw - 32px));
+}
+:root[data-ui="admin"] .group-editor-dialog {
+  width: min(448px, calc(100vw - 32px));
+  padding: 0;
+  overflow: hidden;
+  border-radius: 16px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.group-editor-dialog .modal-title {
+  margin: 0;
+  padding: 24px 24px 0;
+  background: color-mix(in srgb, var(--surface) 20%, var(--card));
+}
+.group-editor-dialog .modal-title h2 {
+  font-size: 18px;
+  line-height: 28px;
+  letter-spacing: -0.45px;
+}
+.group-editor-dialog .modal-description {
+  margin: 0;
+  padding: 6px 24px 16px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 20%, var(--card));
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.group-editor-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 24px;
+}
+.group-editor-dialog .field > label {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16.5px;
+}
+.group-editor-dialog .field > small {
+  font-size: 10px;
+  line-height: 15px;
+}
+.group-editor-dialog .input {
+  font-size: 12px;
+  height: 36px;
+}
+.group-editor-dialog .modal-actions {
+  margin: 0;
+  padding: 16px 24px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 20%, var(--card));
+  gap: 12px;
+}
+.group-editor-dialog .modal-actions > .button {
+  height: 36px;
+  font: inherit;
+  font-size: 12px;
+}
+@media (max-width: 767px) {
+  .group-empty {
+    border: 0;
+  }
+  .group-count {
+    padding: 0;
+  }
+  :root[data-ui="admin"] .group-editor-dialog,
+  :root[data-ui="admin"] .group-delete-dialog {
+    inset: auto 0 0;
+    margin: 0;
+    width: 100%;
+    max-width: none;
+    max-height: 90dvh;
+    overflow-y: auto;
+    border-radius: 10px 10px 0 0;
+  }
+  .group-editor-dialog::before,
+  .group-delete-dialog::before {
+    content: "";
+    display: block;
+    width: 100px;
+    height: 8px;
+    margin: 16px auto 0;
+    border-radius: 999px;
+    background: var(--surface);
+  }
+  :root[data-ui="admin"] .group-editor-dialog .modal-actions {
+    flex-direction: row;
+  }
+  :root[data-ui="admin"] .group-editor-dialog .modal-actions > .button {
+    width: auto;
+  }
+  :root[data-ui="admin"] .group-delete-dialog .modal-actions {
+    flex-direction: column;
+  }
+  :root[data-ui="admin"] .group-delete-dialog .modal-actions > .button {
+    width: 100%;
+  }
+}

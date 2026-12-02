@@ -62,7 +62,7 @@ if(process.env.BUILD_ENTRY_FAIL===step)throw new Error('fixture failure '+step);
 if(step==='compile'){mkdirSync('build',{recursive:true});writeFileSync('build/release.json',JSON.stringify({fixture:true}));}
 if(step==='preflight'&&!existsSync('build/release.json'))throw new Error('missing release');
 `;
-  for (const file of ["build.ts", "generate-schema.ts", "preflight.ts"])
+  for (const file of ["build.ts", "check-schema.ts", "preflight.ts"])
     await writeFile(join(checkout, "scripts", file), stage);
   // A restricted PATH cannot accidentally find the host's Rust, curl or package installers.
   for (const tool of ["bash", "sh", "cat", "dirname"])
@@ -97,7 +97,7 @@ if(tool==='bun'){
    if(depth>=1)throw new Error('Recursive build entry');
    forward(env.BUILD_ENTRY_REAL_BUN,args,{BUILD_ENTRY_RECURSION:String(depth+1)});
  }
- if(args[0]==='run'&&['check:schema','scripts/generate-schema.ts','scripts/build.ts','preflight','scripts/preflight.ts'].includes(args[1]))forward(env.BUILD_ENTRY_REAL_BUN,args);
+ if(args[0]==='run'&&['check:schema','scripts/check-schema.ts','scripts/build.ts','preflight','scripts/preflight.ts'].includes(args[1]))forward(env.BUILD_ENTRY_REAL_BUN,args);
  throw new Error('Unexpected Bun command: '+args.join(' '));
 }
 if(tool==='curl'){

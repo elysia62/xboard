@@ -1,9 +1,10 @@
 import { open } from "node:fs/promises";
 import { resolve } from "node:path";
 import { apiConfig, databaseScope, root, run } from "./common";
+import { checkSchema } from "./check-schema";
 
 const { flags } = databaseScope(["--local", ...Bun.argv.slice(2)]);
-await run(["bun", "run", "scripts/generate-schema.ts", "--check"]);
+await checkSchema();
 
 // Exclusive creation preserves an existing developer configuration and its secrets.
 try {

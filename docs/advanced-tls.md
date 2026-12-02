@@ -51,23 +51,23 @@ DNS 模式必须配合启用的订阅模板：
 
 ## VLESS Encryption
 
-这是 VLESS 协议层加密，与外层 TLS、Reality、传输方式分别配置。当前支持 `mlkem768x25519plus` 握手和单个 X25519 服务器认证密钥；握手本身包含 ML-KEM-768 与 X25519，面板只管理连接参数和认证密钥，不代理用户流量。
+VLESS 协议层加密与外层 TLS、Reality、传输方式分别配置。`mlkem768x25519plus` 握手包含 ML-KEM-768 与 X25519。面板支持由 1–8 对 X25519 或 ML-KEM-768 密钥组成的服务器认证链，两种密钥可以混排。
 
-后台保持 Xboard 字段形状：
+以下示例配置两对密钥和不同的双向填充，尖括号内应替换为实际密钥。
 
 ```json
 {
   "encryption": {
     "enabled": true,
-    "encryption": "mlkem768x25519plus.native.0rtt.<X25519-public-key>",
-    "decryption": "mlkem768x25519plus.native.600s.<X25519-private-key>"
+    "encryption": "mlkem768x25519plus.native.0rtt.100-80-120.100-1-5.<public-key-1>.<public-key-2>",
+    "decryption": "mlkem768x25519plus.native.600s.100-160-320.<private-key-1>.<private-key-2>"
   }
 }
 ```
 
-双方的外观模式必须一致，支持 `native`、`xorpub`、`random`；客户端恢复模式为 `0rtt` 或 `1rtt`。服务器票据有效期接受 `Ns` 或 `min-maxs`，范围 0–86400 秒且最小值不大于最大值。`0s` 关闭票据恢复；单个秒数的实际随机范围由节点内核决定。私钥和公钥使用规范的 32 字节无填充 Base64URL，服务端从私钥派生公钥校验一致性。
+双方的外观模式必须一致，可选 `native`、`xorpub`、`random`。客户端恢复模式为 `0rtt` 或 `1rtt`。服务器票据有效期接受 `Ns` 或 `min-maxs`，范围 0–86400 秒且最小值不大于最大值。`0s` 关闭票据恢复。所有认证密钥采用无填充 Base64URL 编码。X25519 公钥和私钥均为 32 字节。ML-KEM-768 客户端使用 1184 字节封装公钥，服务端使用 64 字节种子 `d || z`。握手按顺序使用整条链，保存和导入时逐一从服务端私钥推导同位置的公钥。复制节点时重新生成所有密钥对，保留两端的填充、外观和票据设置。
 
-仅 VLESS 可以启用，每个字符串最多 256 字节；关闭时两个字符串均为空。暂不接受自定义 padding、多认证密钥或 ML-KEM 认证公钥。这些高级变体会明确报错，不能导入为默认 `none`。未指定的 padding 沿用内核默认值。现有 Reality / Vision 的 TCP + TLS 限制仍保留，不能从协议文档推导出所有组合都已在本项目开放。
+客户端和服务端可分别省略填充以采用内核默认值，也可在首个密钥前填写最多 16 个点号分隔的 `概率-最小值-最大值` 段。各段交替表示长度（字节）和延迟（毫秒），最后一段可以是延迟。概率取 0–100，首段必须为 100 且最小长度至少 35 字节。所有长度段的最大值之和最多 65553 字节。面板限制每个延迟段最多 60000 毫秒，每个完整配置串最多 16384 个 ASCII 字节，可容纳八个 ML-KEM-768 公钥和填充。[Xray 配置解析](https://github.com/XTLS/Xray-core/blob/v26.11.9/infra/conf/vless.go) · [Mihomo 加密解析](https://github.com/MetaCubeX/mihomo/blob/v1.19.34/transport/vless/encryption/factory.go)
 
 公开 Node 只包含 `encryption` 字符串，未开启时省略该字段，Rust 渲染模型默认 `none`；`decryption` 只进入管理员和已认证节点配置，不能进入订阅、用户投影或订阅缓存。Mihomo 输出原生 `encryption`，通用 VLESS URI 保留完整加密字段；Sing-box 1.14.6 没有对应原生选项，因此该格式会跳过这些节点。
 
@@ -91,6 +91,6 @@ export MIHOMO_BIN=/absolute/path/to/mihomo
 bun run test:advanced-tls-clients
 ```
 
-测试用真实 WASM 生成配置，再执行官方内核解析和本机 TCP / UDP 通信。覆盖四种协议的静态 ECH × 两种客户端、Chrome 指纹 ECH × 两种客户端、本机 HTTPS DNS 记录查询 × 两种客户端、VLESS 三种外观 × 两种恢复模式，以及 VLESS 加密与 ECH 组合。0-RTT 场景重复建立连接，验证开启票据恢复设置后的连续传输；测试不测量实际握手 RTT。另有 ECH 服务端拒绝时不能静默降级的检查。
+真实 WASM 与官方内核通过 24 组本机 TCP/UDP 通信、2 组 ECH 拒绝和 1 组混合密钥错序拒绝测试。覆盖四种协议的静态 ECH、Chrome 指纹 ECH、本地 HTTPS DNS 记录、VLESS 三种外观与两种恢复模式，以及 ECH 和 VLESS 组合。Mihomo 在 2 对密钥时验证客户端单侧填充，在 3 对时验证服务端单侧填充，在 8 对时验证两端独立填充和末段延迟。纯 ML-KEM-768 与 X25519 / ML-KEM-768 / X25519 混合链均通过真实通信。7 组 0-RTT 重连的回显端均在客户端收到服务端响应前读到应用数据。
 
 所有监听、DNS 请求和目的地址限定 `127.0.0.1`，证书和凭据临时生成；客户端显式信任临时证书，证书验证始终开启。测试不会连接公网代理、修改系统 TUN 或发送真实邮件。真实节点端需要支持相应功能，本机验证不能替代具体 Xboard-Node/XrayR 版本、公网 DNS 或 CDN 的部署联调。

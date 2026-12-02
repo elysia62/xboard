@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { harness, A, U } from "./harness.mjs";
-import { serveWorker, browserOptions } from "./worker-server.mjs";
 import {
   initSync,
   normalize_subscription_template,
@@ -65,9 +64,8 @@ const fixtures = {
   surge: { syntax: "ini", source: surge },
   stash: { syntax: "yaml", source: stash },
 };
-const h = await harness(3, {}, { assets: process.argv.includes("--browser") });
+const h = await harness(3);
 const prefix = A + "/subscribe/template";
-let browser, server;
 try {
   await h.grant(2);
   for (const [id, name, protocol, group] of [
@@ -76,7 +74,6 @@ try {
     [3, "Other user private", "trojan", 2],
   ]) {
     await h.api(A + "/server/manage/save", 1, {
-      id,
       name,
       type: protocol,
       host: "192.0.2.1",
@@ -339,153 +336,9 @@ try {
   );
 
   if (process.argv.includes("--browser")) {
-    const { chromium, expect } = await import("@playwright/test");
-    const errors = [];
-    server = await serveWorker({
-      worker: () => h.mf,
-      allowedOrigin: "https://panel.test",
-      onError: (e) => errors.push(String(e)),
-    });
-    browser = await chromium.launch(browserOptions);
-    const context = await browser.newContext();
-    await context.route("**/*", (route) =>
-      new URL(route.request().url()).origin === server.origin
-        ? route.continue()
-        : route.abort(),
-    );
-    await context.addCookies([
-      {
-        name: "xboard_session",
-        value: h.tokens[0],
-        url: server.origin,
-        httpOnly: true,
-        sameSite: "Strict",
-      },
-    ]);
-    const page = await context.newPage();
-    page.on("pageerror", (e) => errors.push(e.message));
-    await page.goto(server.origin + "/admin/subscription-templates");
-    for (const [format, fixture] of Object.entries(fixtures)) {
-      await page.getByRole("button", { name: "创建模板", exact: true }).click();
-      await page
-        .getByLabel("模板名称", { exact: true })
-        .fill("Browser " + format);
-      await page.getByLabel("客户端格式", { exact: true }).selectOption(format);
-      await page
-        .getByLabel("输入语法", { exact: true })
-        .selectOption(fixture.syntax);
-      const editor = page.getByRole("textbox", {
-        name: `模板 ${fixture.syntax.toUpperCase()}`,
-        exact: true,
-      });
-      await expect(editor).toBeVisible();
-      if (format === "surge") {
-        const converted = await editor.inputValue();
-        assert.ok(normalize(format, fixture.syntax, converted));
-      }
-      await editor.fill(fixture.source);
-      await page
-        .getByRole("button", { name: "校验并预览", exact: true })
-        .click();
-      await expect(page.getByLabel("模板预览", { exact: true })).toContainText(
-        "Tokyo 示例",
-      );
-      await page.getByRole("button", { name: "保存模板", exact: true }).click();
-      await expect(page.getByRole("dialog")).toHaveCount(0);
-      const row = page
-        .getByRole("row")
-        .filter({ hasText: "Browser " + format });
-      await row.getByRole("button", { name: "编辑", exact: true }).click();
-      await expect(page.getByLabel("输入语法", { exact: true })).toHaveValue(
-        "json",
-      );
-      assert.deepEqual(
-        JSON.parse(
-          await page
-            .getByRole("textbox", { name: "模板 JSON", exact: true })
-            .inputValue(),
-        ),
-        normalize(format, fixture.syntax, fixture.source),
-      );
-      if (format === "surge") {
-        const jsonEditor = page.getByRole("textbox", {
-          name: "模板 JSON",
-          exact: true,
-        });
-        for (const mode of ["long-dns", "group-filter"]) {
-          const candidate = normalize(format, fixture.syntax, fixture.source);
-          if (mode === "long-dns")
-            candidate.general["encrypted-dns-server"] = [1, 2, 3].map(
-              (id) => `https://dns${id}.example.test/${"a".repeat(1500)}`,
-            );
-          else
-            candidate["proxy-groups"][1]["xboard-filter"] = {
-              include: ["premium"],
-            };
-          const source = JSON.stringify(candidate);
-          normalize(format, "json", source);
-          await jsonEditor.fill(source);
-          await page
-            .getByLabel("输入语法", { exact: true })
-            .selectOption("ini");
-          await expect(page.getByRole("alert")).toBeVisible();
-          await expect(
-            page.getByLabel("输入语法", { exact: true }),
-          ).toHaveValue("json");
-          await expect(jsonEditor).toHaveValue(source);
-        }
-        await jsonEditor.fill(
-          JSON.stringify(normalize(format, fixture.syntax, fixture.source)),
-        );
-      }
-      await page.getByRole("button", { name: "保存模板", exact: true }).click();
-      await expect(page.getByRole("dialog")).toHaveCount(0);
-      await row.getByRole("button", { name: "启用", exact: true }).click();
-      await page.getByRole("button", { name: "确认启用", exact: true }).click();
-      await expect(row).toContainText("已启用");
-    }
-    const userContext = await browser.newContext();
-    await userContext.route("**/*", (route) =>
-      new URL(route.request().url()).origin === server.origin
-        ? route.continue()
-        : route.abort(),
-    );
-    await userContext.addCookies([
-      {
-        name: "xboard_session",
-        value: h.tokens[1],
-        url: server.origin,
-        httpOnly: true,
-        sameSite: "Strict",
-      },
-    ]);
-    const userPage = await userContext.newPage();
-    userPage.on("pageerror", (e) => errors.push(e.message));
-    await userPage.goto(server.origin + "/subscription");
-    for (const format of ["surge", "stash"]) {
-      await userPage
-        .getByLabel("客户端格式", { exact: true })
-        .selectOption(format);
-      await expect(
-        userPage.getByText(`当前模板：Browser ${format}`, { exact: false }),
-      ).toBeVisible();
-      await userPage
-        .getByRole("button", { name: "生成预览", exact: true })
-        .click();
-      const expected = await subscribe(format);
-      assert.equal(expected.status, 200);
-      await expect(userPage.locator("pre.preview")).toHaveText(
-        await expected.text(),
-        { useInnerText: false },
-      );
-    }
-    assert.deepEqual(errors, []);
-    console.log(
-      "✓ browser native editing, WASM preview and normalized reopen for Surge / Stash",
-    );
+    const { runTemplateBrowser } = await import("./admin-template-browser.ts");
+    await runTemplateBrowser(["stash", "surge", "surfboard"]);
   }
 } finally {
-  await browser?.close();
-  await server?.close();
   await h.dispose();
 }

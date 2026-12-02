@@ -282,10 +282,11 @@
 .admin-user-operations-menu {
   position: fixed;
   position-anchor: --admin-user-operations;
+  inset: auto;
   top: anchor(bottom);
-  right: anchor(right);
-  left: auto;
-  width: 208px;
+  left: clamp(0px, calc(anchor(center) - 64px), calc(100vw - 128px));
+  width: 128px;
+  max-width: 100vw;
   max-height: min(600px, 75dvh);
   overflow: auto;
   margin: 4px 0 0;
@@ -400,14 +401,15 @@
   margin-bottom: 8px;
 }
 .admin-user-filters {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 16px;
   min-height: 0;
 }
 .admin-user-filter-fields {
-  height: max(120px, calc(100dvh - 280px));
-  flex: none;
+  min-height: 0;
+  flex: 1;
   overflow: auto;
   display: flex;
   flex-direction: column;
@@ -518,5 +520,18 @@
     content: "";
     order: 2;
     background: color-mix(in srgb, var(--surface) 20%, var(--card));
+  }
+}
+
+:root[data-ui="admin"] .admin-user-service-dialog {
+  width: min(640px, calc(100vw - 32px));
+}
+@media (max-width: 639px) {
+  :root[data-ui="admin"] .admin-user-service-dialog {
+    width: 100%;
+    max-width: 100%;
+    margin: auto 0 0;
+    max-height: 92dvh;
+    border-radius: 12px 12px 0 0;
   }
 }

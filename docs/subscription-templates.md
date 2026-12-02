@@ -1,15 +1,15 @@
 # 订阅模板与分流规则
 
-支持管理员创建 **Clash / Mihomo**、**Stash** 的 YAML/JSON 模板、**Sing-box** JSON 模板及 **Surge** INI/JSON 模板，每种格式最多启用一份。模板保存为草稿，启用后用于原来的 `/api/v1/client/subscribe?token=…&flag=…`；停用或删除已启用模板会恢复系统默认配置。其余输出格式使用固定生成器，不接受自定义模板。
+管理端「系统配置 → 订阅模板」打开六个独立的客户端编辑器。Sing-box 使用 JSON，Clash、Clash Meta 和 Stash 使用 YAML，Surge 和 Surfboard 使用 INI。默认选中 Sing-box。输入停止 1.5 秒后自动校验并保存，切换客户端时原页签仍会保存。再次打开时可以继续编辑原有注释、缩进与规则顺序。清空并等待保存可恢复该客户端的默认配置。
 
-后台「订阅模板」提供创建、编辑、校验、示例预览、启停和删除。用户「我的订阅」读取当前启用模板，浏览器 WebWorker 与服务端调用同一 Rust WASM 生成器；刷新订阅信息会重新读取模板。管理员示例预览只使用文档保留地址的两条虚拟线路，不连接节点。示例预览不保证每个真实用户的授权节点都能满足分组过滤条件。
+用户从首页「一键订阅」获取链接。Worker 根据显式 `flag` 或客户端标识选择对应模板。Mihomo 使用 Clash Meta。保存成功后新订阅使用新版本。验证错误会显示在编辑器下方，上一次成功保存的配置可继续下发。若另一位管理员已修改模板，界面会保留当前输入并提示重新载入。
 
 ## 模板如何插入节点
 
-`$nodes` 必须作为策略组选项的完整字符串，不能放在 URL 或其他字段中充当变量。生成器先进行用户权限、订阅线路过滤和协议能力筛选，再将兼容节点插入 `$nodes`。模板不能定义 `proxies` 或静态协议 outbound，因此不能覆盖真实节点、用户 UUID、SS2022 密钥或 TLS 参数。节点标签仍使用 `线路名称 (编号)`，模板组名不能包含括号，避免与动态节点冲突。
+`$nodes` 必须作为策略组选项的完整字符串，不能放在 URL 或其他字段中充当变量。生成器先进行用户权限、订阅线路过滤和协议能力筛选，再将兼容节点插入 `$nodes`。YAML 原文可保留空的 `proxies: []`，策略组可留空以自动插入节点。Sing-box 的空 selector/urltest 组也会插入节点。Surge 和 Surfboard 支持在 `[Proxy]` 单独一行填写 `$proxies`，在 `[Proxy Group]` 使用 `$proxy_group`。模板不能定义静态代理或静态协议 outbound，因此不能覆盖真实节点、用户 UUID、SS2022 密钥或 TLS 参数。节点标签仍使用 `线路名称 (编号)`，模板组名不能包含括号，避免与动态节点冲突。
 
 - 每份模板必须有 `PROXY` 组，且经组引用能到达 `$nodes`。
-- Clash/Stash 的最终规则必须是 `MATCH,PROXY`，Surge 为 `FINAL,PROXY`；Sing-box 的 `route.final` 必须是 `PROXY`，且显式保留 `direct` outbound。
+- Clash、Clash Meta、Stash 的最终规则必须是 `MATCH,PROXY`，Surge 和 Surfboard 为 `FINAL,PROXY`；Sing-box 的 `route.final` 必须是 `PROXY`，且显式保留 `direct` outbound。
 - 组引用必须存在，禁止重复选项、循环引用和悬空规则目标。
 - `xboard-filter: { "include": […], "exclude": […] }` 对授权且兼容节点的名称和标签做大小写不敏感的子串匹配。它只影响所在组，不扩大用户线路权限。
 - 如果分组展开后无任何选项，可以通过 `xboard-fallback` 显式引用其它组或 `DIRECT` / `direct`。未配置回退时返回 422，不自动改为直连、不删除该组。回退只有在该组所有展开选项都为空时使用。
@@ -18,7 +18,7 @@
 
 ## Clash / Mihomo 示例
 
-管理员可以选择 YAML 或 JSON 输入。Rust 将文本解析、校验并保存为 JSON 对象；输出仍标记为 YAML，JSON 是 YAML 1.2 的子集。注释、引号样式和缩进不保留，重新编辑显示 JSON。对象成员顺序会保留，避免改变 `nameserver-policy` 的匹配优先级。策略组、规则和节点列表的顺序同样保留。
+编辑器保留源 YAML。Rust 另外生成规范化 JSON 供订阅组装。下发的 JSON 属于 YAML 1.2 子集，客户端按 YAML 读取。对象成员顺序会保留，避免改变 `nameserver-policy` 的匹配优先级。策略组、规则和节点列表的顺序同样保留。
 
 ```json
 {
@@ -83,9 +83,9 @@
 
 依据：[selector](https://sing-box.sagernet.org/configuration/outbound/selector/)、[urltest](https://sing-box.sagernet.org/configuration/outbound/urltest/)、[路由规则](https://sing-box.sagernet.org/configuration/route/rule/)、[规则集](https://sing-box.sagernet.org/configuration/rule-set/)。面向已验证的现代原生字段，不做旧客户端配置降级。
 
-## Surge INI 与 Stash YAML
+## Surge、Surfboard INI 与 Stash YAML
 
-Surge 示例可直接粘贴到后台 INI 编辑器；保存后以 `general`、`proxy-groups`、`rules` 三个 JSON 字段存储，重新编辑显示 JSON。JSON 和 INI 可切换；含 `xboard-filter` / `xboard-fallback` 的模板需保留 JSON 编辑，避免原生语法无法表达扩展时丢失设置。
+Surge 示例可直接粘贴到后台 INI 编辑器。保存时保留 INI 原文，并将 `general`、`proxy-groups`、`rules` 转为下发所需的结构。Surfboard 使用独立模板，保留本客户端的节点编码，默认日志级别为 `notify`。通过 API 创建的 JSON 配置也可在编辑器中继续使用。
 
 ```ini
 [General]
@@ -204,6 +204,8 @@ Sing-box TUN 最多一个入站，使用 type: tun、唯一 tag、1–2 个显�
 
 | 接口                                   | 请求 / 返回                                                                                                    |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `GET /subscribe/template/editor`       | 六个客户端的 `{format,source,id,revision}`。首次打开返回默认源文本，ID 和版本为空                              |
+| `POST /subscribe/template/editor`      | 提交上述四个字段，校验成功后正文直接生效。版本冲突返回 409，格式校验失败返回 422                               |
 | `GET /subscribe/template/fetch?page=1` | 模板数组，每页 50 条；可用 `?id=` 读取单份                                                                     |
 | `POST /subscribe/template/validate`    | `{name,format,content}` 或文本 `{name,format,syntax,source}`；成功 `{valid:true,content:规范JSON对象}`，不写库 |
 | `POST /subscribe/template/save`        | 与 validate 相同的两种输入；修改增加 `{id,revision}`；返回完整模板                                             |
@@ -211,17 +213,17 @@ Sing-box TUN 最多一个入站，使用 type: tun、唯一 tag、1–2 个显�
 | `POST /subscribe/template/drop`        | `{id,revision}`；返回 `true`                                                                                   |
 | `GET /api/v1/user/subscribe/templates` | 登录用户可读 `{revision,templates:[{id,name,format,content,revision}]}`，只含当前启用版本                      |
 
-`format` 为 `clash` / `sing_box` / `surge` / `stash`。`content` 是 JSON 对象；`syntax` 为 json/yaml/ini，`source` 为文本；yaml 仅支持 clash/stash，ini 仅支持 surge。两种请求形式不能混用，未知字段拒绝。数据库与所有读取接口统一返回规范化 `content` 对象，不新增 source/format 存储列，也不保存原文注释。创建后格式不可变，更换格式请新建。并发修改同一版本只有一个成功，其余 409；过期的启用请求不会先停用别人的模板。不同模板的有效启用请求按数据库事务顺序执行，最终同格式始终最多一份启用。配置审计只记录操作、格式、模板编号/名称和 revision，不保存完整模板。
+`format` 支持 `sing_box`、`clash`、`clashmeta`、`stash`、`surge` 和 `surfboard`。`content` 是 JSON 对象；`syntax` 为 json/yaml/ini，`source` 为文本；clash、clashmeta 和 stash 使用 YAML，surge 和 surfboard 使用 INI。两种请求形式不能混用，未知字段拒绝。数据库保存规范化 `content`，文本输入另存 `source` 和 `syntax`，管理端编辑器读取原文。创建后格式不可变，更换格式请新建。并发修改同一版本只有一个成功，其余 409；过期的启用请求不会先停用别人的模板。不同模板的有效启用请求按数据库事务顺序执行，最终同格式始终最多一份启用。配置审计只记录操作、格式、模板编号/名称和 revision，不保存完整模板。
 
-首次安装基线包含上游同名表 `v2_subscribe_templates`，增加 format/enabled/revision 和时间列；同格式模板名称唯一，启用状态通过部分唯一索引约束。没有默认业务记录，仅初始化 revisions 元数据。最大 100 份模板；源文本及规范化 UTF-8 JSON 各最多 64 KiB，解析限制见前文，组数 32、规则提供器/规则集各 32、路由规则 1000，组选择 64、分组 include/exclude 各 20 项且每项 100 字节。细分字段有更严格上限，均由 Rust 验证。
+首次安装基线包含上游同名表 `v2_subscribe_templates`，记录 format、source、syntax、enabled、revision 和时间；同格式模板名称唯一，启用状态通过部分唯一索引约束。没有默认业务记录，仅初始化 revisions 元数据。最大 100 份模板；源文本及规范化 UTF-8 JSON 各最多 64 KiB，解析限制见前文，组数 32、规则提供器/规则集各 32、路由规则 1000，组选择 64、分组 include/exclude 各 20 项且每项 100 字节。细分字段有更严格上限，均由 Rust 验证。
 
-每次订阅读取当前用户权限、节点 revision 和模板全局 revision 后，才查 `subscription:v14` KV 缓存。模板新增、编辑、启停、删除均通过 D1 trigger 递增全局 revision。旧 KV 内容自然过期，新的请求不再命中旧版本；权限禁用、令牌轮换仍立即验证 D1。模板内容仅在未命中订阅缓存时读 D1；服务端没有任意 URL 获取行为。`X-Subscription-Template-Revision` 可用于诊断版本，ETag 仍按实际输出内容生成。
+每次订阅读取当前用户权限、节点 revision 和模板全局 revision 后，才查 `subscription:v15` KV 缓存。模板新增、编辑、启停、删除均通过 D1 trigger 递增全局 revision。旧 KV 内容自然过期，新的请求不再命中旧版本；权限禁用、令牌轮换仍立即验证 D1。模板内容仅在未命中订阅缓存时读 D1；服务端没有任意 URL 获取行为。`X-Subscription-Template-Revision` 可用于诊断版本，ETag 仍按实际输出内容生成。
 
 一次请求读取权限与后续内容之间仍可能发生管理员修改，已开始的请求允许完成；下一次读取新 revision 的请求会使用新版本。缓存不用于代替鉴权。复杂模板与较多节点增加 WASM CPU 和结果大小，应根据实测使用合适 Workers 计划，不能保证免费计划 10ms 内完成。
 
 ## 上游兼容边界与验证
 
-参考 Xboard 固定提交 `d826a3b32f73bde24acce2a3ab033c6538ce121d` 的 `Models/SubscribeTemplate.php`、`Protocols/Clash.php`、`ClashMeta.php`、`SingBox.php`。上游通过配置项存取原始 YAML/JSON 模板，有正则组选项、空组移除、Sing-box 的 include/exclude/fallback 与旧版本转换。本项目保留“模板 + 授权节点 + 用户凭据”组装行为，但 API 为独立 CRUD，使用显式 `$nodes` 和安全字段列表，不自动导入上游原始模板，不兼容上游正则选项或其所有配置项；Clash 与 Mihomo 共用当前 `clash` 格式。现在支持 Clash/Stash 原生 YAML、Surge 原生 INI 及上述明确子集；不支持上游任意字段透传、原文排版保留、自动订阅域名直连规则；旧版 Sing-box 不属于兼容目标。
+固定版 Xboard 初次安装从规则文件初始化六份模板。此处编辑器的默认值对应实际 Worker 生成器。Clash 系列使用回环监听和单个 `PROXY` 组，Sing-box 使用当前验证的入站和路由格式，Surge 和 Surfboard 使用各自的节点编码。固定版示例包含 LAN 或控制器监听、旧版 Sing-box DNS、托管配置 URL、分地区规则和更广的原生指令。编辑器仅校验本文列明的客户端字段。[上游模板初始化](https://github.com/cedar2025/Xboard/blob/d826a3b32f73bde24acce2a3ab033c6538ce121d/database/migrations/2025_07_27_000001_create_v2_subscribe_templates_table.php) [上游默认规则](https://github.com/cedar2025/Xboard/tree/d826a3b32f73bde24acce2a3ab033c6538ce121d/resources/rules)
 
 本地验证（先生成 WASM 与 Worker 产物）：
 
@@ -235,8 +237,8 @@ SING_BOX_BIN=/path/to/sing-box MIHOMO_BIN=/path/to/mihomo node tests/templates.m
 SING_BOX_BIN=/path/to/sing-box MIHOMO_BIN=/path/to/mihomo node tests/template-native.mjs --clients --browser
 ```
 
-测试只创建独立临时 D1/KV；覆盖权限、字段拒绝、并发编辑/启用、模板缓存更新、无可用分组、用户与服务端 WASM 一致、令牌撤销、原生客户端配置校验、管理端完整操作与用户 WebWorker 预览。HTTP 远程规则只验证保留配置，测试出站请求被禁止；真实客户端校验仅使用 inline 规则，不连接公网节点。
+模板测试使用独立 workerd、临时 D1 与 KV，覆盖输入校验、并发修改、缓存失效、授权节点和令牌撤销。安装客户端二进制后可检查生成的 Mihomo、Sing-box 配置。桌面和手机浏览器测试会在六个 Monaco 编辑器中粘贴原生配置、切换页签、重新打开并清空恢复，随后以用户订阅链接核对下发内容。截图保存在 `build/ui-alignment/`。
 
-新增原生模板测试覆盖 YAML/JSON 归一化一致性、映射顺序、重复键/标签/锚点/别名/深层输入拒绝且不写库、DNS 依赖循环与缺失引用、错误规则集类型、TUN 类型/范围约束、保存重新编辑、用户 WebWorker 预览。客户端只执行 check / -t，不启动 TUN 或代理连接。浏览器截图位于 `build/template-native-browser/`；测试不读取或修改现有本地 D1。
-
-`tests/apple-templates.mjs` 覆盖 Surge/Stash 原生输入与 JSON 一致性、管理员操作、按权限及客户端能力筛选、缓存/ETag、空组失败与显式回退、危险输入拒绝且不写库。`--browser` 另外覆盖后台语法切换、WASM 示例预览与保存重新编辑。当前环境禁止本地端口监听，离线 SQLite 适配器只验证真实 Worker/WASM 的业务路径，不能替代 workerd/D1 或浏览器验收；真实运行入口保留为测试脚本。
+```sh
+bun run test:admin-template-browser
+```

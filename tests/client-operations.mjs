@@ -213,8 +213,14 @@ try {
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(server.origin + "/admin/app-config");
     await expect(
-      page.getByRole("heading", { name: "客户端配置", exact: true }),
+      page.getByRole("heading", { name: "APP设置", exact: true }),
     ).toBeVisible();
+    await expect(page.getByLabel("Windows版本")).toHaveAccessibleDescription(
+      "Windows客户端当前版本号",
+    );
+    await expect(
+      page.getByLabel("Android下载地址"),
+    ).toHaveAccessibleDescription("Android客户端下载链接");
     await page.getByLabel("应用名称").fill("Browser Client");
     await page
       .getByRole("button", { name: "保存客户端配置", exact: true })

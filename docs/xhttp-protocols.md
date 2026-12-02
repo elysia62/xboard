@@ -46,7 +46,7 @@ XRAY_BIN=/absolute/path/to/xray MIHOMO_BIN=/absolute/path/to/mihomo \
   bun run test:xhttp-protocols-clients
 ```
 
-API 测试检查管理员权限、V1/V2 下发、握手目标端口、私钥隔离、客户端能力过滤、非法参数无写入与 ETag 更新。164 个 TypeScript / Rust 比较用例覆盖八协议、五传输、安全模式以及 SNI / ALPN / ECH / Vision / 下载边界。浏览器测试保存和重载 VMess / Trojan XHTTP，生成 Reality 后保持 XHTTP，核对管理端和用户端 WASM 预览与 Worker 输出一致，检查 390px 表单和切换协议后的密钥清理。
+API 测试检查管理员权限、V1/V2 下发、握手目标端口、私钥隔离、客户端能力过滤、非法参数无写入与 ETag 更新。164 个 TypeScript / Rust 比较用例覆盖八协议、五传输、安全模式以及 SNI / ALPN / ECH / Vision / 下载边界。浏览器测试保存和重载 VMess / Trojan XHTTP，生成 Reality 后保持 XHTTP，核对管理端 WASM 预览与用户实际取得的订阅，检查 390px 表单和切换协议后的密钥清理。
 
 原生脚本直接读取最终浏览器 WASM 的订阅结果。测试矩阵包含 VMess 明文 / TLS、Trojan TLS / Reality、VLESS Reality 各四种 XHTTP 模式，Trojan Reality TCP，以及 VMess / Trojan TLS 独立下载；Mihomo 对其真实支持的 VLESS Reality XHTTP 与 Trojan Reality TCP 运行相同测试。每组校验约 96 KiB 随机 TCP 数据和 UDP echo，独立下载断言实际走过另一监听端口。错误 Reality 公钥必须被两个客户端拒绝，且不能有代理数据到达 echo 服务。
 

@@ -19,6 +19,7 @@ for (const name of [
   "generate_ech_keypair",
   "validate_ech_keypair",
   "validate_vless_keypair",
+  "vless_mlkem_public_key",
 ])
   assert.equal(
     typeof sharedWasm[name],
@@ -203,11 +204,56 @@ async function transfer(clientPort, tcpPort, udpPort, name, tcpOnly = false) {
   }
 }
 
+async function resumptionRelay(serverPort, echo) {
+  let holdReply = false;
+  const relay = createServer((client) => {
+    tracked(client);
+    const server = tracked(
+      createConnection({ host: "127.0.0.1", port: serverPort }),
+    );
+    client.on("error", () => server.destroy());
+    server.on("error", () => client.destroy());
+    client.on("close", () => server.destroy());
+    server.on("close", () => client.destroy());
+    client.pipe(server);
+    if (!holdReply) {
+      server.pipe(client);
+      return;
+    }
+    // A full handshake would wait for the server's reply before it could
+    // deliver application data. A valid ticket lets those bytes arrive first.
+    const onConnection = (destination) => {
+      destination.once("data", () => {
+        holdReply = false;
+        server.pipe(client);
+      });
+    };
+    echo.once("connection", onConnection);
+    client.once("close", () => echo.off("connection", onConnection));
+  });
+  relay.listen(0, "127.0.0.1");
+  await once(relay, "listening");
+  return {
+    port: relay.address().port,
+    async verifyReconnect(transferAgain) {
+      holdReply = true;
+      await transferAgain();
+      assert.equal(
+        holdReply,
+        false,
+        "A fresh connection must deliver early data",
+      );
+    },
+    close: () => new Promise((resolve) => relay.close(resolve)),
+  };
+}
+
 import {
   initSync as initServer,
   generate_ech_keypair,
   validate_ech_keypair,
   validate_vless_keypair,
+  vless_mlkem_public_key,
 } from "../packages/wasm/generated/xboard_wasm.js";
 initServer({
   module: await readFile(
@@ -469,11 +515,62 @@ try {
         })),
       ),
       {
+        name: "VLESS two X25519 keys, client padding",
+        protocol: "vless",
+        appearance: "native",
+        rtt: "0rtt",
+        keyCount: 2,
+        clientPadding: ["100-35-35", "100-1-2", "100-10-15"],
+      },
+      {
+        name: "VLESS three X25519 keys, server padding",
+        protocol: "vless",
+        appearance: "xorpub",
+        rtt: "1rtt",
+        keyCount: 3,
+        serverPadding: ["100-67-75", "100-1-2"],
+      },
+      {
+        name: "VLESS eight X25519 keys, independent padding",
+        protocol: "vless",
+        appearance: "random",
+        rtt: "0rtt",
+        keyCount: 8,
+        clientPadding: Array.from({ length: 16 }, (_, i) =>
+          i % 2 === 0 ? "100-40-40" : "100-1-1",
+        ),
+        serverPadding: ["100-80-120", "100-2-2", "100-16-24"],
+      },
+      {
         name: "VLESS Encryption and ECH",
         protocol: "vless",
         appearance: "native",
         rtt: "1rtt",
         ech: true,
+      },
+      {
+        name: "VLESS ML-KEM-768",
+        protocol: "vless",
+        appearance: "native",
+        rtt: "0rtt",
+        algorithms: ["mlkem768"],
+      },
+      {
+        name: "VLESS X25519 / ML-KEM-768 / X25519 with padding",
+        protocol: "vless",
+        appearance: "random",
+        rtt: "0rtt",
+        algorithms: ["x25519", "mlkem768", "x25519"],
+        clientPadding: ["100-35-35", "100-1-2", "100-20-48"],
+        serverPadding: ["100-40-60"],
+      },
+      {
+        name: "VLESS mismatched X25519 / ML-KEM-768 order",
+        protocol: "vless",
+        appearance: "native",
+        rtt: "1rtt",
+        algorithms: ["x25519", "mlkem768"],
+        wrongOrder: true,
       },
     ];
     let completed = 0,
@@ -482,14 +579,49 @@ try {
       const credential = randomUUID(),
         serverPort = await freePort();
       let encryption = "none",
-        decryption;
+        decryption,
+        correctedEncryption;
       if (test.appearance) {
-        const pair = generateKeyPairSync("x25519");
-        const priv = pair.privateKey.export({ format: "jwk" }).d,
-          pub = pair.publicKey.export({ format: "jwk" }).x;
-        encryption = `mlkem768x25519plus.${test.appearance}.${test.rtt}.${pub}`;
-        decryption = `mlkem768x25519plus.${test.appearance}.600s.${priv}`;
-        validate_vless_keypair(encryption, decryption);
+        const algorithms =
+          test.algorithms ?? Array(test.keyCount ?? 1).fill("x25519");
+        const pairs = algorithms.map((algorithm) => {
+          if (algorithm === "mlkem768") {
+            const seed = randomBytes(64);
+            return {
+              publicKey: vless_mlkem_public_key(seed),
+              privateKey: seed.toString("base64url"),
+            };
+          }
+          const { publicKey, privateKey } = generateKeyPairSync("x25519");
+          return {
+            publicKey: publicKey.export({ format: "jwk" }).x,
+            privateKey: privateKey.export({ format: "jwk" }).d,
+          };
+        });
+        const method = `mlkem768x25519plus.${test.appearance}`;
+        encryption = [
+          method,
+          test.rtt,
+          ...(test.clientPadding ?? []),
+          ...pairs.map(({ publicKey }) => publicKey),
+        ].join(".");
+        decryption = [
+          method,
+          "600s",
+          ...(test.serverPadding ?? []),
+          ...(test.wrongOrder ? pairs.toReversed() : pairs).map(
+            ({ privateKey }) => privateKey,
+          ),
+        ].join(".");
+        if (test.wrongOrder) {
+          assert.throws(() => validate_vless_keypair(encryption, decryption));
+          correctedEncryption = [
+            method,
+            test.rtt,
+            ...pairs.toReversed().map(({ publicKey }) => publicKey),
+          ].join(".");
+          validate_vless_keypair(correctedEncryption, decryption);
+        } else validate_vless_keypair(encryption, decryption);
       }
       const node = {
         id: index + 1,
@@ -591,7 +723,12 @@ try {
           ? /Vless\[advanced-local\] proxy listening at/
           : /sing-box started/,
       );
+      let relay;
       try {
+        if (test.rtt === "0rtt") {
+          relay = await resumptionRelay(serverPort, tcpEcho);
+          node.port = relay.port;
+        }
         for (const format of test.appearance
           ? ["clash"]
           : ["sing_box", "clash"]) {
@@ -614,6 +751,19 @@ try {
               (o) => o.type === test.protocol,
             ).tls.certificate = [certificatePEM];
           } else {
+            if (test.appearance)
+              assert.equal(config.proxies[0].encryption, encryption);
+            if (test.wrongOrder) {
+              const ordered = {
+                ...config.proxies[0],
+                name: test.name + " ordered",
+                encryption: correctedEncryption,
+              };
+              config.proxies.push(ordered);
+              config["proxy-groups"]
+                .find((group) => group.name === "PROXY")
+                .proxies.push(ordered.name);
+            }
             Object.assign(config, {
               "mixed-port": clientPort,
               "allow-lan": false,
@@ -673,22 +823,55 @@ try {
               assert.ok(ready, "Generated proxy must be selected");
             }
             await waitForSocksListener(clientPort);
-            if (test.rejection) {
-              await assert.rejects(
-                transfer(
+            if (test.rejection || test.wrongOrder) {
+              let reachedEcho = false;
+              const onConnection = () => {
+                reachedEcho = true;
+              };
+              tcpEcho.on("connection", onConnection);
+              try {
+                await assert.rejects(
+                  transfer(
+                    clientPort,
+                    tcpEcho.address().port,
+                    udpEcho.address().port,
+                    test.name,
+                  ),
+                );
+              } finally {
+                tcpEcho.off("connection", onConnection);
+              }
+              assert.equal(reachedEcho, false, test.name);
+              if (test.wrongOrder) {
+                // Change only the public-key order and reach the same running peer.
+                const selected = await fetch(
+                  `http://127.0.0.1:${controllerPort}/proxies/PROXY`,
+                  {
+                    method: "PUT",
+                    headers: {
+                      authorization: "Bearer " + secret,
+                      "content-type": "application/json",
+                    },
+                    body: JSON.stringify({ name: config.proxies[1].name }),
+                    signal: AbortSignal.timeout(2000),
+                  },
+                );
+                assert.equal(selected.status, 204);
+                await transfer(
                   clientPort,
                   tcpEcho.address().port,
                   udpEcho.address().port,
-                  test.name,
-                ),
-              );
-              assert.match(
-                client.fixtureLog(),
-                /(?:ECH|encrypted client hello)/i,
-              );
+                  test.name + " ordered",
+                );
+              } else {
+                assert.match(
+                  client.fixtureLog(),
+                  /(?:ECH|encrypted client hello)/i,
+                );
+              }
               rejected++;
               console.log(
-                `✓ ${format}: ECH server rejection does not downgrade to plaintext ClientHello`,
+                `✓ ${format}: ${test.name}, TCP echo destination was not reached`,
               );
               continue;
             }
@@ -698,13 +881,14 @@ try {
               udpEcho.address().port,
               test.name,
             );
-            // Repeat VLESS 0-RTT scenarios so the same client can reuse server tickets.
-            if (test.rtt === "0rtt")
-              await transfer(
-                clientPort,
-                tcpEcho.address().port,
-                udpEcho.address().port,
-                test.name + " repeat",
+            if (relay)
+              await relay.verifyReconnect(() =>
+                transfer(
+                  clientPort,
+                  tcpEcho.address().port,
+                  udpEcho.address().port,
+                  test.name + " repeat",
+                ),
               );
             if (test.dns)
               assert.ok(
@@ -715,7 +899,7 @@ try {
               );
             completed++;
             console.log(
-              `✓ ${format}: ${test.name}, verified certificate where TLS, real TCP + UDP`,
+              `✓ ${format}: ${test.name}, real TCP + UDP${test.rtt === "0rtt" ? " and 0-RTT reconnect" : ""}`,
             );
           } catch (error) {
             throw new Error(
@@ -728,10 +912,11 @@ try {
         }
       } finally {
         await stop(server);
+        if (relay) await relay.close();
       }
     }
     console.log(
-      `${completed} advanced TLS loopback and ${rejected} ECH rejection checks passed; only 127.0.0.1, ephemeral credentials and explicitly trusted local certificates.`,
+      `${completed} advanced TLS loopback and ${rejected} rejection checks passed; only 127.0.0.1, ephemeral credentials and explicitly trusted local certificates.`,
     );
   }
 } finally {

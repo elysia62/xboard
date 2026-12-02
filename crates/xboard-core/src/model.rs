@@ -51,6 +51,8 @@ pub enum Protocol {
 #[serde(rename_all = "snake_case")]
 pub enum Format {
     Clash,
+    #[serde(rename = "clashmeta")]
+    ClashMeta,
     SingBox,
     Surge,
     QuantumultX,

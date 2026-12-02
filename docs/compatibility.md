@@ -42,8 +42,8 @@ VLESS Reality 使用安全配置组合，不是独立代理协议。私钥只进
 - 用户改密 / 安全重置等修改使用 POST，不复制上游部分 GET 写操作。
 - 套餐由管理员分配；用户用优惠码续已有同套餐。邀请、购买与支付接口没有实现。
 - 重置支持按月、按年、每月 1 日、每年 1 月 1 日、不重置及套餐跟随系统默认。日历统一 UTC；策略随授予的权益保存，修改设置不追溯改变当前权益，见 [流量重置](traffic-reset.md)。
-- 公告和多语言知识库支持 Markdown 编辑与阅读，不执行原始 HTML 和插件钩子。身份邮件使用固定文案；自动到期/流量提醒、管理员邮件群发、工单、附件及可编辑邮件模板按当前要求不实现，新库不创建其历史结构。
-- 支持当前 Xboard 的显式 JSON 数据导入；不含任意 MySQL dump 自动转换、Telegram 和完整上游礼品卡奖励。
+- 公告和多语言知识库支持 Markdown 编辑与阅读，不执行原始 HTML 和插件钩子。自动到期/流量提醒、管理员邮件群发、工单、附件及可编辑邮件模板按当前要求不实现，新库不创建其历史结构。
+- 支持当前 Xboard 的显式 JSON 数据导入；保留用户的 Telegram 绑定 ID。任意 MySQL dump 转换与完整上游礼品卡奖励不在导入范围内。
 
 扩展时应以固定上游 commit、可复现请求 / 响应样本和数据库回归测试声明兼容范围。
 
@@ -51,6 +51,6 @@ VLESS Reality 使用安全配置组合，不是独立代理协议。私钥只进
 
 Shadowsocks 的 v2ray-plugin WebSocket/WSS 已贯通 Mihomo、Sing-box 和通用 URI；其它订阅格式明确过滤。UDP 不经过此传输封装，完整字段、导入约束和本机验证见 [SIP003](sip003.md)。
 
-SOCKS5、HTTP/HTTPS 字段与格式过滤见 [基础代理](basic-proxies.md)。HTTP CONNECT 只代理 TCP。Sing-box 的 SOCKS 无原生 TLS 字段，此组合会被过滤。SOCKS over TLS 的原生 UDP 数据报不因控制连接启用 TLS 而加密。用户页面的协议筛选同时应用到 `types` 查询参数与本机 WASM 预览。
+SOCKS5、HTTP/HTTPS 字段与格式过滤见 [基础代理](basic-proxies.md)。HTTP CONNECT 只代理 TCP。Sing-box 的 SOCKS 无原生 TLS 字段，此组合会被过滤。SOCKS over TLS 的原生 UDP 数据报不因控制连接启用 TLS 而加密。首页一键订阅的二维码将所选协议写入 `types` 查询参数。
 
 Naive 输出原生 Sing-box outbound 或可表达的 naive+https URI；Mihomo、Surge 和 Quantumult X 会过滤，独立 SNI 不能丢弃。Naive 的运行时要求见 [协议参数](protocols.md#naive)。

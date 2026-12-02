@@ -22,6 +22,7 @@ export function clientImportUrl(
   const name = encodeURIComponent(title);
   switch (format) {
     case "clash":
+    case "clashmeta":
       return `clash://install-config?url=${encoded}&name=${name}`;
     case "sing_box":
       return `sing-box://import-remote-profile?url=${encoded}#${name}`;

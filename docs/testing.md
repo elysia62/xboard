@@ -1,6 +1,6 @@
 # 验证流程
 
-业务测试使用编译后的真实 Worker / WASM、Miniflare workerd、D1 和 KV。每套创建临时数据，禁止真实邮件外发；浏览器测试运行统一 Worker 与实际合并静态产物，使用同一 origin 的 `/` 和 `/admin/`。工具测试使用隔离副本与临时本地状态，不触碰开发数据库。
+业务测试使用编译后的真实 Worker / WASM、Miniflare workerd、D1 和 KV。每套创建临时数据；浏览器测试运行统一 Worker 与实际合并静态产物，使用同一 origin 的 `/` 和 `/admin/`。工具测试使用隔离副本与临时本地状态，不触碰开发数据库。
 
 ```sh
 bun run build
@@ -12,7 +12,7 @@ node tests/browser.mjs
 bun tests/user-ui-alignment.ts
 node tests/admin-ui.ts
 node tests/machines.mjs --browser
-node tests/templates.mjs --browser
+bun run test:admin-template-browser
 node tests/node-telemetry.mjs --browser
 node tests/node-operations.mjs --browser
 node tests/node-traffic.mjs --browser
@@ -43,7 +43,7 @@ cargo fmt --all -- --check
 | 套件                           | 核查                                                                                                |
 | ------------------------------ | --------------------------------------------------------------------------------------------------- |
 | worker                         | 认证、CORS、权益目录、订阅实时权限、流量去重                                                        |
-| identity / registration        | 邮箱与密码、验证码原子消费、注册策略并发变化、会话撤销                                              |
+| identity / registration        | 邮箱与密码、并发注册去重、注册策略并发变化、会话撤销                                                |
 | user-admin / capacity          | 分配和撤销、CAS、幂等、容量争抢、审计与回滚                                                         |
 | renewal                        | 随机哈希码、一次性明文、次数竞争、绑定 / 时间限制、过期续费、自定义权益保留                         |
 | traffic-reset / operations     | UTC 月末闰年、重置幂等、有界任务、租约、故障隔离                                                    |
@@ -64,7 +64,7 @@ cargo fmt --all -- --check
 | notices                        | 版本冲突、原子排序、软删除、图片/标签、按用户版本确认弹窗、撤回及页面隐藏时取消请求                 |
 | sip003 / sip003-contracts      | WS/WSS 下发及订阅、五种 SS cipher、缓存失效、81 项 TS/WASM 边界一致性                               |
 | client-operations              | 四种新订阅格式、旧 Tidalab 适配、304 心跳、自有客户端配置与页面                                     |
-| retired-support                | 全新安装无工单/附件/邮件模板表及字段、旧路径404、固定邮件不读旧模板和双端无入口                     |
+| retired-support                | 全新安装无工单/附件/邮件模板表及字段、旧路径404、身份邮件接口已删除和双端无入口                     |
 | transports                     | HTTPUpgrade / XHTTP / WS early-data 的参数、能力判断、节点下发与浏览器                              |
 | xhttp-advanced                 | extra 严格校验、下载独立语义、导入、父子传播、ETag/缓存与浏览器 WASM                                |
 | template-native                | YAML 深度/重复键/锚点拒绝、DNS/TUN 引用、两端 WASM 和真实客户端检查                                 |
@@ -94,7 +94,7 @@ SING_BOX_BIN=/path/to/sing-box MIHOMO_BIN=/path/to/mihomo bun run test:loopback
 
 新增运营回归包括四类服务端路由、父子继承与归档、倍率去重、批量 CAS 回滚、用户生成/归档/CSV、移除通知接口与事务邮件、真实 WebSocket 通道、自有客户端配置与专用订阅格式。单独执行 `bun run test:node-operations`、`test:user-operations`、`test:websocket`、`test:client-operations`。
 
-高级 TLS 使用 `bun run test:advanced-tls` 验证 ECH 生成、独立 X25519 推导、公私钥配对、VLESS 六种组合、权限/缓存隔离与错误输入无写入；浏览器测试覆盖草稿生成失败重试、保存、两端 WASM 预览和私钥投影。原生客户端与本机链路验证见 [高级 TLS](advanced-tls.md)。
+高级 TLS 使用 `bun run test:advanced-tls` 验证 ECH、VLESS 六种外观与恢复组合，以及混合密钥的生成、复制和订阅隔离。测试用 Node/OpenSSL 独立推导 X25519 和 ML-KEM-768 公钥。`bun tests/advanced-tls-contracts.ts` 对照 TypeScript 与 WASM 的密钥和填充校验。浏览器回归验证八对混合密钥草稿、保存、手机端回读和前后台预览。[原生客户端通信验证](advanced-tls.md)
 
 XHTTP 高级参数使用 `bun run test:xhttp-advanced` 与 `test:xhttp-advanced-browser`；官方 Xray/Mihomo 的配置和本机通信验证使用 `XRAY_BIN=/path/to/xray MIHOMO_BIN=/path/to/mihomo bun run test:xhttp-advanced-clients`。这些测试单独核对高级参数和下载端点，并不代表所有节点程序已支持新字段，详见 [XHTTP 高级配置](xhttp-advanced.md)。
 
@@ -102,7 +102,7 @@ XHTTP 高级参数使用 `bun run test:xhttp-advanced` 与 `test:xhttp-advanced-
 
 节点机器配置复用测试 `bun run test:websocket-settings-budget` 包装真实编译 Worker 的 D1/KV 绑定，统计两节点和 32 节点同步的间隔读取，并检查下一轮配置更新、空机器、非配置消息和权限撤销；只统计设置 I/O，不把它当成总请求 CPU 或全部 D1 成本。
 
-公告管理运行 `bun run test:notices` / `test:notices-browser`，覆盖首次安装默认值、排序、显隐、软删除、冲突、图片/标签、弹窗按用户版本确认、隐藏/删除撤回、异步取消和邮件任务独立性。Shadowsocks v2ray-plugin 的 API、TS/Rust 合同、浏览器及官方客户端运行分别使用 `test:sip003`、`test:sip003-contracts`、`test:sip003-browser` 和 `test:sip003-clients`；支持范围见 [SIP003](sip003.md)。
+公告管理运行 `bun run test:notices` / `test:notices-browser`，覆盖首次安装默认值、排序、显隐、软删除、冲突、图片/标签、弹窗按用户版本确认、隐藏/删除撤回、异步取消。Shadowsocks v2ray-plugin 的 API、TS/Rust 合同、浏览器及官方客户端运行分别使用 `test:sip003`、`test:sip003-contracts`、`test:sip003-browser` 和 `test:sip003-clients`；支持范围见 [SIP003](sip003.md)。
 
 节点原始流量计数和重置使用 `test:node-traffic` / `test:node-traffic-browser`，检查批次去重、倍率独立、并发边界、原子回滚、别名及副本行为。XHTTP 新协议组合使用 `test:xhttp-protocols`、`test:xhttp-protocols-contracts`、`test:xhttp-protocols-clients` 和 `test:xhttp-protocols-browser`。
 

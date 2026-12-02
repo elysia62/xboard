@@ -24,14 +24,12 @@ interface PolicyRow {
   registration_open: number;
   email_whitelist_enable: number;
   email_whitelist_suffix: string;
-  email_verify_required: number | null;
 }
 export interface RegistrationPolicy {
   revision: number;
   registration_open: boolean;
   email_whitelist_enable: boolean;
   email_whitelist_suffix: string[];
-  email_verify_required: boolean;
 }
 /** Authorization uses a current D1 snapshot, with its revision rechecked at commit. */
 export async function registrationPolicy(
@@ -49,10 +47,6 @@ export async function registrationPolicy(
     email_whitelist_suffix: z
       .array(domain)
       .parse(JSON.parse(row.email_whitelist_suffix)),
-    email_verify_required:
-      row.email_verify_required === null
-        ? env.EMAIL_VERIFY_REQUIRED === "true"
-        : row.email_verify_required === 1,
   };
 }
 export async function validateRegistration(
@@ -75,15 +69,15 @@ export async function validateRegistration(
     );
   return policy;
 }
-/** Committed with the user insertion and optional one-time email-code claim. */
+/** Committed with the user insertion. */
 export function registrationStatement(
   env: Env,
   uuid: string,
   policy: RegistrationPolicy,
 ) {
   return db(env).statement(
-    "INSERT INTO account_registration(user_id,expected_revision,verification_required) SELECT id,?,? FROM v2_user WHERE uuid=?",
-    [policy.revision, Number(policy.email_verify_required), uuid],
+    "INSERT INTO account_registration(user_id,expected_revision) SELECT id,? FROM v2_user WHERE uuid=?",
+    [policy.revision, uuid],
   );
 }
 export function registrationFailure(error: unknown): never {
@@ -92,7 +86,6 @@ export function registrationFailure(error: unknown): never {
     ["registration_policy_changed", 409, "注册设置已更新，请刷新页面后重试"],
     ["registration_closed", 403, "暂未开放注册"],
     ["registration_email_domain", 422, "该邮箱域名不在允许注册的名单中"],
-    ["registration_email_unverified", 422, "请完成邮箱验证后注册"],
     ["registration_account_changed", 409, "账户状态已变化，请刷新页面后重试"],
   ] as const;
   for (const [code, status, message] of failures)

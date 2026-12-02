@@ -9,7 +9,9 @@ import {
   nodeTrafficResetInput,
   nodeTrafficBatchResetInput,
   nodeTrafficTarget,
+  parseVlessConfig,
   serverInput,
+  serverGroupName,
 } from "@xboard/contracts";
 import { type Database, type ServerRow, type SqlValue } from "@xboard/database";
 import type { AppEnv, Env } from "../env";
@@ -20,6 +22,7 @@ import {
   encodeBase64,
   realityKeys,
   validateRealityPair,
+  vlessKeys,
 } from "../lib/node-keys";
 
 interface Mutation {
@@ -32,6 +35,14 @@ interface Mutation {
 function operationError(error: unknown): never {
   if (error instanceof ApiError) throw error;
   const message = String(error);
+  if (
+    message.includes("UNIQUE constraint failed: v2_server.code, v2_server.type")
+  )
+    throw new ApiError(
+      409,
+      "该协议下的自定义节点ID已被使用",
+      "node_code_conflict",
+    );
   if (message.includes("node_operation_id_conflict"))
     throw new ApiError(
       409,
@@ -58,6 +69,14 @@ function operationError(error: unknown): never {
     );
   throw error;
 }
+
+// Imported IDs may already reach the API limit. Allocate a free ID atomically.
+const autoNodeId = `CASE
+  WHEN NOT EXISTS(SELECT 1 FROM v2_server WHERE id>=2147483647) THEN NULL
+  WHEN NOT EXISTS(SELECT 1 FROM v2_server WHERE id=1) THEN 1
+  ELSE COALESCE((SELECT n.id+1 FROM v2_server n WHERE n.id BETWEEN 1 AND 2147483646
+    AND NOT EXISTS(SELECT 1 FROM v2_server used WHERE used.id=n.id+1)
+    ORDER BY n.id LIMIT 1),2147483647) END`;
 /** Claim, compare versions, apply and audit in one D1 transaction. Replay never applies twice. */
 async function mutate<T>(
   env: Env,
@@ -146,7 +165,7 @@ export async function saveNode(
             v.id,
           ])
         : null;
-      if (old?.deleted_at != null || (v.id && !old && v.revision !== undefined))
+      if (v.id !== undefined && (!old || old.deleted_at !== null))
         throw new ApiError(404, "节点不存在");
       const parentId =
         v.parent_id === undefined ? (old?.parent_id ?? null) : v.parent_id;
@@ -197,6 +216,7 @@ export async function saveNode(
           ? (old?.route_ids ?? "[]")
           : JSON.stringify(v.route_ids));
       const fields: SqlValue[] = [
+        v.code === undefined ? (old?.code ?? null) : v.code || null,
         v.name,
         parent?.type ?? v.type,
         v.host,
@@ -224,17 +244,11 @@ export async function saveNode(
             : JSON.stringify(v.rate_time_ranges)),
       ];
       const checks: D1PreparedStatement[] = [];
-      // Legacy save clients may supply an unused ID on creation. Deleted IDs are
-      // never reusable, and explicit revision always means an update.
-      if (v.id && !old)
-        checks.push(
-          m.assert("NOT EXISTS(SELECT 1 FROM v2_server WHERE id=?)", [v.id]),
-        );
       if (old)
         checks.push(
           m.assert(
             "EXISTS(SELECT 1 FROM v2_server WHERE id=? AND revision=? AND deleted_at IS NULL)",
-            [old.id, v.revision ?? old.revision],
+            [old.id, v.revision!],
           ),
         );
       if (parent)
@@ -258,7 +272,7 @@ export async function saveNode(
           ),
         );
       const columns =
-        "name,type,host,port,server_port,group_ids,tags,protocol_settings,rate_bps,transfer_enable,show,enabled,sort,machine_id,parent_id,route_ids,rate_time_enable,rate_time_ranges";
+        "code,name,type,host,port,server_port,group_ids,tags,protocol_settings,rate_bps,transfer_enable,show,enabled,sort,machine_id,parent_id,route_ids,rate_time_enable,rate_time_ranges";
       const write = old
         ? m.d.statement(
             `UPDATE v2_server SET ${columns
@@ -270,17 +284,15 @@ export async function saveNode(
             [...fields, old.id, ...m.values],
           )
         : m.d.statement(
-            `INSERT INTO v2_server(id,${columns}) SELECT ?,${fields.map(() => "?").join(",")} WHERE ${m.gate}`,
-            [v.id ?? null, ...fields, ...m.values],
+            `INSERT INTO v2_server(id,${columns}) SELECT ${autoNodeId},${fields.map(() => "?").join(",")} WHERE ${m.gate}`,
+            [...fields, ...m.values],
           );
       return [
         ...checks,
         write,
         m.result(
-          old || v.id
-            ? "json_object('id',?)"
-            : "json_object('id',(SELECT MAX(id) FROM v2_server))",
-          old || v.id ? [old?.id ?? v.id!] : [],
+          old ? "json_object('id',?)" : "json_object('id',last_insert_rowid())",
+          old ? [old.id] : [],
         ),
       ];
     },
@@ -540,15 +552,25 @@ nodeAdminRoutes.post("/server/manage/copy", async (c) => {
       if (node.type === "hysteria2" && settings.hysteria2.obfs.enabled)
         settings.hysteria2.obfs.password = randomToken();
       if (settings.encryption.enabled) {
-        const pair = await realityKeys();
-        settings.encryption.encryption = settings.encryption.encryption.replace(
-          /[^.]+$/,
-          pair.public_key,
+        const client = parseVlessConfig(
+          settings.encryption.encryption,
+          "client",
         );
-        settings.encryption.decryption = settings.encryption.decryption.replace(
-          /[^.]+$/,
-          pair.private_key,
+        const server = parseVlessConfig(
+          settings.encryption.decryption,
+          "server",
         );
+        if (
+          !client ||
+          !server ||
+          client.keyTypes.length !== server.keyTypes.length ||
+          client.keyTypes.some((type, index) => type !== server.keyTypes[index])
+        )
+          throw new ApiError(422, "请检查原节点的 VLESS 加密与解密配置");
+        settings.encryption = {
+          enabled: true,
+          ...(await vlessKeys(client.prefix, server.prefix, client.keyTypes)),
+        };
       }
       // ECH belongs to the TLS endpoint/DNS configuration; a disabled copy keeps
       // that association until the administrator chooses a different endpoint.
@@ -558,8 +580,8 @@ nodeAdminRoutes.post("/server/manage/copy", async (c) => {
           [v.id, v.revision],
         ),
         m.d.statement(
-          `INSERT INTO v2_server(name,type,host,port,server_port,group_ids,tags,protocol_settings,rate_bps,transfer_enable,show,enabled,sort,token_hash,route_ids,rate_time_enable,rate_time_ranges)
-        SELECT ?,type,host,port,server_port,group_ids,tags,?,rate_bps,transfer_enable,0,0,sort,?,route_ids,rate_time_enable,rate_time_ranges FROM v2_server WHERE id=? AND ${m.gate}`,
+          `INSERT INTO v2_server(id,name,type,host,port,server_port,group_ids,tags,protocol_settings,rate_bps,transfer_enable,show,enabled,sort,token_hash,route_ids,rate_time_enable,rate_time_ranges)
+        SELECT ${autoNodeId},?,type,host,port,server_port,group_ids,tags,?,rate_bps,transfer_enable,0,0,sort,?,route_ids,rate_time_enable,rate_time_ranges FROM v2_server WHERE id=? AND ${m.gate}`,
           [
             v.name,
             JSON.stringify(settings),
@@ -569,7 +591,7 @@ nodeAdminRoutes.post("/server/manage/copy", async (c) => {
           ],
         ),
         m.result(
-          "json_object('id',(SELECT MAX(id) FROM v2_server),'enabled',json('false'))",
+          "json_object('id',last_insert_rowid(),'enabled',json('false'))",
         ),
       ];
     },
@@ -584,7 +606,14 @@ for (const [route, table] of [
     const v = await body(
       c,
       z
-        .object({ id, request_id: z.uuid(), name: z.string().min(1).max(100) })
+        .object({
+          id,
+          request_id: z.uuid(),
+          name:
+            table === "v2_server_group"
+              ? serverGroupName
+              : z.string().min(1).max(100),
+        })
         .strict(),
     );
     const result = await mutate(

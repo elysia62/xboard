@@ -29,7 +29,6 @@ const audit = (h) =>
     assert.equal((await audit(h)).n, 1);
     const row = await h.one("SELECT * FROM v2_user WHERE email=?", email);
     assert.equal(row.is_admin, 1);
-    assert.ok(row.email_verified_at > 0);
     assert.equal(row.plan_id, null);
     assert.match(row.password, /^\$argon2id\$/);
     assert.notEqual(row.password, password);

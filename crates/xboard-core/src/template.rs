@@ -889,9 +889,68 @@ fn sing_template(root: &Object, targets: &BTreeSet<String>) -> CoreResult<()> {
     }
     Ok(())
 }
+// The settings editor accepts native Xboard insertion slots. The renderer consumes
+// only the canonical $nodes representation and always supplies the authorized nodes.
+pub fn normalize_editor(format: Format, source: &str) -> CoreResult<Value> {
+    let format = if format == Format::ClashMeta {
+        Format::Clash
+    } else {
+        format
+    };
+    if matches!(format, Format::Surge | Format::Surfboard) {
+        return surge::parse(format, source);
+    }
+    let sing = format == Format::SingBox;
+    let mut value =
+        crate::template_input::parse(format, if sing { "json" } else { "yaml" }, source)?;
+    let root = value.as_object_mut().ok_or("Template must be an object")?;
+    if !sing
+        && root
+            .get("proxies")
+            .is_some_and(|v| v.is_null() || v.as_array().is_some_and(Vec::is_empty))
+    {
+        root.shift_remove("proxies");
+    }
+    let groups_key = if sing { "outbounds" } else { "proxy-groups" };
+    let choices_key = if sing { "outbounds" } else { "proxies" };
+    if let Some(groups) = root.get_mut(groups_key).and_then(Value::as_array_mut) {
+        for group in groups {
+            if sing
+                && !matches!(
+                    group.get("type").and_then(Value::as_str),
+                    Some("selector" | "urltest")
+                )
+            {
+                continue;
+            }
+            if let Some(o) = group.as_object_mut() {
+                let choices = o.entry(choices_key).or_insert_with(|| json!([]));
+                if choices.is_null() {
+                    *choices = json!([]);
+                }
+                if let Some(refs) = choices.as_array_mut()
+                    && refs.is_empty()
+                {
+                    refs.push(json!(NODE_SLOT));
+                }
+            }
+        }
+    }
+    validate_template(format, &value)?;
+    Ok(value)
+}
+
 pub fn normalize_template(format: Format, syntax: &str, input: &str) -> CoreResult<Value> {
-    let value = if syntax == "ini" && format == Format::Surge {
-        surge::parse(input)?
+    let format = if format == Format::ClashMeta {
+        Format::Clash
+    } else {
+        format
+    };
+    if syntax == "editor" {
+        return normalize_editor(format, input);
+    }
+    let value = if syntax == "ini" && matches!(format, Format::Surge | Format::Surfboard) {
+        surge::parse(format, input)?
     } else {
         crate::template_input::parse(format, syntax, input)?
     };
@@ -899,11 +958,16 @@ pub fn normalize_template(format: Format, syntax: &str, input: &str) -> CoreResu
     Ok(value)
 }
 pub fn validate_template(format: Format, template: &Value) -> CoreResult<()> {
+    let format = if format == Format::ClashMeta {
+        Format::Clash
+    } else {
+        format
+    };
     if !matches!(
         format,
-        Format::Clash | Format::SingBox | Format::Stash | Format::Surge
+        Format::Clash | Format::SingBox | Format::Stash | Format::Surge | Format::Surfboard
     ) {
-        return Err("Templates support only Clash/Mihomo, Sing-box, Stash and Surge".into());
+        return Err("Unsupported template client".into());
     }
     if serde_json::to_vec(template)
         .map_err(|e| e.to_string())?
@@ -914,8 +978,8 @@ pub fn validate_template(format: Format, template: &Value) -> CoreResult<()> {
     }
     bounds(template, 0, &mut 0)?;
     let root = object(template, "template")?;
-    if format == Format::Surge {
-        return surge::validate(root);
+    if matches!(format, Format::Surge | Format::Surfboard) {
+        return surge::validate(format, root);
     }
     let (_, targets) = groups(format, root)?;
     match format {
@@ -927,7 +991,7 @@ pub fn validate_template(format: Format, template: &Value) -> CoreResult<()> {
 }
 pub fn default_template(format: Format) -> Value {
     match format {
-        Format::Surge => surge::default_template(),
+        Format::Surge | Format::Surfboard => surge::default_template(format),
         Format::Stash => {
             json!({"mode":"rule","proxy-groups":[{"name":"PROXY","type":"select","proxies":[NODE_SLOT]}],"rules":["MATCH,PROXY"]})
         }

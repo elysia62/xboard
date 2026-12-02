@@ -1,7 +1,9 @@
 import "./Settings.css";
+import { SubscriptionTemplatesPage } from "./SubscriptionTemplates";
+import { TelegramSettings } from "./TelegramSettings";
 import { DEFAULT_NODE_INTERVAL_SECONDS } from "@xboard/contracts";
 import { TrafficRanking } from "./TrafficRanking";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   api,
   ADMIN,
@@ -35,9 +37,13 @@ export function TrafficPage() {
 export { NoticesPage } from "./NoticesPage";
 
 function SettingsForm({
+  templatePage,
+  navigate,
   config,
   onSaved,
 }: {
+  templatePage: boolean;
+  navigate: (to: string) => void;
   config: AdminConfig;
   onSaved: () => void;
 }) {
@@ -45,9 +51,26 @@ function SettingsForm({
     { id: "site", title: "站点设置", icon: "globe" },
     { id: "security", title: "安全设置", icon: "shield" },
     { id: "subscription", title: "订阅设置", icon: "layers" },
+    { id: "telegram", title: "Telegram 设置", icon: "globe" },
     { id: "server", title: "节点设置", icon: "globe" },
+    { id: "templates", title: "订阅模板", icon: "layers" },
   ] as const satisfies readonly { id: string; title: string; icon: IconName }[];
-  const [section, setSection] = useState<string>("site");
+  const [section, setSection] = useState(templatePage ? "templates" : "site");
+  useEffect(() => {
+    setSection((current) =>
+      templatePage ? "templates" : current === "templates" ? "site" : current,
+    );
+  }, [templatePage]);
+  const chooseSection = (next: string) => {
+    setSection(next);
+    if ((next === "templates") !== templatePage) {
+      navigate(
+        next === "templates"
+          ? "/config/system/subscribe-template"
+          : "/settings",
+      );
+    }
+  };
   const [policy, setPolicy] = useState<ResetPolicy>(
       config.reset_traffic_method ?? "monthly",
     ),
@@ -85,12 +108,10 @@ function SettingsForm({
       await api.post(ADMIN + "/config/save", {
         site_name: String(form.get("site_name")).trim(),
         logo: String(form.get("logo") ?? "").trim(),
-        telegram_url: String(form.get("telegram_url") ?? "").trim(),
         site: {
           subscribe_path: String(form.get("subscribe_path") ?? "").trim(),
         },
         registration_open: form.get("registration_open") === "on",
-        email_verify_required: form.get("email_verify_required") === "on",
         reset_traffic_method: policy,
         server_push_interval: Number(form.get("server_push_interval")),
         server_pull_interval: Number(form.get("server_pull_interval")),
@@ -114,7 +135,7 @@ function SettingsForm({
           className="admin-settings-select"
           aria-label="系统设置分类"
           value={section}
-          onChange={(event) => setSection(event.target.value)}
+          onChange={(event) => chooseSection(event.target.value)}
         >
           {sections.map((item) => (
             <option key={item.id} value={item.id}>
@@ -129,7 +150,7 @@ function SettingsForm({
               type="button"
               aria-pressed={section === item.id}
               aria-controls={`settings-${item.id}`}
-              onClick={() => setSection(item.id)}
+              onClick={() => chooseSection(item.id)}
             >
               <Icon name={item.icon} size={18} />
               {item.title}
@@ -139,6 +160,7 @@ function SettingsForm({
       </aside>
       <form
         className="admin-settings-form"
+        hidden={section === "telegram" || section === "templates"}
         onSubmit={(event) => {
           void save(event);
         }}
@@ -150,10 +172,7 @@ function SettingsForm({
           data-settings-section="site"
           hidden={section !== "site"}
         >
-          <Panel
-            title="站点设置"
-            description="配置站点名称、Logo 和 Telegram 讨论组。"
-          >
+          <Panel title="站点设置" description="配置站点名称和 Logo。">
             <div className="stack">
               <Field label="站点名称">
                 <Input
@@ -176,18 +195,6 @@ function SettingsForm({
                   placeholder="https://example.com/logo.png"
                 />
               </Field>
-              <Field
-                label="Telegram 讨论组"
-                hint="填写群组链接，用户可从首页加入。留空隐藏入口。"
-              >
-                <Input
-                  type="url"
-                  name="telegram_url"
-                  maxLength={2048}
-                  defaultValue={config.telegram_url}
-                  placeholder="https://t.me/your_group"
-                />
-              </Field>
             </div>
           </Panel>
         </section>
@@ -196,7 +203,7 @@ function SettingsForm({
           data-settings-section="security"
           hidden={section !== "security"}
         >
-          <Panel title="安全设置" description="配置用户注册与邮箱验证规则。">
+          <Panel title="安全设置">
             <div className="stack">
               <label className="checkbox">
                 <input
@@ -208,19 +215,6 @@ function SettingsForm({
               </label>
               <label className="checkbox">
                 <input
-                  name="email_verify_required"
-                  type="checkbox"
-                  defaultChecked={config.email_verify_required}
-                />
-                注册必须验证邮箱
-              </label>
-              {!config.mail_available && (
-                <Alert kind="info">
-                  尚未配置邮件服务，启用邮箱验证后用户将无法完成注册。
-                </Alert>
-              )}
-              <label className="checkbox">
-                <input
                   type="checkbox"
                   checked={restrictDomains}
                   onChange={(event) => setRestrictDomains(event.target.checked)}
@@ -229,7 +223,7 @@ function SettingsForm({
               </label>
               <Field
                 label="允许注册的邮箱域名"
-                hint="每行一个完整域名，例如 gmail.com。不含 @、通配符或网址；忽略大小写，不自动包含子域名。关闭限制后保留名单。"
+                hint="每行一个完整域名，例如 gmail.com。"
               >
                 <textarea
                   name="email_whitelist_suffix"
@@ -341,18 +335,34 @@ function SettingsForm({
           </Button>
         </div>
       </form>
+      {section === "templates" && (
+        <section className="admin-settings-form" id="settings-templates">
+          <SubscriptionTemplatesPage />
+        </section>
+      )}
+      {section === "telegram" && (
+        <section className="admin-settings-form" id="settings-telegram">
+          <TelegramSettings />
+        </section>
+      )}
     </div>
   );
 }
 
-export function SettingsPage() {
+export function SettingsPage({
+  templatePage,
+  navigate,
+}: {
+  templatePage: boolean;
+  navigate: (to: string) => void;
+}) {
   const query = useQuery<AdminConfig>(ADMIN + "/config/fetch");
   const [saved, setSaved] = useState(false);
   return (
     <>
       <PageHeader
         title="系统设置"
-        description="管理站点信息、注册规则、流量重置与节点同步间隔。"
+        description="管理系统核心配置，包括站点、安全、订阅、节点同步和 Telegram 通知等设置。"
       />
       {saved && (
         <div className="section-gap">
@@ -366,6 +376,8 @@ export function SettingsPage() {
       >
         {query.data && (
           <SettingsForm
+            templatePage={templatePage}
+            navigate={navigate}
             config={query.data}
             onSaved={() => {
               setSaved(true);

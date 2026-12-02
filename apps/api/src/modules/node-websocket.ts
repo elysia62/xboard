@@ -92,9 +92,7 @@ nodeWebSocketRoutes.get("/ws", async (c) => {
       await touchMachine(c.env, machine);
       return result;
     }
-    if (!/^[1-9]\d*$/.test(nodeId ?? ""))
-      throw new ApiError(403, "节点鉴权失败");
-    return [await authenticateNode(c.env, Number(nodeId), token)];
+    return [await authenticateNode(c.env, nodeId, token)];
   }
   const initial = await authorizedNodes();
   if (connections >= 128)
@@ -273,6 +271,8 @@ nodeWebSocketRoutes.get("/ws", async (c) => {
       const message = frame.parse(JSON.parse(text));
       // Every incoming message revalidates current credentials and machine membership.
       const nodes = await authorizedNodes();
+      if (machineId === undefined && nodes[0]!.id !== initial[0]!.id)
+        throw new ApiError(403, "节点标识已指向其他节点");
       if (message.event === "pong" || message.event === "request.sync") {
         lastPong = Date.now();
         await sync(nodes, message.event === "request.sync");

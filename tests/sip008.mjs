@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { A, U, harness } from "./harness.mjs";
+import { A, U, harness, nodeEditInput } from "./harness.mjs";
 import {
   initSync,
   generate_subscription,
@@ -32,10 +32,7 @@ const create = async (name, fields = {}) => {
 const update = async (id, fields) => {
   const n = (await list()).find((n) => n.id === id);
   await h.api(base + "/save", 1, {
-    ...n,
-    show: !!n.show,
-    enabled: !!n.enabled,
-    rate_time_enable: !!n.rate_time_enable,
+    ...nodeEditInput(n),
     ...fields,
     request_id: randomUUID(),
   });

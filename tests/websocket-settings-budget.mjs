@@ -1,10 +1,10 @@
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Miniflare } from "miniflare";
-import { statements } from "./sql.mjs";
+import { installSchema } from "./sql.mjs";
 import { seedSite } from "./site-fixture.mjs";
 
 const build = fileURLToPath(new URL("../build/worker/", import.meta.url));
@@ -146,25 +146,14 @@ async function connect(label) {
 }
 try {
   const db = await mf.getD1Database("DB");
-  const directory = new URL(
-    "../packages/database/migrations/",
-    import.meta.url,
-  );
-  for (const name of (await readdir(directory))
-    .filter((name) => name.endsWith(".sql"))
-    .sort())
-    await db.batch(
-      statements(await readFile(new URL(name, directory), "utf8")).map((sql) =>
-        db.prepare(sql),
-      ),
-    );
+  await installSchema(db);
   await seedSite(db);
   const run = (sql, ...values) =>
     db
       .prepare(sql)
       .bind(...values)
       .run();
-  await run("INSERT INTO v2_server_group(id,name) VALUES(1,'Settings budget')");
+  await run("INSERT INTO v2_server_group(id,name) VALUES(1,'Settings-budget')");
   await run(
     "INSERT INTO v2_server_machine(id,name,token_hash) VALUES(1,'Settings machine',?)",
     createHash("sha256").update(token).digest("hex"),

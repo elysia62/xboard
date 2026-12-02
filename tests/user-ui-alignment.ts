@@ -33,6 +33,87 @@ const notices = [
   },
 ];
 const tg = "https://t.me/xboard_fixture_group";
+const nodeHints = ["五分钟内节点在线情况", "使用的流量将乘以倍率进行扣除"];
+const qrLabels = ["自动", "全部", "Anytls", "Vless", "Hy2"];
+
+async function checkQrLabels(page: Page, upstream = false) {
+  await expect(page.getByText("选择协议:", { exact: true })).toBeVisible();
+  const labels = page.locator(
+    upstream ? ".n-modal .n-checkbox__label" : ".user-qr-protocols button",
+  );
+  await expect(labels).toHaveText(qrLabels);
+  await expect(
+    page.getByText("使用支持扫码的客户端进行订阅", { exact: true }),
+  ).toBeVisible();
+  const panel = page
+    .locator(upstream ? ".n-modal:visible" : ".user-qr-content")
+    .filter({ has: page.getByText("选择协议:", { exact: true }) });
+  await expect(panel).toHaveCount(1);
+  await expect(panel.getByText("复制订阅地址", { exact: true })).toHaveCount(0);
+}
+
+async function checkTelegramGuide(
+  page: Page,
+  expectedOrigin: string,
+  upstream = false,
+) {
+  await page.getByRole("button", { name: "立即开始", exact: true }).click();
+  for (const line of ["第一步", "第二步", "向机器人发送您的"])
+    await expect(page.getByText(line, { exact: true })).toBeVisible();
+  const bot = page.getByRole("link", { name: "@examplePanelBot", exact: true });
+  await expect(bot).toHaveAttribute("href", "https://t.me/examplePanelBot");
+  await expect(
+    page.getByText("打开 Telegram 搜索", { exact: false }),
+  ).toBeVisible();
+  const command = page.locator(
+    upstream ? ".n-modal:visible code" : ".user-binding-command",
+  );
+  await expect(command).toContainText(
+    "/bind " + expectedOrigin + "/feed-custom/",
+  );
+  if (!upstream) {
+    await command.click();
+    assert.equal(
+      await page.evaluate(() => navigator.clipboard.readText()),
+      await command.innerText(),
+    );
+  }
+  const width = page.viewportSize()!.width;
+  await screenshot(
+    page,
+    (upstream ? "upstream" : "local") + "-telegram-guide-" + width,
+  );
+  await page.getByRole("button", { name: "我知道了", exact: true }).click();
+}
+
+async function checkNodeHints(page: Page, mobile: boolean, upstream = false) {
+  for (const [i, text] of nodeHints.entries()) {
+    const trigger = upstream
+      ? page.locator(".n-list__header svg").nth(i)
+      : page.getByRole("button", { name: text, exact: true });
+    if (mobile && !upstream) await trigger.tap();
+    else await trigger.hover();
+    const hint = page.getByText(text, { exact: true });
+    await expect(hint).toBeVisible();
+    const body = upstream
+      ? page.locator(".n-popover:visible")
+      : page.getByRole("tooltip");
+    const bubble = (await body.boundingBox())!;
+    const anchor = (await trigger.boundingBox())!;
+    assert.ok(
+      bubble.y >= anchor.y + anchor.height,
+      "Node help opens below the column",
+    );
+    assert.ok(
+      bubble.x >= 0 && bubble.x + bubble.width <= page.viewportSize()!.width,
+      "Node help fits screen",
+    );
+    if (mobile && !upstream)
+      await page.getByText("香港 01", { exact: true }).tap();
+    else await page.mouse.move(2, 2);
+    await expect(hint).toBeHidden();
+  }
+}
 async function noOverflow(page: Page) {
   await expect
     .poll(() =>
@@ -240,9 +321,10 @@ try {
     4 * 1024 ** 3,
   );
   await h.run(
-    "INSERT INTO v2_settings(key,value) VALUES('telegram_url',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-    JSON.stringify(tg),
+    "INSERT INTO telegram_config(id,bot_enable,discuss_link) VALUES(1,1,?)",
+    tg,
   );
+  await h.run("UPDATE telegram_config SET bot_username='examplePanelBot'");
   for (const notice of notices)
     await h.api(A + "/notice/save", 1, { ...notice, show: true });
   await h.run(
@@ -270,13 +352,33 @@ try {
     rate_bps: 15000,
     protocol_settings: { tls: { enabled: true } },
   });
+  await h.api(A + "/server/manage/save", 1, {
+    name: "新加坡 03",
+    type: "anytls",
+    host: "sg.example.test",
+    port: 443,
+    server_port: 443,
+    group_ids: [1],
+    protocol_settings: { tls: { enabled: true } },
+  });
+  const nodeList = await h.api(A + "/server/manage/getNodes?all=1", 1);
+  const hkNode = nodeList.find(
+    (node: { name: string }) => node.name === "香港 01",
+  );
+  const jpNode = nodeList.find(
+    (node: { name: string }) => node.name === "日本 02",
+  );
+  assert.ok(hkNode && jpNode);
   await h.run(
-    "INSERT INTO node_status(node_id,last_seen_at) VALUES(1,?),(2,?)",
+    "INSERT INTO node_status(node_id,last_seen_at) VALUES(?,?),(?,?)",
+    hkNode.id,
     now(),
+    jpNode.id,
     now() - 1000,
   );
   await h.run(
-    "INSERT INTO user_traffic_daily(user_id,node_id,day,rate_bps,raw_u,raw_d,u,d) VALUES(2,1,?,15000,1048576,4194304,1572864,6291456)",
+    "INSERT INTO user_traffic_daily(user_id,node_id,day,rate_bps,raw_u,raw_d,u,d) VALUES(2,?,?,15000,1048576,4194304,1572864,6291456)",
+    hkNode.id,
     Math.floor(now() / 86400) * 86400,
   );
   server = await serveWorker({
@@ -433,6 +535,7 @@ try {
     .getByRole("button", { name: "扫描二维码订阅", exact: true })
     .click();
   await expect.poll(() => decodedCanvas(page)).toBe(issued);
+  await checkQrLabels(page);
   await screenshot(page, "local-qr-desktop");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "切换深色模式", exact: true }).click();
@@ -484,6 +587,7 @@ try {
     jp.getByRole("cell", { name: "离线", exact: true }),
   ).toBeVisible();
   await expect(jp).toContainText("1.5 x");
+  await checkNodeHints(page, false);
   await screenshot(page, "local-nodes-desktop");
   await nav(page, "个人中心");
   await expect(
@@ -507,6 +611,7 @@ try {
     await page.locator(".user-account-security").getAttribute("open"),
     null,
   );
+  await checkTelegramGuide(page, new URL(issued).origin);
   await screenshot(page, "local-profile-desktop");
   innerMeasurements.local!["profile-1440"] = await measureInnerPage(
     page,
@@ -587,6 +692,7 @@ try {
   ]) {
     await nav(page, name!);
     await expect(page.locator(".sidebar")).toHaveAttribute("inert", "");
+    if (file === "nodes") await checkNodeHints(page, true);
     await screenshot(page, `local-${file}-mobile`);
     if (["profile", "knowledge", "traffic"].includes(file!))
       innerMeasurements.local![file + "-390"] = await measureInnerPage(
@@ -637,6 +743,7 @@ try {
     .getByRole("button", { name: "扫描二维码订阅", exact: true })
     .click();
   await expect.poll(() => decodedCanvas(page)).toBe(issued);
+  await checkQrLabels(page);
   await screenshot(page, "local-qr-mobile");
   await page.keyboard.press("Escape");
   await h.run("UPDATE v2_notice SET show=0");
@@ -644,6 +751,11 @@ try {
   await expect(page.getByText("标准订阅", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "站点公告" })).toHaveCount(0);
   await screenshot(page, "local-dashboard-no-notices-mobile");
+  await expect(page.getByText("Telegram 讨论组", { exact: true })).toHaveCount(
+    0,
+  );
+  await page.goto(server.origin + "/profile");
+  await checkTelegramGuide(page, new URL(issued).origin);
   await context.close();
 
   const upstreamPath = process.env.XBOARD_UPSTREAM_BUNDLE;
@@ -688,6 +800,14 @@ try {
         tags: ["日本"],
         type: "hysteria",
         version: 2,
+      },
+      {
+        id: 3,
+        name: "新加坡 03",
+        is_online: 0,
+        rate: 1,
+        tags: [],
+        type: "anytls",
       },
     ];
     const mockedPaths: string[] = [];
@@ -736,6 +856,8 @@ try {
             subscribe_url:
               "http://upstream.test/feed-custom/disposable-reference-token",
           };
+        else if (url.pathname.endsWith("/telegram/getBotInfo"))
+          data = { username: "examplePanelBot" };
         else if (url.pathname.endsWith("/user/notice/fetch"))
           data = upstreamNotices;
         else if (url.pathname.endsWith("/user/getStat")) data = [0, 0, 0];
@@ -755,7 +877,7 @@ try {
             },
           ];
         else if (url.pathname.endsWith("/comm/config"))
-          data = { telegram_discuss_link: tg, is_telegram: 0 };
+          data = { telegram_discuss_link: tg, is_telegram: 1 };
         return route.fulfill({
           contentType: "application/json",
           body: JSON.stringify({ data }),
@@ -831,11 +953,13 @@ try {
     await reference.goto("http://upstream.test/#/node");
     await expect(reference.getByText("香港 01", { exact: true })).toBeVisible();
     await reference.waitForTimeout(400);
+    await checkNodeHints(reference, false, true);
     await screenshot(reference, "upstream-nodes-desktop");
     await reference.setViewportSize({ width: 390, height: 844 });
     await reference.reload();
     await expect(reference.getByText("香港 01", { exact: true })).toBeVisible();
     await reference.waitForTimeout(400);
+    await checkNodeHints(reference, true, true);
     await screenshot(reference, "upstream-nodes-mobile");
     await reference.goto("http://upstream.test/#/dashboard");
     await expect(
@@ -843,6 +967,31 @@ try {
     ).toBeVisible();
     await reference.waitForTimeout(400);
     await screenshot(reference, "upstream-dashboard-mobile");
+    for (const width of [390, 1440]) {
+      await reference.setViewportSize({
+        width,
+        height: width === 390 ? 844 : 1100,
+      });
+      await reference.getByText("一键订阅", { exact: true }).click();
+      await reference.getByText("扫描二维码订阅", { exact: true }).click();
+      await checkQrLabels(reference, true);
+      await reference
+        .getByText("使用支持扫码的客户端进行订阅", { exact: true })
+        .evaluate(async (caption) => {
+          const overlay = caption.closest(".n-modal-container");
+          if (overlay)
+            await Promise.allSettled(
+              overlay
+                .getAnimations({ subtree: true })
+                .map((animation) => animation.finished),
+            );
+        });
+      await screenshot(reference, `upstream-qr-${width}`);
+      await reference.reload();
+      await expect(
+        reference.getByText("标准订阅", { exact: true }),
+      ).toBeVisible();
+    }
     for (const name of [
       "carousel",
       "announcementBadge",
@@ -927,6 +1076,14 @@ try {
           `${pageName} ${name} font size`,
         );
       }
+    }
+    for (const width of [1440, 390]) {
+      await reference.setViewportSize({
+        width,
+        height: width === 390 ? 844 : 1100,
+      });
+      await reference.goto("http://upstream.test/#/profile");
+      await checkTelegramGuide(reference, "http://upstream.test", true);
     }
     measurements.reference = {
       sha256: createHash("sha256").update(source).digest("hex"),

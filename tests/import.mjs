@@ -1,19 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID, generateKeyPairSync, createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import {
-  mkdtemp,
-  readFile,
-  readdir,
-  rm,
-  stat,
-  writeFile,
-} from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
-import { statements } from "./sql.mjs";
+import { installSchema, statements } from "./sql.mjs";
 
 const realityPair = generateKeyPairSync("x25519").privateKey.export({
   format: "jwk",
@@ -60,18 +53,31 @@ const echName = Buffer.from("outer.example.test"),
     "-----BEGIN ECH KEYS-----\n" +
     echKeyData.match(/.{1,64}/g).join("\n") +
     "\n-----END ECH KEYS-----";
+const vlessChain = Array.from({ length: 8 }, (_, index) => {
+  if (index % 2 === 0)
+    return generateKeyPairSync("x25519").privateKey.export({ format: "jwk" });
+  const { pub, priv } = generateKeyPairSync("ml-kem-768").privateKey.export({
+    format: "jwk",
+  });
+  return { x: pub, d: priv };
+});
 const encryptedPair = {
   enabled: true,
-  encryption: `mlkem768x25519plus.native.0rtt.${echPair.x}`,
-  decryption: `mlkem768x25519plus.native.300-600s.${echPair.d}`,
+  encryption: [
+    "mlkem768x25519plus.native.0rtt",
+    "100-35-80",
+    "100-1-5",
+    ...vlessChain.map((key) => key.x),
+  ].join("."),
+  decryption: [
+    "mlkem768x25519plus.native.300-600s",
+    "100-160-320",
+    ...vlessChain.map((key) => key.d),
+  ].join("."),
 };
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const temporary = await mkdtemp(join(tmpdir(), "xboard-import-test-"));
 const persist = join(temporary, "wrangler-state");
-const migrationDirectory = resolve(root, "packages/database/migrations");
-const migrations = (await readdir(migrationDirectory))
-  .filter((v) => v.endsWith(".sql"))
-  .sort();
 const fixturePassword = spawnSync(
   "bun",
   [
@@ -161,6 +167,7 @@ const fixture = {
   servers: [
     {
       id: 21,
+      code: "沪-edge_01",
       type: "vmess",
       name: "VMess WS",
       host: "vmess.example.test",
@@ -329,6 +336,30 @@ try {
     const result = await generate(invalid, ["--allow-unmapped"], false);
     assert.ok(result.report.issues.some((issue) => issue.severity === "error"));
   }
+  for (const name of ["X", "旧 组", " 不允许", "界".repeat(51)]) {
+    const invalid = structuredClone(fixture);
+    invalid.groups[0].name = name;
+    const rejected = await generate(invalid, ["--allow-unmapped"], false);
+    assert.ok(
+      rejected.report.issues.some((issue) =>
+        issue.message.includes("$.groups[0].name"),
+      ),
+    );
+    await assert.rejects(stat(join(rejected.out, "import.sql")), {
+      code: "ENOENT",
+    });
+  }
+  const duplicateCode = structuredClone(fixture);
+  duplicateCode.servers.push({ ...duplicateCode.servers[0], id: 27 });
+  const duplicate = await generate(duplicateCode, ["--allow-unmapped"], false);
+  assert.ok(
+    duplicate.report.issues.some((issue) =>
+      issue.message.includes("duplicate code for this protocol"),
+    ),
+  );
+  await assert.rejects(stat(join(duplicate.out, "import.sql")), {
+    code: "ENOENT",
+  });
   const dry = await generate();
   assert.equal(dry.report.apply_status, "dry_run");
   assert.deepEqual(dry.report.node_intervals, {
@@ -373,15 +404,7 @@ try {
   });
   const db = await mf.getD1Database("DB"),
     occupied = await mf.getD1Database("OCCUPIED");
-  async function migrate(target, names) {
-    for (const name of names) {
-      const queries = statements(
-        await readFile(join(migrationDirectory, name), "utf8"),
-      );
-      await target.batch(queries.map((query) => target.prepare(query)));
-    }
-  }
-  await migrate(db, migrations);
+  await installSchema(db);
   assert.doesNotMatch(
     sql,
     /INSERT INTO wallet_ledger|UPDATE v2_user SET invite_user_id/,
@@ -391,7 +414,7 @@ try {
   );
 
   const policyDb = await mf.getD1Database("POLICIES");
-  await migrate(policyDb, migrations);
+  await installSchema(policyDb);
   const policyFixture = structuredClone(fixture);
   policyFixture.default_reset_traffic_method = 4;
   policyFixture.plans = [0, 1, 2, 3, 4, null].map((method, index) => ({
@@ -523,7 +546,7 @@ try {
     assert.ok(!nodeExport.stderr.includes(secret));
   }
   const nodeDb = await mf.getD1Database("NODE_CONFIG");
-  await migrate(nodeDb, migrations);
+  await installSchema(nodeDb);
   await nodeDb.batch(statements(nodeSql).map((sql) => nodeDb.prepare(sql)));
   for (const [id, expected] of [
     [21, singNode],
@@ -611,7 +634,7 @@ try {
   assert.equal(muxExport.report.issues[0].code, "brutal_direction");
   assert.equal(muxExport.report.issues[0].severity, "warning");
   const muxDb = await mf.getD1Database("MULTIPLEX");
-  await migrate(muxDb, migrations);
+  await installSchema(muxDb);
   await muxDb.batch(
     statements(await readFile(join(muxExport.out, "import.sql"), "utf8")).map(
       (sql) => muxDb.prepare(sql),
@@ -745,7 +768,7 @@ try {
   );
 
   const protocolDb = await mf.getD1Database("PROTOCOLS");
-  await migrate(protocolDb, migrations);
+  await installSchema(protocolDb);
   for (const type of ["mieru"]) {
     const invalid = structuredClone(fixture);
     invalid.servers[0].type = type;
@@ -792,6 +815,7 @@ try {
   const alias = {
     ...structuredClone(protocolFixture.servers[0]),
     id: 60,
+    code: null,
     parent_id: 21,
     name: "Alias entrance",
     host: "alias.example.test",
@@ -900,6 +924,7 @@ try {
       group_ids: [4],
       protocol_settings: {
         tls: 1,
+        utls: { enabled: true, fingerprint: "qq" },
         network: "httpupgrade",
         network_settings: { host: "front.example.test", path: "/upgrade" },
       },
@@ -1253,6 +1278,12 @@ try {
     },
   });
   assert.equal((await importedTransport(64)).kind, "httpupgrade");
+  const importedQq = await protocolDb
+    .prepare(
+      "SELECT json_extract(protocol_settings,'$.tls.fingerprint') AS fp FROM v2_server WHERE id=64",
+    )
+    .first();
+  assert.equal(importedQq.fp, "qq");
   const importedCrypto = JSON.parse(
     (
       await protocolDb
@@ -1287,6 +1318,12 @@ try {
       p.encryption.decryption = `mlkem768x25519plus.native.300s.${realityPair.d}`;
     },
     (p) => {
+      p.encryption.decryption = [
+        "mlkem768x25519plus.native.300-600s",
+        ...vlessChain.map((key) => key.d).reverse(),
+      ].join(".");
+    },
+    (p) => {
       p.encryption.encryption += "." + realityPair.x;
     },
   ]) {
@@ -1295,7 +1332,7 @@ try {
     await generate(invalid, ["--allow-unmapped"], false);
   }
   console.log(
-    "✓ ECH public/private data and VLESS single-X25519 encryption import atomically; malformed, mismatched or public config file paths reject even with allow-unmapped",
+    "✓ ECH and eight mixed X25519/ML-KEM-768 pairs with independent padding import intact; malformed settings, swapped keys and public config file paths reject atomically",
   );
   assert.deepEqual(await importedTransport(65), {
     kind: "ws",
@@ -1629,10 +1666,13 @@ try {
       ?.reset_policy,
     "never",
   );
-  assert.equal(user.email_verified_at, null);
   assert.equal(
     user.reset_day,
     new Date(fixture.users[0].expired_at * 1000).getUTCDate(),
+  );
+  assert.equal(
+    await db.prepare("SELECT code FROM v2_server WHERE id=21").first("code"),
+    fixture.servers[0].code,
   );
   const plan = await db.prepare("SELECT * FROM v2_plan WHERE id=7").first();
   assert.equal(plan.transfer_enable, 100.5 * 1073741824);
@@ -1674,18 +1714,7 @@ try {
   });
   try {
     const quotaDb = await quotaRuntime.getD1Database("DB");
-    const migrations = new URL(
-      "../packages/database/migrations/",
-      import.meta.url,
-    );
-    for (const file of (await readdir(migrations))
-      .filter((name) => name.endsWith(".sql"))
-      .sort())
-      await quotaDb.batch(
-        statements(await readFile(new URL(file, migrations), "utf8")).map(
-          (sql) => quotaDb.prepare(sql),
-        ),
-      );
+    await installSchema(quotaDb);
     await quotaDb.batch(
       statements(quotaSql).map((sql) => quotaDb.prepare(sql)),
     );
@@ -1764,7 +1793,14 @@ try {
     secret: "never-in-report",
   };
   const warning = await generate(unknown);
-  assert.ok(warning.report.issues.some((v) => v.path.endsWith("telegram_id")));
+  assert.equal(
+    warning.report.issues.some((v) => v.path.endsWith("telegram_id")),
+    false,
+  );
+  assert.match(
+    await readFile(join(warning.out, "import.sql"), "utf8"),
+    /telegram_id/,
+  );
   assert.ok(
     warning.report.issues.some((v) => v.path.endsWith("experimental_feature")),
   );
@@ -1873,7 +1909,7 @@ try {
     "✓ Unsafe bytes/timestamps, missing references, unsupported protocols/hashes and remote writes are rejected; unmapped fields are reported",
   );
 
-  await migrate(occupied, migrations);
+  await installSchema(occupied);
   await occupied.batch([
     occupied.prepare(
       "INSERT INTO v2_server_group(id,name) VALUES(1,'Existing')",

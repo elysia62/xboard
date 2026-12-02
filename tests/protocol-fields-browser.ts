@@ -86,6 +86,7 @@ try {
     };
   });
   assert.equal(metrics.width, 576);
+  assert.equal(metrics.height, 912);
   assert.equal(metrics.titleSize, "18px");
   assert.equal(metrics.titleLineHeight, "28px");
   assert.equal(metrics.inputHeight, 36);
@@ -135,7 +136,8 @@ try {
   await field("连接端口").fill("8443");
   await button("同步到服务端口").click();
   await expect(field("服务端口")).toHaveValue("8443");
-  await field("流量限制（GB）").fill("2.5");
+  await field("流量限制 (GB)").fill("2.5");
+  await field("协议类型").selectOption("vless");
   await field("服务器名称指示(SNI)").fill("tls.example.test");
   await field("TLS 指纹").selectOption("ios");
   await field("传输协议").selectOption("h2");
@@ -166,7 +168,7 @@ try {
   await expect(button("删除标签 专线")).toBeVisible();
   await expect(button("移除权限组 Custom")).toBeVisible();
   await button("移除权限组 Custom").click();
-  await expect(field("流量限制（GB）")).toHaveValue("2.5");
+  await expect(field("流量限制 (GB)")).toHaveValue("2.5");
   await expect(field("HTTP/2 Host 列表")).toHaveValue(
     "one.example.test\ntwo.example.test",
   );
@@ -187,6 +189,7 @@ try {
   await expect(field("TUIC 心跳间隔（秒）")).toHaveValue("23");
   await expect(field("启用 TUIC 0-RTT 握手")).toBeChecked();
   await page.locator('[name="type"]').selectOption("anytls");
+  await field("TLS 指纹").selectOption("qq");
   await field("空闲会话检查间隔（秒）").fill("17");
   await field("空闲会话超时（秒）").fill("41");
   await field("最少保留空闲会话").fill("3");
@@ -225,12 +228,20 @@ try {
   assert.equal(outbound.idle_session_check_interval, "17s");
   assert.equal(outbound.idle_session_timeout, "41s");
   assert.equal(outbound.min_idle_session, 3);
+  assert.equal(outbound.tls.utls.fingerprint, "qq");
   await edit();
+  await expect(field("TLS 指纹")).toHaveValue("qq");
   await expect(field("空闲会话检查间隔（秒）")).toHaveValue("17");
   await expect(field("空闲会话超时（秒）")).toHaveValue("41");
   await expect(field("最少保留空闲会话")).toHaveValue("3");
+  await expect(field("启用 ECH")).toBeDisabled();
   await page.locator('[name="type"]').selectOption("vless");
+  await expect(
+    field("安全性").locator('option[value="reality"]'),
+  ).toBeDisabled();
+  await field("TLS 指纹").selectOption("chrome");
   await field("启用 ECH").check();
+  await expect(field("TLS 指纹").locator('option[value="qq"]')).toBeDisabled();
   await button("生成 ECH 密钥对").click();
   await expect(field("ECH 客户端配置")).toHaveValue(/BEGIN ECH CONFIGS/);
   await button("编辑 ECH 服务端密钥").click();

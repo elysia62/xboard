@@ -4,20 +4,14 @@ import {
   createPrivateKey,
   createPublicKey,
 } from "node:crypto";
-import {
-  mkdir,
-  mkdtemp,
-  open,
-  readFile,
-  readdir,
-  stat,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   emailAddress,
   planInput,
   serverInput,
+  serverGroupName,
   nodeRouteInput,
   rateTimeRanges,
   xhttpExtraSettings,
@@ -26,8 +20,9 @@ import {
   normalizeHysteriaPorts,
   multiplexSettings,
   nodeConfigSettings,
+  VLESS_CONFIG_MAX_LENGTH,
 } from "../packages/contracts/src/index";
-import { apiConfig, quoteSql, root } from "./common";
+import { apiConfig, quoteSql, root, schemaPath } from "./common";
 import {
   initSync,
   normalize_ech_config,
@@ -512,12 +507,12 @@ function serverSettings(
     encryptValue = text(
       encryption.take("encryption") ?? "",
       encryption.path + ".encryption",
-      256,
+      VLESS_CONFIG_MAX_LENGTH,
     ),
     decryptValue = text(
       encryption.take("decryption") ?? "",
       encryption.path + ".decryption",
-      256,
+      VLESS_CONFIG_MAX_LENGTH,
     );
   if (!encryptionEnabled && (encryptValue || decryptValue))
     warn(
@@ -951,7 +946,9 @@ async function main(): Promise<void> {
     emails: new Set<string>(),
     tokens: new Set<string>(),
     uuids: new Set<string>(),
+    telegramIds: new Set<number>(),
     groupNames: new Set<string>(),
+    serverCodes: new Set<string>(),
   };
   function attempt(fn: () => void, path: string): void {
     try {
@@ -986,9 +983,12 @@ async function main(): Promise<void> {
     attempt(() => {
       const r = new Fields(value, `$.groups[${i}]`),
         id = number(r.take("id"), r.path + ".id", 1, 2_147_483_647),
-        name = text(r.take("name"), r.path + ".name", 100);
-      if (!name || unique.groupNames.has(name))
-        fail(r.path + ".name", "empty or duplicate group name");
+        parsedName = serverGroupName.safeParse(r.take("name"));
+      if (!parsedName.success)
+        fail(r.path + ".name", parsedName.error.issues[0]!.message);
+      const name = parsedName.data;
+      if (unique.groupNames.has(name))
+        fail(r.path + ".name", "duplicate group name");
       unique.groupNames.add(name);
       add(
         groups,
@@ -1110,6 +1110,16 @@ async function main(): Promise<void> {
         if (set.has(identity)) fail(r.path, "duplicate email/token/UUID");
         set.add(identity);
       }
+      const telegram = r.take("telegram_id");
+      const telegramId =
+        telegram == null
+          ? null
+          : number(telegram, r.path + ".telegram_id", 1, 2 ** 52 - 1);
+      if (telegramId !== null) {
+        if (unique.telegramIds.has(telegramId))
+          fail(r.path + ".telegram_id", "duplicate Telegram account");
+        unique.telegramIds.add(telegramId);
+      }
       let password = text(r.take("password"), r.path + ".password", 512);
       const algorithm = r.take("password_algo"),
         salt = r.take("password_salt");
@@ -1199,6 +1209,7 @@ async function main(): Promise<void> {
           email,
           uuid,
           token,
+          telegram_id: telegramId,
           password,
           plan_id: plan,
           group_id: group,
@@ -1404,7 +1415,7 @@ async function main(): Promise<void> {
           : number(sourcePort, r.path + ".port", 1, 65535),
         settings = serverSettings(r, type, createdAt, hoppingPorts);
       const parsed = serverInput.parse({
-        id,
+        code: r.take("code"),
         type,
         name: r.take("name"),
         host: r.take("host"),
@@ -1431,9 +1442,17 @@ async function main(): Promise<void> {
         enabled: bool(r.take("enabled"), r.path + ".enabled", true),
         sort: number(r.take("sort") ?? 0, r.path + ".sort"),
       });
+      const code = parsed.code || null;
+      if (code !== null) {
+        const key = JSON.stringify([parsed.type, code]);
+        if (unique.serverCodes.has(key))
+          fail(r.path + ".code", "duplicate code for this protocol");
+        unique.serverCodes.add(key);
+      }
       add(
         servers,
         {
+          code,
           name: parsed.name,
           type: parsed.type,
           host: parsed.host,
@@ -1511,19 +1530,11 @@ async function main(): Promise<void> {
       }, `$.servers[id=${nodeId}]`);
   const sql: string[] = [],
     names = new Set<string>();
-  for (const file of (
-    await readdir(resolve(root, "packages/database/migrations"))
-  )
-    .filter((s) => s.endsWith(".sql"))
-    .sort())
-    for (const match of (
-      await readFile(
-        resolve(root, "packages/database/migrations", file),
-        "utf8",
-      )
-    ).matchAll(/CREATE TABLE\s+(\w+)\s*\(/g))
-      names.add(match[1]!);
+  const schema = await readFile(schemaPath, "utf8");
+  for (const match of schema.matchAll(/CREATE TABLE\s+(\w+)\s*\(/g))
+    names.add(match[1]!);
   names.delete("v2_settings");
+  names.delete("telegram_config");
   names.delete("revisions");
   names.delete("job_state");
   names.delete("job_runs");

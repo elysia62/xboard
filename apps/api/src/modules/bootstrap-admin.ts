@@ -50,8 +50,8 @@ export async function bootstrapAdministrator(
   await d.batch([
     // Recheck inside the transaction: simultaneous first logins create at most one admin.
     d.statement(
-      `INSERT INTO v2_user(email,password,uuid,token,is_admin,email_verified_at)
-      SELECT ?,?,?,?,1,unixepoch()
+      `INSERT INTO v2_user(email,password,uuid,token,is_admin)
+      SELECT ?,?,?,?,1
       WHERE NOT EXISTS(SELECT 1 FROM v2_user WHERE is_admin=1)
         AND NOT EXISTS(SELECT 1 FROM v2_user WHERE email=?)
         AND NOT EXISTS(SELECT 1 FROM audit_log WHERE action='system.bootstrap_admin')`,

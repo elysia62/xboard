@@ -2,6 +2,8 @@
 
 `scripts/import-xboard.ts` 将约定 JSON 转换成参数已转义的原子 D1 SQL。默认仅预检和生成文件；只允许显式 `--apply --local` 写入业务空库，不直接执行 MySQL dump，不支持自动远端导入。
 
+权限组名称与管理端一致，使用 2–50 个英文字母、数字、汉字（U+4E00–U+9FA5）、下划线或连字符。节点可导入文本标识 `code`，同一协议中重复的标识会导致导入失败。
+
 ## 导出合同
 
 ```json
@@ -41,9 +43,11 @@
 
 最大文件 25 MiB、主实体总数 50000。字段未知会生成不含原始值的 unmapped_field 提示，应用前需要审阅。bcrypt 与受限资源参数的 Argon2id 可直接验证；其他密码需要 `--allow-password-reset`，导入随机不可登录哈希，并要求邮箱恢复。
 
+用户导入保留有效的 Telegram 绑定 ID，多个用户引用同一 Telegram ID 会报告冲突。
+
 节点导入支持 VLESS、VMess、Trojan、Shadowsocks AEAD/SS2022 AES、Hysteria2、TUIC 5、AnyTLS（含 padding_scheme）、Naive、SOCKS5、HTTP/HTTPS；保留当前 Xboard 的 v2ray/hysteria 类型映射和受支持传输参数。Reality 校验私钥与公钥配对，TUIC 保留拥塞控制与 UDP 模式，HTTP TLS 保留独立 SNI。Mieru 及其 `mieru`、`traffic_pattern` 字段直接拒绝；`--allow-unmapped` 不能绕过该限制。固定认证覆盖、非空自定义 path/headers、UDP-over-TCP 或不支持的动态端口不能静默丢弃。Hy2 的上游范围 `port` 与显式顶层 `ports` 支持转换为公网跳跃集合，范围 `port` 取最小端口作为本地单端口，实际 `server_port` 独立保留；其它协议仍拒绝动态端口。范围冲突和非法间隔即使 `--allow-unmapped` 也失败，详见 [Hysteria 2 端口跳跃](hysteria2-hopping.md)。机器 token 与绑定不从源站导入。节点 `transfer_enable` 为字节上限（0/null/省略表示不限），`u`、`d` 为原始累计字节数；配额与当前计数同时保留。别名配额须与父节点一致，非零别名计数需先人工归并到父节点，不自动重复累加。
 
-`network` 支持 tcp/ws/grpc/httpupgrade/xhttp，XHTTP 仅 VLESS；`network_settings` 的 path/host/serviceName/mode 映射到显式传输合同。WebSocket 的 `?ed=2048`（包括编码键）或 `maxEarlyData` / `max_early_data` 转成 0–4096 的 `max_early_data`，启用时只接受 Sec-WebSocket-Protocol。原路径中的其它查询参数和编码保持原样；含查询参数的 WS 不下发到 Sing-box，含查询参数的 XHTTP 不下发到 Mihomo。HTTPUpgrade 的不同节点端和客户端对查询参数解释不一致，因此拒绝含 `?` 或 `%` 的路径。两处 Early Data 值不一致、大小越界、不同 Host 来源冲突或顶层非 Host 自定义请求头都会拒绝。XHTTP `network_settings.extra` 支持对象或 JSON 字符串，严格映射到 `transport.extra`；受支持的请求头应放在 `extra.headers`。填充/POST 范围与 XMUX 的整数输入会规范为字符串，独立下载的地址、端口、TLS 与路径必须明确。未知字段、递归下载、服务端私钥、非法范围和冲突选项即使指定 `--allow-unmapped` 也会失败，避免丢掉影响连接的配置；完整字段见 [XHTTP 高级配置](xhttp-advanced.md)。具体支持矩阵见 [传输兼容](transports.md)。
+`network` 支持 tcp、ws、grpc、httpupgrade、h2 和 xhttp。VMess、VLESS、Trojan 可使用 XHTTP。H2 需要支持该传输的 Sing-box 节点内核，导入时保留 Host 数组。`network_settings` 的 path、host、serviceName 和 mode 映射到对应传输字段。WebSocket 的 `?ed=2048`（包括编码键）或 `maxEarlyData` / `max_early_data` 转成 0–4096 的 `max_early_data`，启用时只接受 Sec-WebSocket-Protocol。原路径中的其它查询参数和编码保持原样；含查询参数的 WS 不下发到 Sing-box，含查询参数的 XHTTP 不下发到 Mihomo。HTTPUpgrade 的不同节点端和客户端对查询参数解释不一致，因此拒绝含 `?` 或 `%` 的路径。两处 Early Data 值不一致、大小越界、不同 Host 来源冲突或顶层非 Host 自定义请求头都会拒绝。XHTTP `network_settings.extra` 支持对象或 JSON 字符串，严格映射到 `transport.extra`；受支持的请求头应放在 `extra.headers`。填充/POST 范围与 XMUX 的整数输入会规范为字符串，独立下载的地址、端口、TLS 与路径必须明确。未知字段、递归下载、服务端私钥、非法范围和冲突选项即使指定 `--allow-unmapped` 也会失败，避免丢掉影响连接的配置；完整字段见 [XHTTP 高级配置](xhttp-advanced.md)。具体支持矩阵见 [传输兼容](transports.md)。
 
 ## 节点运营配置
 
@@ -71,7 +75,7 @@ bun run import:xboard --input /secure/export.json --out /secure/import-apply \
 
 ## 全新目标数据库
 
-本项目尚未发布，不维护旧开发版本的数据库升级链。当前基线只有 `0001_schema.sql` 与 `0002_invariants.sql`，不建立订单、钱包、邀请、工单、附件或可编辑邮件模板，也没有旧表冻结触发器。导入目标必须完整应用当前基线，并且所有业务表为空；`v2_settings`、`revisions` 和任务扫描/租约元数据可有初始值。
+本项目尚未发布，不维护旧开发版本的数据库升级链。当前基线由 [0001_schema.sql](../packages/database/migrations/0001_schema.sql) 定义，不建立订单、钱包、邀请、工单、附件或可编辑邮件模板，也没有旧表冻结触发器。导入目标必须完整应用当前基线，并且所有业务表为空；`v2_settings`、`revisions` 和任务扫描/租约元数据可有初始值。
 
 已有早期本地开发目录不自动清空，也不适用于此基线。保留原目录，另用 `--persist-to` 指向新的目录验证；不要把源 Xboard 库或旧开发库当作导入目标。源站完整备份仍应保留，被排除的商业或工单记录只留在源备份，不写入本产品。
 
@@ -81,7 +85,7 @@ bun run import:xboard --input /secure/export.json --out /secure/import-apply \
 
 导入映射上游 `tls_settings.ech`（AnyTLS 为 `tls.ech`）的 enabled/config/query_server_name/key，私钥单独保存为 `ech_private_key`。静态 ECHConfigList 可输入 PEM 或标准 Base64；Rust 规范化为 PEM 并验证 ECH KEYS 中的 X25519 公私钥与配置逐项匹配。仅支持 VMess/VLESS/Trojan/AnyTLS 的验证证书 TLS。文件路径不能复制到 Workers，非空 key_path/config_path 会直接拒绝，即使指定 `--allow-unmapped`。DNS 模式不在导入期间访问域名，运行时还需要对应订阅模板提供解析器。
 
-VLESS `encryption` 对象按上游保留 enabled/encryption/decryption。当前支持单个 X25519 认证密钥的 `mlkem768x25519plus` 配置，Rust 检查 appearance、票据范围和公私钥配对；自定义填充、多个认证密钥和 ML-KEM 认证密钥明确拒绝。未启用但仍残留的配置会报告 inactive_setting，且不进入新记录。详见 [高级 TLS 与加密](advanced-tls.md)。导入命令使用构建后的共享 WASM，请先执行 `bun run build`。
+VLESS `encryption` 对象保留 enabled/encryption/decryption。导入支持 `mlkem768x25519plus` 的 1–8 对有序 X25519、ML-KEM-768 或混合认证密钥和两端独立设置的填充。Rust 校验外观、票据范围和每个位置的公私钥，任一错配都会中止整次导入。关闭加密时残留的参数会报告 `inactive_setting`。导入前执行 `bun run build` 生成共享 WASM。[高级 TLS 与加密](advanced-tls.md)
 
 ## 自定义节点配置
 

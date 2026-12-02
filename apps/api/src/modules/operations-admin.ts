@@ -8,20 +8,7 @@ export const operationsAdminRoutes = new Hono<AppEnv>();
 operationsAdminRoutes.get("/system/status", async (c) => {
   const operations = await operationsStatus(c.env);
   return c.json({
-    data: {
-      database: "ok",
-      mail_configured: Boolean(
-        c.env.ENVIRONMENT === "development" ||
-        (c.env.MAIL_FROM && c.env.RESEND_API_KEY),
-      ),
-      ...Object.fromEntries(
-        ["pending_mail", "failed_mail"].map((key) => [
-          key,
-          operations.backlog[key as keyof typeof operations.backlog].count,
-        ]),
-      ),
-      ...operations,
-    },
+    data: { database: "ok", ...operations },
   });
 });
 operationsAdminRoutes.post("/system/jobs/run", async (c) => {

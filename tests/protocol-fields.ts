@@ -111,6 +111,26 @@ try {
   ])
     await save("Rejected H2", "vmess", { ...h2, ...patch }, 422);
 
+  const qqName = "QQ TLS fingerprint";
+  await save(qqName, "vless", {
+    tls: { enabled: true, server_name: "qq.example.test", fingerprint: "qq" },
+  });
+  const qqClash = await (await subscribe(qqName, "clash")).json();
+  assert.equal(qqClash.proxies[0]["client-fingerprint"], "qq");
+  const qqSing = await (await subscribe(qqName, "sing_box")).json();
+  assert.equal(
+    qqSing.outbounds.find((item) => item.type === "vless").tls.utls.fingerprint,
+    "qq",
+  );
+  const qqUri = Buffer.from(
+    await (await subscribe(qqName, "base64")).text(),
+    "base64",
+  )
+    .toString()
+    .trim();
+  assert.equal(new URL(qqUri).searchParams.get("fp"), "qq");
+  await subscribe(qqName, "surge", 422);
+
   await save("AES192", "shadowsocks", {
     cipher: "aes-192-gcm",
     node: { kernel_type: "singbox" },

@@ -10,7 +10,6 @@ import {
   type NavItem,
 } from "@xboard/ui";
 import { Dashboard } from "./pages/Dashboard";
-import { Subscription } from "./pages/Subscription";
 import { Knowledge } from "./pages/Knowledge";
 import { Traffic } from "./pages/Traffic";
 import { Nodes } from "./pages/Nodes";
@@ -51,19 +50,10 @@ export function App() {
       />
     );
   const user = session.user,
-    currentPath =
-      path === "/subscription" || nav.some((item) => item.path === path)
-        ? path
-        : "/";
+    currentPath = nav.some((item) => item.path === path) ? path : "/";
   const content =
     currentPath === "/renewal" ? (
       <Renewal user={user} onChange={session.refresh} />
-    ) : currentPath === "/subscription" ? (
-      <Subscription
-        user={user}
-        onChange={session.refresh}
-        navigate={navigate}
-      />
     ) : currentPath === "/node" ? (
       <Nodes />
     ) : currentPath === "/traffic" ? (

@@ -1,4 +1,5 @@
 export type * from "./node-telemetry";
+export type { TelegramConfig, TelegramUserConfig } from "@xboard/contracts";
 export type { UserNodeStatus } from "@xboard/contracts";
 import type {
   User,
@@ -119,6 +120,7 @@ export interface AdminTrafficResetEvent extends TrafficResetEvent {
   note: string | null;
 }
 export interface UserProfile extends User {
+  telegram_id: number | null;
   next_reset_at: number | null;
   reset_traffic_method: ResetPolicy;
   reset_day?: number;
@@ -129,10 +131,7 @@ export interface UserProfile extends User {
 export interface SiteConfig {
   site_name: string;
   logo: string;
-  telegram_url: string;
   registration_open: boolean;
-  email_verify_required?: boolean;
-  mail_available?: boolean;
   email_whitelist_enable?: boolean;
   email_whitelist_suffix?: string[];
 }
@@ -292,6 +291,10 @@ export interface Group {
   id: number;
   name: string;
 }
+export interface GroupDetail extends Group {
+  users_count: number;
+  server_count: number;
+}
 
 export interface AdminPlan extends Plan {
   group_id: number;
@@ -309,6 +312,7 @@ export interface Shadowsocks2022Key {
   server_key: string;
 }
 export interface AdminNode {
+  code: string | null;
   online: number;
   transfer_enable: number;
   id: number;
@@ -376,16 +380,9 @@ export interface KnowledgeArticle {
   show?: number | boolean;
   sort?: number;
 }
-export interface EmailStatus {
-  email: string;
-  verified: boolean;
-  verification_required: boolean;
-  mail_available: boolean;
-}
-
 export type { User, Plan, Notice, SubscriptionNode };
 
-export type ScheduledJobName = "traffic_reset" | "cleanup" | "mail";
+export type ScheduledJobName = "traffic_reset" | "cleanup";
 export interface ScheduledJobState {
   job: ScheduledJobName;
   status:
@@ -409,9 +406,6 @@ export interface JobRunResult {
   error_code: string | null;
 }
 export interface SystemStatus {
-  pending_mail: number;
-  failed_mail: number;
-  mail_configured: boolean;
   server_time: number;
   jobs: ScheduledJobState[];
   backlog: Record<string, { count: number; capped: boolean }>;

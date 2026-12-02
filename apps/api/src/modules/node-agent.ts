@@ -1,6 +1,12 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { onlinePayload, safeInt, sip003Options } from "@xboard/contracts";
+import {
+  onlinePayload,
+  safeInt,
+  serverCode,
+  sip003Options,
+  id,
+} from "@xboard/contracts";
 import type { AppEnv, Env, NodeContext } from "../env";
 import { machineGuard } from "./machines";
 import { readProtocolSettings } from "../lib/node-protocol";
@@ -20,22 +26,33 @@ export const nodeRoutes = new Hono<AppEnv>();
 export type AuthenticatedNode = NodeContext & { last_seen_at: number | null };
 export async function authenticateNode(
   env: Env,
-  id: number,
+  identifier: unknown,
   token: string,
+  protocol?: string,
 ): Promise<AuthenticatedNode> {
   if (
-    !Number.isInteger(id) ||
-    id < 1 ||
-    id > 2147483647 ||
     token.length < 16 ||
-    token.length > 256
+    token.length > 256 ||
+    (typeof identifier !== "string" && !id.safeParse(identifier).success)
   )
     throw new ApiError(403, "节点鉴权失败");
+  const code = serverCode.safeParse(String(identifier));
+  if (!code.success || !code.data) throw new ApiError(403, "节点鉴权失败");
+  const numericId = /^\d+$/.test(code.data) ? Number(code.data) : 0;
+  // Scope each lookup to live rows so SQLite can use the partial code index.
   const node = await db(env).first<AuthenticatedNode>(
-    "SELECT s.*,n.last_seen_at FROM v2_server s LEFT JOIN node_status n ON n.node_id=s.id WHERE s.id=? AND s.enabled=1 AND s.deleted_at IS NULL AND s.parent_id IS NULL",
-    [id],
+    `SELECT s.*,n.last_seen_at FROM v2_server s LEFT JOIN node_status n ON n.node_id=s.id
+      WHERE (s.code=? AND s.deleted_at IS NULL) OR (s.id=? AND s.deleted_at IS NULL)
+      ORDER BY s.type=? DESC, s.code=? DESC, s.id LIMIT 1`,
+    [
+      code.data,
+      numericId > 0 && numericId <= 2147483647 ? numericId : null,
+      protocol ?? "",
+      code.data,
+    ],
   );
-  if (!node) throw new ApiError(403, "节点鉴权失败");
+  if (!node || !node.enabled || node.parent_id !== null)
+    throw new ApiError(403, "节点鉴权失败");
   const supplied = await digest(token),
     expected = node.token_hash ?? (await digest(env.NODE_TOKEN ?? ""));
   if (
@@ -43,6 +60,8 @@ export async function authenticateNode(
     (!node.token_hash && !env.NODE_TOKEN)
   )
     throw new ApiError(403, "节点鉴权失败");
+  if (protocol && node.type !== protocol)
+    throw new ApiError(422, "节点协议不匹配");
   return node;
 }
 export async function touchNode(
@@ -70,17 +89,16 @@ nodeRoutes.use("*", async (c, next) => {
       "机器模式请使用 V2 节点接口",
       "machine_auth_failed",
     );
+  const type = c.req.query("node_type"),
+    aliases: Record<string, string> = { v2ray: "vmess", hysteria: "hysteria2" };
   const node = await authenticateNode(
     c.env,
-    Number(c.req.query("node_id")),
+    c.req.query("node_id"),
     c.req.header("authorization")?.replace(/^Bearer\s+/i, "") ??
       c.req.query("token") ??
       "",
+    type && type !== "v2node" ? (aliases[type] ?? type) : undefined,
   );
-  const type = c.req.query("node_type"),
-    aliases: Record<string, string> = { v2ray: "vmess", hysteria: "hysteria2" };
-  if (type && type !== "v2node" && (aliases[type] ?? type) !== node.type)
-    throw new ApiError(422, "节点协议不匹配");
   c.set("node", node);
   await next();
   if (

@@ -1,11 +1,9 @@
-import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { readFile, mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { readFile, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { harness, A, U } from "./harness.mjs";
-import { serveWorker, browserOptions } from "./worker-server.mjs";
 import {
   generate_subscription,
   normalize_subscription_template,
@@ -188,10 +186,9 @@ assert.equal(
   normalize_subscription_template("clash", "json", normalizedText),
   normalizedText,
 );
-const h = await harness(6, {}, { assets: process.argv.includes("--browser") });
+const h = await harness(6);
 const { api, run, one, grant, request } = h;
 const prefix = A + "/subscribe/template";
-let browser, workerServer;
 try {
   await grant(2);
   for (const [id, name, type, group] of [
@@ -200,7 +197,6 @@ try {
     [3, "Private", "vmess", 2],
   ]) {
     await api(A + "/server/manage/save", 1, {
-      id,
       name,
       type,
       host: "127.0.0.1",
@@ -529,146 +525,10 @@ try {
   }
 
   if (process.argv.includes("--browser")) {
-    const { chromium, expect } = await import("@playwright/test");
-    const errors = [];
-    workerServer = await serveWorker({
-      worker: () => h.mf,
-      allowedOrigin: "https://panel.test",
-      onError: (e) => errors.push(String(e)),
-    });
-    browser = await chromium.launch(browserOptions);
-    const context = await browser.newContext();
-    await context.route("**/*", (route) =>
-      new URL(route.request().url()).origin === workerServer.origin
-        ? route.continue()
-        : route.abort(),
-    );
-    await context.addCookies([
-      {
-        name: "xboard_session",
-        value: h.tokens[0],
-        url: workerServer.origin,
-        httpOnly: true,
-        sameSite: "Strict",
-      },
-    ]);
-    const artifacts = fileURLToPath(
-      new URL("../build/template-native-browser/", import.meta.url),
-    );
-    await mkdir(artifacts, { recursive: true });
-    const page = await context.newPage();
-    page.on("pageerror", (e) => errors.push(e.message));
-    await page.goto(workerServer.origin + "/admin/subscription-templates");
-    await page.getByRole("button", { name: "创建模板", exact: true }).click();
-    await page.getByLabel("模板名称").fill("Browser native YAML");
-    await page.getByLabel("输入语法").selectOption("yaml");
-    await page.getByLabel("模板 YAML").fill(yaml + "dns: {}\n");
-    await page.getByRole("button", { name: "校验并预览", exact: true }).click();
-    await expect(
-      page.getByText("Duplicate template mapping key", { exact: true }),
-    ).toBeVisible();
-    await expect(page.getByLabel("模板名称")).toBeEnabled();
-    await page.getByLabel("模板 YAML").fill(yaml);
-    await page.getByRole("button", { name: "校验并预览", exact: true }).click();
-    await expect(
-      page.getByText("校验通过，已使用两条示例线路生成配置。", { exact: true }),
-    ).toBeVisible();
-    await expect(page.getByLabel("模板预览")).toContainText(
-      '"consistent-hashing"',
-    );
-    await expect(page.getByLabel("模板预览")).toContainText('"dns-hijack"');
-    await page.locator("dialog").evaluate((element) => {
-      element.scrollTop = 0;
-    });
-    await page.screenshot({
-      path: join(artifacts, "native-yaml-editor.png"),
-      fullPage: true,
-    });
-    await page.getByLabel("输入语法").selectOption("json");
-    await expect(page.getByLabel("模板 JSON")).toHaveValue(
-      JSON.stringify(clash, null, 2),
-    );
-    await page.getByLabel("输入语法").selectOption("yaml");
-    await page.getByLabel("模板 YAML").fill(yaml);
-    await page.getByRole("button", { name: "保存模板", exact: true }).click();
-    const row = page
-      .getByRole("row")
-      .filter({ hasText: "Browser native YAML" });
-    await expect(row).toBeVisible();
-    await row.getByRole("button", { name: "启用", exact: true }).click();
-    await page.getByRole("button", { name: "确认启用", exact: true }).click();
-    await expect(row).toContainText("已启用");
-    await row.getByRole("button", { name: "编辑", exact: true }).click();
-    await expect(page.getByLabel("输入语法")).toHaveValue("json");
-    await expect(page.getByLabel("模板 JSON")).toHaveValue(
-      JSON.stringify(clash, null, 2),
-    );
-    await page.getByRole("button", { name: "校验并预览", exact: true }).click();
-    await expect(page.getByLabel("模板预览")).toContainText('"fake-ip-range"');
-
-    await page.getByLabel("模板预览").scrollIntoViewIfNeeded();
-    await page.screenshot({
-      path: join(artifacts, "normalized-yaml-preview.png"),
-      fullPage: true,
-    });
-    await page.getByRole("button", { name: "保存模板", exact: true }).click();
-    await expect(row).toBeVisible();
-    await page.getByRole("button", { name: "创建模板", exact: true }).click();
-    await page.getByLabel("客户端格式").selectOption("sing_box");
-    await expect(page.getByLabel("输入语法")).toBeDisabled();
-    await page
-      .getByRole("button", { name: "载入 DNS / TUN 示例", exact: true })
-      .click();
-    const sample = JSON.parse(await page.getByLabel("模板 JSON").inputValue());
-    assert.equal(sample.inbounds[0].auto_route, false);
-    assert.equal(sample.inbounds[0].dns_mode, "disabled");
-    await page.getByRole("button", { name: "校验并预览", exact: true }).click();
-    await expect(
-      page.getByText("校验通过，已使用两条示例线路生成配置。", { exact: true }),
-    ).toBeVisible();
-    await page.locator("dialog").evaluate((element) => {
-      element.scrollTop = 0;
-    });
-    await page.screenshot({
-      path: join(artifacts, "sing-box-network-example.png"),
-      fullPage: true,
-    });
-    const userContext = await browser.newContext();
-    await userContext.route("**/*", (route) =>
-      new URL(route.request().url()).origin === workerServer.origin
-        ? route.continue()
-        : route.abort(),
-    );
-    await userContext.addCookies([
-      {
-        name: "xboard_session",
-        value: h.tokens[1],
-        url: workerServer.origin,
-        httpOnly: true,
-        sameSite: "Strict",
-      },
-    ]);
-    const userPage = await userContext.newPage();
-    userPage.on("pageerror", (e) => errors.push(e.message));
-    await userPage.goto(workerServer.origin + "/subscription");
-    await expect(
-      userPage.getByText(/当前模板：Browser native YAML/),
-    ).toBeVisible();
-    await userPage
-      .getByRole("button", { name: "生成预览", exact: true })
-      .click();
-    await expect(userPage.locator("pre.preview")).toContainText('"dns-hijack"');
-    await expect(userPage.locator("pre.preview")).toContainText(
-      '"consistent-hashing"',
-    );
-    assert.deepEqual(errors, []);
-    console.log(
-      "✓ real browser YAML rejection, native preview, normalization roundtrip, safe network example and user WebWorker parity",
-    );
+    const { runTemplateBrowser } = await import("./admin-template-browser.ts");
+    await runTemplateBrowser(["sing_box", "clash"]);
   }
   console.log("Native template tests passed.");
 } finally {
-  await browser?.close();
-  await workerServer?.close();
   await h.dispose();
 }

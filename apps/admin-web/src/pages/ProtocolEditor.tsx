@@ -11,6 +11,7 @@ import {
   protocolSettings,
   multiplexSettings,
   nodeConfigSettings,
+  type VlessKeyType,
 } from "@xboard/contracts";
 import { Alert, Button, CopyButton, Field, Input, messageOf } from "@xboard/ui";
 import { EchFields, VlessEncryptionFields } from "./AdvancedTlsFields";
@@ -171,7 +172,7 @@ export function ProtocolEditor({
     onChange({ ...value, tls: { ...value.tls, ...patch } });
   const generate = async (
     kind: "ss2022" | "reality" | "ech" | "vless",
-    publicName?: string,
+    options: { publicName?: string; keyTypes?: VlessKeyType[] } = {},
   ) => {
     setGenerating(kind);
     onLock(true);
@@ -188,12 +189,15 @@ export function ProtocolEditor({
         const result = await api.post<{
           encryption: string;
           decryption: string;
-        }>(ADMIN + "/server/manage/generateKey", { kind });
+        }>(ADMIN + "/server/manage/generateKey", {
+          kind,
+          key_types: options.keyTypes,
+        });
         onChange({ ...value, encryption: { enabled: true, ...result } });
       } else if (kind === "ech") {
         const result = await api.post<{ key: string; config: string }>(
           ADMIN + "/server/manage/generateKey",
-          { kind, public_name: publicName },
+          { kind, public_name: options.publicName },
         );
         onChange({
           ...value,
@@ -489,9 +493,9 @@ export function ProtocolEditor({
                           reality || !enabled
                             ? structuredClone(defaultProtocolSettings.tls.ech)
                             : value.tls.ech,
-                        fingerprint: reality
-                          ? value.tls.fingerprint || "chrome"
-                          : value.tls.fingerprint,
+                        fingerprint: enabled
+                          ? value.tls.fingerprint || (reality ? "chrome" : "")
+                          : "",
                       },
                     });
                   }}
@@ -512,7 +516,12 @@ export function ProtocolEditor({
                   </option>
                   <option value="tls">TLS</option>
                   {["vless", "trojan"].includes(type) && (
-                    <option value="reality">Reality</option>
+                    <option
+                      value="reality"
+                      disabled={value.tls.fingerprint === "qq"}
+                    >
+                      Reality
+                    </option>
                   )}
                 </select>
               </Field>
@@ -550,7 +559,14 @@ export function ProtocolEditor({
                 {!["hysteria2", "tuic", "naive", "socks", "http"].includes(
                   type,
                 ) && (
-                  <Field label="TLS 指纹">
+                  <Field
+                    label="TLS 指纹"
+                    hint={
+                      value.tls.fingerprint === "qq"
+                        ? "QQ 指纹适用于普通 TLS。启用 ECH 或 Reality 前请选择其他指纹。"
+                        : undefined
+                    }
+                  >
                     <select
                       value={value.tls.fingerprint}
                       onChange={(event) =>
@@ -566,10 +582,18 @@ export function ProtocolEditor({
                         "firefox",
                         "safari",
                         "ios",
+                        "qq",
                         "edge",
                         "random",
                       ].map((fingerprint) => (
-                        <option key={fingerprint} value={fingerprint}>
+                        <option
+                          key={fingerprint}
+                          value={fingerprint}
+                          disabled={
+                            fingerprint === "qq" &&
+                            (realityEnabled || value.tls.ech.enabled)
+                          }
+                        >
                           {fingerprint || "使用客户端默认"}
                         </option>
                       ))}
@@ -622,6 +646,7 @@ export function ProtocolEditor({
               <input
                 type="checkbox"
                 checked={value.tls.ech.enabled}
+                disabled={value.tls.fingerprint === "qq"}
                 onChange={(event) => {
                   const enabled = event.target.checked;
                   if (enabled) setRealityEnabled(false);
@@ -659,7 +684,7 @@ export function ProtocolEditor({
                 onChange={onChange}
                 generating={generating === "ech"}
                 onGenerate={(publicName) => {
-                  void generate("ech", publicName);
+                  void generate("ech", { publicName });
                 }}
               />
             )}
@@ -915,8 +940,8 @@ export function ProtocolEditor({
                 value={value}
                 onChange={onChange}
                 generating={generating === "vless"}
-                onGenerate={() => {
-                  void generate("vless");
+                onGenerate={(keyTypes) => {
+                  void generate("vless", { keyTypes });
                 }}
               />
             )}

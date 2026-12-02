@@ -1,6 +1,6 @@
 # 短订阅地址
 
-用户「我的订阅」现在使用 `https://面板域名/s/{token}`。格式、线路与协议筛选仍通过查询参数传递，例如 `/s/{token}?flag=stash&filter=日本&types=trojan`。不指定格式时使用原有 User-Agent 识别。知识库中的 `subscribeUrl`、`urlEncodeSubscribeUrl`、`safeBase64SubscribeUrl` 同步生成短地址；浏览器预览仍调用共享 WASM。
+首页「一键订阅」现在使用 `https://面板域名/s/{token}`。格式、线路与协议筛选仍通过查询参数传递，例如 `/s/{token}?flag=stash&filter=日本&types=trojan`。不指定格式时使用原有 User-Agent 识别。知识库中的 `subscribeUrl`、`urlEncodeSubscribeUrl`、`safeBase64SubscribeUrl` 同步生成短地址。
 
 短路径直接调用与 `/api/v1/client/subscribe?token=…` 相同的处理函数，不做 HTTP 重定向或内部网络请求，不创建短链表、不缩短或另外生成令牌。两种入口共用节点和模板版本缓存、ETag、订阅用量响应头、SIP008 实时用量、权限与客户端能力过滤。命中缓存或返回 304 前仍查询当前用户权益；封禁、到期、流量耗尽及重置凭据即时生效。重置后旧短地址和旧 API 地址一起失效。
 

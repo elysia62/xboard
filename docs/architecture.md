@@ -16,18 +16,18 @@ flowchart LR
 
 API 实际运行在 workerd，Bun 负责工具链。Rust 编译到 `wasm32-unknown-unknown`，不依赖 WASI、文件系统或线程。TypeScript 开启 strict、noUncheckedIndexedAccess 和 exactOptionalPropertyTypes；Zod 使用 jitless，兼容 Workers 与严格 CSP。
 
-| 模块                                             | 职责                                                   |
-| ------------------------------------------------ | ------------------------------------------------------ |
-| auth / registration / mail                       | 注册策略、密码、会话、邮箱挑战、固定邮件和持久 outbox  |
-| catalog / capacity / user-admin                  | 套餐模板、有效人数容量、用户权益变更与审计             |
-| renewal                                          | 哈希续费码、生成批次、使用限制、原子兑换               |
-| subscriptions / templates                        | 实时权益校验、版本缓存、公共节点投影、Rust 渲染        |
-| node-agent / node-v2 / machines / node-telemetry | V1/V2 鉴权、配置和用户下发、流量与在线统计、机器负载   |
-| community / knowledge / knowledge-admin          | 公告、多语言知识库和编辑版本保护                       |
-| admin / operations-admin                         | 资源管理、配置、概览、任务恢复与审计                   |
-| node-admin / node-websocket / node-legacy        | 节点运营、心跳同步、旧 Tidalab 适配                    |
-| user-operations / app-config                     | 账户运营、客户端元数据                                 |
-| jobs                                             | traffic_reset、cleanup、mail，租约、失败隔离和执行记录 |
+| 模块                                             | 职责                                                 |
+| ------------------------------------------------ | ---------------------------------------------------- |
+| auth / registration                              | 注册策略、密码和会话                                 |
+| catalog / capacity / user-admin                  | 套餐模板、有效人数容量、用户权益变更与审计           |
+| renewal                                          | 哈希续费码、生成批次、使用限制、原子兑换             |
+| subscriptions / templates                        | 实时权益校验、版本缓存、公共节点投影、Rust 渲染      |
+| node-agent / node-v2 / machines / node-telemetry | V1/V2 鉴权、配置和用户下发、流量与在线统计、机器负载 |
+| community / knowledge / knowledge-admin          | 公告、多语言知识库和编辑版本保护                     |
+| admin / operations-admin                         | 资源管理、配置、概览、任务恢复与审计                 |
+| node-admin / node-websocket / node-legacy        | 节点运营、心跳同步、旧 Tidalab 适配                  |
+| user-operations / app-config                     | 账户运营、客户端元数据                               |
+| jobs                                             | traffic_reset、cleanup，租约、失败隔离和执行记录     |
 
 没有邀请、购买、支付及商业模式模块。单个模块化 API Worker 减少 Worker 间调用。D1 参数化 SQL 和事务触发器保持跨请求状态转换一致。
 
@@ -47,7 +47,7 @@ Rust 只构建一个模块，所有纯计算导出共存；浏览器与 Worker �
 
 ### 单一 WASM 产物
 
-`build:wasm` 仅执行一次 wasm-pack，产物位于 `packages/wasm/generated/`。前后台静态资源合并时核对字节并删除重复文件，管理端引用改为共同静态 URL。Worker dry run 强制只有一个 WASM 模块且与共享产物逐字节一致。浏览器下载文件与 Worker 上传模块是同一编译产物在两个宿主中的封装副本，只有静态资源中的一份会被客户端下载。
+`build:wasm` 仅执行一次 wasm-pack，产物位于 `packages/wasm/generated/`。管理端预览读取 `/admin/assets/…wasm`，用户端使用 Worker 返回的订阅。静态构建和 Worker dry run 分别校验各自打包的 WASM 与共享产物逐字节一致。
 
 HTML、CSS、前端 JavaScript 和 Worker 的请求/存储适配器仍分别承担宿主职责。这里的“一个 WASM”指取消原来的浏览器/服务器两次编译，而非将数据库状态或整个网站封装进一个文件。构建与验证见 [单一 WASM 与协议范围](shared-wasm.md)，平台边界见 [Cloudflare WebAssembly](https://developers.cloudflare.com/workers/runtime-apis/webassembly/) 和 [Static Assets](https://developers.cloudflare.com/workers/static-assets/)。
 
@@ -63,7 +63,7 @@ HTML、CSS、前端 JavaScript 和 Worker 的请求/存储适配器仍分别承�
 
 用户端包含权益、兑换、订阅、流量、安全、公告和指南；管理端包含用户、套餐、分组、续费码、节点、监控、机器、订阅模板、内容、配置与运维。共享 UI 和 API SDK 统一错误、取消、会话失效处理。
 
-完整构建冻结统一 Worker / WASM 与两套静态资源，并记录源码和产物摘要。发布前离线预检，数据库迁移与 Worker 发布是两个云端操作。未发布项目使用两份首次安装基线：0001_schema.sql 定义现行业务表和索引，0002_invariants.sql 定义事务约束；不再创建购买、支付、邀请、工单和邮件模板的历史表；见 [数据库](database.md) 和 [部署](../README.md#cloudflare-部署)。
+完整构建冻结统一 Worker / WASM 与两套静态资源，并记录源码和产物摘要。发布前离线预检，数据库迁移与 Worker 发布是两个云端操作。首次安装由 Wrangler 执行单个 `0001_schema.sql`，一次建立现行业务的表、索引、视图与事务约束。见 [数据库](database.md) 和 [部署](../README.md#cloudflare-部署)。
 
 Cloudflare Git Builds 沿用 CDT 的单 Worker 发布方式，通过一个部署入口创建或复用 D1 / KV。正式发布先冻结并校验 Worker 代码与静态资源，迁移后执行一次带 assets 配置的 Worker 发布。没有额外 Pages 项目或 API service binding。首个管理员由这个 Worker 的运行时 Secret 一次性写入 D1。
 

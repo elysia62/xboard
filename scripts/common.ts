@@ -4,6 +4,10 @@ import { mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 
 export const root = fileURLToPath(new URL("..", import.meta.url));
 export const apiConfig = resolve(root, "apps/api/wrangler.jsonc");
+export const schemaPath = resolve(
+  root,
+  "packages/database/migrations/0001_schema.sql",
+);
 
 export async function run(
   command: string[],

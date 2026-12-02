@@ -10,12 +10,10 @@
 
 以下路径相对 `/api/v1/passport`：
 
-| 方法 | 路径                    | 输入 / 行为                                                                |
-| ---- | ----------------------- | -------------------------------------------------------------------------- |
-| POST | `/auth/register`        | email、password、可选 email_code；按实时注册与邮箱策略校验，注册不授予套餐 |
-| POST | `/auth/login`           | email、password；签发 Cookie / Bearer session                              |
-| POST | `/auth/forget`          | email、email_code、password；一次性验证码恢复密码                          |
-| POST | `/comm/sendEmailVerify` | email、purpose（register/reset_password/verify_email）；持久邮件任务与限频 |
+| 方法 | 路径             | 输入 / 行为                                               |
+| ---- | ---------------- | --------------------------------------------------------- |
+| POST | `/auth/register` | email、password；按实时注册与邮箱策略校验，注册不授予套餐 |
+| POST | `/auth/login`    | email、password；签发 Cookie / Bearer session             |
 
 首次管理员支持运行时 Secret 初始化，沿用 `/auth/login`；仅空管理员库创建一次，且不覆盖已有账户，见 [身份](identity.md)。
 
@@ -39,8 +37,6 @@
 | POST | `/gift-card/check`                                                | `{code}`；预览续费结果，不消耗次数                           |
 | POST | `/gift-card/redeem`                                               | `{code,request_id,config_version}`；原子兑换                 |
 | GET  | `/gift-card/history`、`/gift-card/detail?id=`、`/gift-card/types` | 本人兑换历史 / 详情、支持用途                                |
-| GET  | `/emailStatus`                                                    | 邮箱状态                                                     |
-| POST | `/verifyEmail`                                                    | email_code；邮箱验证并撤销旧会话                             |
 | POST | `/changePassword`                                                 | old_password、new_password；改密并撤销会话                   |
 | POST | `/logout`                                                         | 撤销当前会话                                                 |
 | POST | `/resetSecurity`                                                  | 轮换订阅 token 与代理 UUID，旧订阅立即失效                   |
@@ -67,23 +63,26 @@
 
 固定前缀 `/api/v2/admin`：
 
-| 方法     | 路径                                                       | 行为                                                               |
-| -------- | ---------------------------------------------------------- | ------------------------------------------------------------------ |
-| GET      | `/stat/overview`、`/stat/traffic`                          | 用户 / 有效服务 / 节点 / 在线 / 续费 / 流量统计                    |
-| GET      | `/user/fetch`、`/user/detail?id=`                          | 用户目录返回 items/total/page/per_page，详情返回权益；不返回凭据   |
-| POST     | `/user/update`                                             | `{id,banned}`，或完整权益变更（下述合同）                          |
-| GET      | `/user/serviceHistory?id=`                                 | 不可变权益前后快照与审计                                           |
-| POST     | `/user/resetTraffic`                                       | `{id,request_id,reason}`；人工重置                                 |
-| GET      | `/user/resetLogs?id=`                                      | 包含管理员原因的重置历史                                           |
-| GET/POST | `/plan/fetch`、`/plan/save`                                | 权益模板；无价格 / 销售字段                                        |
-| GET/POST | `/server/group/fetch`、`/server/group/save`                | 权限组                                                             |
-| GET/POST | `/server/manage/getNodes`、`/server/manage/save`           | 节点及完整协议参数                                                 |
-| POST     | `/server/manage/generateKey`、`/server/manage/rotateToken` | 生成协议密钥 / 轮换节点鉴权 token                                  |
-| GET/POST | `/config/fetch`、`/config/save`                            | 站点、注册、邮箱及重置策略；响应 mail_available 是只读，不回传保存 |
-| GET/POST | `/notice/fetch`、`/notice/save`                            | 公告分页、创建与带 revision 的编辑                                 |
-| GET      | `/audit/fetch`                                             | 操作审计分页                                                       |
-| GET      | `/system/status`                                           | 三项任务状态、运行历史、积压                                       |
-| POST     | `/system/jobs/run`                                         | job 仅 traffic_reset / cleanup / mail                              |
+| 方法     | 路径                                                       | 行为                                                             |
+| -------- | ---------------------------------------------------------- | ---------------------------------------------------------------- |
+| GET      | `/stat/overview`、`/stat/traffic`                          | 用户 / 有效服务 / 节点 / 在线 / 续费 / 流量统计                  |
+| GET      | `/user/fetch`、`/user/detail?id=`                          | 用户目录返回 items/total/page/per_page，详情返回权益；不返回凭据 |
+| POST     | `/user/generate`、`/user/dumpCSV`                          | 创建单个或批量用户，导出用户 CSV                                 |
+| POST     | `/user/update`                                             | `{id,banned}`，或完整权益变更（下述合同）                        |
+| GET      | `/user/serviceHistory?id=`                                 | 不可变权益前后快照与审计                                         |
+| POST     | `/user/resetTraffic`                                       | `{id,request_id,reason}`；人工重置                               |
+| GET      | `/user/resetLogs?id=`                                      | 包含管理员原因的重置历史                                         |
+| GET/POST | `/plan/fetch`、`/plan/save`                                | 权益模板；无价格 / 销售字段                                      |
+| GET/POST | `/server/group/fetch`、`/server/group/save`                | 权限组                                                           |
+| GET/POST | `/server/manage/getNodes`、`/server/manage/save`           | 节点及完整协议参数                                               |
+| POST     | `/server/manage/generateKey`、`/server/manage/rotateToken` | 生成协议密钥 / 轮换节点鉴权 token                                |
+| GET/POST | `/config/fetch`、`/config/save`                            | 站点、注册域名及重置策略                                         |
+| GET/POST | `/notice/fetch`、`/notice/save`                            | 公告分页、创建与带 revision 的编辑                               |
+| GET      | `/audit/fetch`                                             | 操作审计分页                                                     |
+| GET      | `/system/status`                                           | 三项任务状态、运行历史、积压                                     |
+| POST     | `/system/jobs/run`                                         | job 仅 traffic_reset / cleanup                                   |
+
+权限组管理页请求 `GET /api/v2/admin/server/group/fetch?details=1`，返回 `{items,total,page,per_page}`。可按组名 `search`、排序字段 `sort`（`id`、`name`、`users_count`、`server_count`）、方向 `direction`、页码 `page` 和每页行数 `page_size`（1–500）查询，默认按 ID 降序取 10 行。用户数统计该组未归档的成员，节点数统计该组未归档的节点和线路别名，均包含停用记录。节点与套餐选择器仍可使用 `?all=1` 获取精简列表。权限组改名同时提交 `id`、新 `name` 和打开表单时的 `previous_name`。原名已变或记录已删除返回 409。组名长度为 2–50，仅支持英文字母、数字、U+4E00–U+9FA5 范围内的汉字、下划线及连字符。
 
 完整权益变更为 `{id,config_version,request_id,note,plan_id,group_id,transfer_enable,expired_at,speed_limit,device_limit,reset_traffic_method,reset_usage}`。request_id 为 UUID；更新冲突为 409。撤销必须 plan_id/group_id=null，额度 / 限额为 0、expired_at=0、策略 never、reset_usage=true。具体语义见 [权益管理](user-service.md)。
 
@@ -95,7 +94,7 @@
 
 管理端节点监控提供 GET `/server/manage/telemetry/nodes?page=&search=`、`/server/manage/telemetry?node_id=`、`/server/manage/telemetry/online?node_id=&page=`，区分心跳、状态、度量的时间与过期状态；不返回节点凭据或原始 IP，详见 [节点监控](node-telemetry.md)。
 
-模板管理提供 GET `/subscribe/template/fetch?id?` 和 POST `/subscribe/template/save`、`validate`、`activate`、`drop`。同格式只启用一个模板，更新/切换/删除必须带 revision，缓存键包含模板全局版本。完整 JSON 合同见 [订阅模板](subscription-templates.md)。
+系统设置的 GET/POST `/subscribe/template/editor` 按六个客户端读取原文、校验并自动保存。提交需带当前 `id`、`revision`，首次保存两项均为 null。模板管理还提供 GET `/subscribe/template/fetch?id?` 和 POST `/subscribe/template/save`、`validate`、`activate`、`drop`。同格式只启用一个模板，更新/切换/删除必须带 revision，缓存键包含模板全局版本。完整 JSON 合同见 [订阅模板](subscription-templates.md)。
 
 公告现已支持 `/notice/show`（显式 show）、`/notice/drop` 和 `/notice/sort`，编辑/显隐/删除需当前 revision，排序提交 ids 及对应 revisions。保存可配置 HTTPS 图片 `img_url`、标签 `tags` 和弹窗 `popup`，用户 `/notice/fetch?popup=1` 读取已发布的弹窗公告。删除保留历史 ID，失败不会写成功审计；详见 [公告管理](notices.md)。
 
@@ -125,6 +124,8 @@ V1 为 `/api/v1/server/UniProxy`；V2 为 `/api/v2/server`。支持 config/user/
 
 ### ECH 与 VLESS 配置
 
-管理员 `POST /api/v2/admin/server/manage/generateKey` 新增 `{kind:"ech",public_name}` 和 `{kind:"vless",appearance?,rtt?,ticket_seconds?}`。ECH 返回 `{key,config}`；VLESS 返回 `{encryption,decryption}`，默认 native/0rtt/600 秒。生成不写节点。`generateEchKey` 接受 `{public_name}` 作为 Xboard 风格的兼容路径。保存节点时校验密钥配对并规范化 ECH 配置；节点 V1/V2 使用 `tls_settings.ech.key` 和 `decryption` 下发服务端私钥，订阅和用户节点投影仅保留公开配置。详情见 [高级 TLS 与加密](advanced-tls.md)。
+管理员 `POST /api/v2/admin/server/manage/generateKey` 接受 `{kind:"ech",public_name}` 或 `{kind:"vless",appearance?,rtt?,ticket_seconds?,key_count?,key_types?}`。ECH 返回 `{key,config}`。VLESS 返回 `{encryption,decryption}`，默认生成一对密钥，使用 native、0rtt 和 600 秒票据。`key_count` 接受 1–8 的整数，用于生成全 X25519 链。也可使用 `key_types` 按顺序提供 1–8 个 `x25519` 或 `mlkem768`。两个字段互斥。结果保存在草稿，提交节点后生效。`generateEchKey` 也接受 `{public_name}`。保存时校验密钥配对并规范化 ECH 配置。节点 V1/V2 使用 `tls_settings.ech.key` 和 `decryption` 下发服务端私钥，订阅和用户节点投影仅含公开配置。[高级 TLS 与加密](advanced-tls.md)
 
 VLESS XHTTP 的高级参数为 `protocol_settings.transport.extra`，使用受校验的 Xray camelCase 字段；节点 V1/V2 对应 `networkSettings.extra`。默认空对象，旧记录无需迁移；非 XHTTP 不允许非空 extra。下载连接的 endpoint/TLS 必须显式填写，禁止递归和私钥字段。保存仍执行 revision/CAS、父子传播与订阅缓存更新；完整字段、范围与客户端过滤见 [XHTTP 高级配置](xhttp-advanced.md)。
+
+用户的 Telegram 绑定引导由 `GET /api/v1/user/comm/config` 与 `GET /api/v1/user/telegram/getBotInfo` 提供。管理员保存机器人与讨论组配置后，在「系统设置 → Telegram 设置」注册 Webhook。命令、回调地址、鉴权和响应字段见 [Telegram 配置](telegram.md)。

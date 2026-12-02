@@ -1,16 +1,15 @@
 # D1 Schema 与 Xboard 对应
 
-完整 SQL 位于 [`packages/database/schema.sql`](../packages/database/schema.sql)，由 `migrations/*.sql` 顺序生成。Wrangler 使用迁移目录；同一库不要再执行合并 Schema，以免重复建表。
+Wrangler 从迁移目录直接读取唯一的建库文件 [0001_schema.sql](../packages/database/migrations/0001_schema.sql)。本地安装和云端部署使用同一文件，执行成功后 Wrangler 在 `d1_migrations` 中登记文件名，后续部署会跳过已登记的迁移。
 
 ```sh
-bun run scripts/generate-schema.ts
-bun run scripts/generate-schema.ts --check
+bun run check:schema
 bun run db:migrate:local
 ```
 
-当前项目尚未发布，数据库按全新安装整理为两份基线：`0001_schema.sql` 定义表、索引、视图和初始设置，`0002_invariants.sql` 定义现行业务的事务保护。当前有 41 张业务表、2 个视图、42 个显式索引和 68 个触发器。订单、价格、钱包、支付、邀请、工单、附件、邮件通知、可编辑邮件模板及为它们保留的历史冻结结构均不存在。
+`check:schema` 在开启外键的内存 SQLite 中建库，检查数据库完整性、外键和设置版本触发器。`db:migrate:local` 应用到本地 D1。建库文件定义全部业务表、视图、索引、触发器及初始设置。订单、价格、钱包、支付、邀请、工单、附件、邮件通知、可编辑邮件模板及为它们保留的历史冻结结构均不存在。
 
-这不是对早期开发库的原地升级路径。已有 `.wrangler/state` 不会被脚本自动删除或转换；若保留过旧开发状态，应保留原目录，使用新的隔离目录验证新基线，例如 `bun run setup:local --persist-to /tmp/xboard-fresh-check`。全新云端部署使用空 D1。不要向旧开发库直接应用新基线或新 Schema。
+当前基线适用于空库。保留早期开发库时，可用 `bun run setup:local --persist-to /tmp/xboard-fresh-check` 在另一个空目录初始化。首次云端部署使用空 D1。
 
 ## 数据约定
 
@@ -28,8 +27,7 @@ bun run db:migrate:local
 | `v2_user`                                               | Xboard 用户                  | 身份、套餐、权限组、用量、有效期、限速与设备数；运行查询只选择现行字段 |
 | `sessions`                                              | Sanctum 会话                 | 只存随机 token 的 SHA-256 摘要，可逐会话撤销                           |
 | `login_attempts`                                        | 登录限频扩展                 | 原子统计 IP/账户摘要桶                                                 |
-| `email_challenge`, `email_send_cooldown`, `mail_outbox` | 邮件恢复扩展                 | 一次验证码、发送限频和持久邮件队列                                     |
-| `account_registration`                                  | 注册事件扩展                 | 配置版本、邮箱验证要求与时间，无自动权益授予                           |
+| `account_registration`                                  | 注册事件扩展                 | 配置版本与注册时间，无自动权益授予                                     |
 | `v2_plan`                                               | Xboard 套餐                  | 权限模板、续费开关、容量和重置策略                                     |
 | `plan_capacity_usage`                                   | 容量视图                     | 仅统计有效权益，与管理员分配和兑换事务共用                             |
 | `user_service_change`                                   | 管理员权益扩展               | 不可变请求、前后快照、操作者与原因                                     |
@@ -44,13 +42,13 @@ bun run db:migrate:local
 | `traffic_reset_log`, `traffic_reset_event`              | 重置记录扩展                 | 自动幂等边界、清零前用量和不可变事件                                   |
 | `online_device`                                         | 在线设备状态                 | 节点/用户/IP 快照，超时失效和跨节点 IP 去重                            |
 | `job_state`, `job_runs`                                 | 任务运维扩展                 | 三类现行任务的租约、状态、固定错误类别和有界历史                       |
-| `v2_subscribe_templates`                                | Xboard 订阅模板              | Clash/Sing-box/Surge/Stash 规范 JSON、单格式启用、revision             |
+| `v2_subscribe_templates`                                | Xboard 订阅模板              | 六个客户端的模板原文与规范 JSON、单格式启用、revision                  |
 | `v2_settings`, `revisions`                              | 设置与缓存版本               | 非敏感现行设置和同事务递增的缓存版本                                   |
 | `v2_notice`, `v2_knowledge`                             | 公告与知识库                 | 文本内容、可见性；知识库按语言过滤且支持编辑版本                       |
 | `v2_server_route`, `server_route_binding`               | Xboard 服务端路由 / 关系扩展 | 有序规则、版本与引用保护                                               |
 | `node_admin_operation`                                  | 节点变更扩展                 | 请求幂等、事务版本断言与批量全有或全无                                 |
 | `admin_user_operation`, `admin_user_operation_item`     | 用户运营扩展                 | 批量/归档请求摘要、操作者及结果                                        |
-| `audit_log`                                             | 管理审计                     | 操作、目标与安全摘要，不写密码/验证码/token                            |
+| `audit_log`                                             | 管理审计                     | 操作、目标与安全摘要，不写密码或 token                                 |
 
 ## 事务保护
 
@@ -70,12 +68,12 @@ bun run db:migrate:local
 
 订阅模板 JSON 最大 64 KiB，总数最多 100 个；同格式只能启用一个模板，版本触发器使订阅缓存失效。节点的单层父子关系、权限组和有序路由引用由事务约束与同步触发器保护。机器负载采用每分钟覆盖槽位，每机器最多 1440 条。
 
-`job_state` 只接受 `traffic_reset`、`cleanup`、`mail` 三类任务。固定身份验证邮件使用幂等 outbox；不创建通知偏好、到期/流量提醒或公告群发状态。
+`job_state` 记录 `traffic_reset` 和 `cleanup` 的运行状态。
 
 公告自创建即具有排序、版本、软删除、图片、标签和弹窗字段；知识库自创建即具有语言与版本，编号使用 AUTOINCREMENT 防止删除后复用；备份恢复须保留 sqlite_sequence，避免旧编辑请求命中新文章。管理更新核对版本，删除保留身份，详见 [公告](notices.md)。
 
 ## 新建与备份恢复验证
 
-`tests/noncommercial.mjs` 检查排除表/字段确实不存在、旧业务路由 404，以及人工分配、容量、兑换并发重试、订阅、节点用户和 Cron。`tests/retired-support.mjs` 检查没有支持类存储或入口、固定邮件仍可用、审计不可变。`tests/extended-protocols.mjs` 在完整基线上检查协议 CHECK、失败事务整体回滚、关系投影及版本递增。
+`tests/noncommercial.mjs` 检查排除表/字段确实不存在、旧业务路由 404，以及人工分配、容量、兑换并发重试、订阅、节点用户和 Cron。`tests/retired-support.mjs` 检查没有支持类存储或入口、身份邮件接口已删除、审计不可变。`tests/extended-protocols.mjs` 在完整基线上检查协议 CHECK、失败事务整体回滚、关系投影及版本递增。
 
 `tests/tooling-runtime.mjs` 使用真实 Wrangler 在临时目录新建 D1、导出并恢复到另一个空目录，逐表比对有效权益、续费码和用量、节点累计、机器小数指标、图片/标签/弹窗公告、多语言及复杂引号换行文本，以及所有视图与触发器。恢复后继续验证审计不可改、兑换及流量重试只应用一次；不使用本地开发库，也不访问云端。备份导入时先建表、恢复数据，再安装索引与触发器，避免重复计算权益或流量。

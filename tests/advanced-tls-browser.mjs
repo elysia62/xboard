@@ -1,3 +1,7 @@
+import {
+  openQuickSubscription,
+  deliveredSubscription,
+} from "./browser-subscription.ts";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
@@ -113,6 +117,7 @@ try {
 
   await page.goto(server.origin + "/admin/servers");
   await button("添加节点").click();
+  await page.getByLabel("协议类型", { exact: true }).selectOption("vless");
   await page.locator('[name="name"]').fill(name);
   await page.locator('[name="host"]').fill("browser.example.test");
   await field("服务器名称指示(SNI)").fill("tls.example.test");
@@ -134,11 +139,57 @@ try {
   await expect(field("ECH 客户端配置")).toHaveValue(/BEGIN ECH CONFIGS/);
   await expect(field("ECH 服务端密钥")).toHaveCount(0);
   await field("启用 VLESS 新加密").check();
+  const publicConfig = field("VLESS 客户端加密配置");
+  const keyType = (index) => field(`第 ${index + 1} 对认证密钥类型`);
+  await expect(field("生成密钥对数")).toHaveValue("1");
+  await expect(keyType(0)).toHaveValue("x25519");
+  await keyType(0).selectOption("mlkem768");
   await button("生成 VLESS 加密配置").click();
-  await expect(field("VLESS 客户端加密配置")).toHaveValue(
-    /^mlkem768x25519plus\.native\.0rtt\./,
+  await expect(publicConfig).toHaveValue(
+    /^mlkem768x25519plus\.native\.0rtt\.[A-Za-z0-9_-]{1579}$/,
   );
+  await field("生成密钥对数").selectOption("8");
+  const keyTypes = [
+    "mlkem768",
+    "x25519",
+    "mlkem768",
+    "mlkem768",
+    "x25519",
+    "x25519",
+    "mlkem768",
+    "x25519",
+  ];
+  for (const [index, type] of keyTypes.entries())
+    await keyType(index).selectOption(type);
+  const single = await publicConfig.inputValue();
+  await button("生成 VLESS 加密配置").click();
+  await expect(publicConfig).not.toHaveValue(single);
   await expect(field("VLESS 服务端解密配置")).toHaveCount(0);
+  const keys = (await publicConfig.inputValue()).split(".");
+  assert.deepEqual(
+    keys.slice(3).map((key) => Buffer.from(key, "base64url").length),
+    keyTypes.map((type) => (type === "mlkem768" ? 1184 : 32)),
+  );
+  await expect(publicConfig).toHaveAttribute("maxlength", "16384");
+  await publicConfig.fill(
+    [...keys.slice(0, 3), "100-60-80", ...keys.slice(3)].join("."),
+  );
+  await button("编辑 VLESS 服务端解密配置").click();
+  const privateConfig = field("VLESS 服务端解密配置");
+  const serverKeys = (await privateConfig.inputValue()).split(".");
+  assert.deepEqual(
+    serverKeys.slice(3).map((key) => Buffer.from(key, "base64url").length),
+    keyTypes.map((type) => (type === "mlkem768" ? 64 : 32)),
+  );
+  await privateConfig.fill(
+    [
+      ...serverKeys.slice(0, 3),
+      "100-100-120",
+      "100-1-2",
+      ...serverKeys.slice(3),
+    ].join("."),
+  );
+  await button("收起 VLESS 服务端解密配置").click();
   assert.equal(
     (await all()).length,
     0,
@@ -175,27 +226,23 @@ try {
   await expect(page.getByRole("dialog")).toContainText("0 条可用节点");
   await button("关闭").click();
   await authenticate(h.tokens[1]);
-  await page.goto(server.origin + "/subscription");
-  await field("包含线路").fill(name);
-  await field("客户端格式").selectOption("clash");
-  await button("生成预览").click();
-  await expect(page.locator("pre.preview")).toContainText('"ech-opts"');
-  const user = await h.one("SELECT token FROM v2_user WHERE id=2");
-  const response = await h.mf.dispatchFetch(
-    `https://api.test/api/v1/client/subscribe?token=${user.token}&flag=clash&filter=${encodeURIComponent(name)}`,
+  const link = await openQuickSubscription(page, server.origin);
+  const active = await deliveredSubscription(page, link, {
+    flag: "clash",
+    filter: name,
+  });
+  const publicOutput = await active.text();
+  assert.ok(publicOutput.includes('"ech-opts"'));
+  assert.ok(!publicOutput.includes(draft.encryption.decryption));
+  assert.ok(!publicOutput.includes("ech_private_key"));
+  await deliveredSubscription(
+    page,
+    link,
+    { flag: "sing_box", filter: name },
+    422,
   );
-  assert.equal(response.status, 200);
-  assert.deepEqual(
-    JSON.parse(await page.locator("pre.preview").textContent()),
-    await response.json(),
-  );
-  await noPrivateWorkerFields(draft.encryption.decryption);
-  await field("客户端格式").selectOption("sing_box");
-  await button("生成预览").click();
-  await expect(page.getByText("0 条可用线路", { exact: true })).toBeVisible();
-  await expect(button("下载配置")).toBeDisabled();
   console.log(
-    "✓ admin and user browser WASM previews match Worker output, exclude private keys, and filter unsupported combined encryption without downgrade",
+    "✓ admin WASM and subscriber output preserve public encryption settings and filter unsupported formats",
   );
 
   await authenticate(h.tokens[0]);
@@ -203,6 +250,9 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await edit();
   await expect(field("ECH 客户端配置")).not.toHaveValue("");
+  await expect(field("生成密钥对数")).toHaveValue("8");
+  for (const [index, type] of keyTypes.entries())
+    await expect(keyType(index)).toHaveValue(type);
   await expect(field("VLESS 客户端加密配置")).toHaveValue(
     draft.encryption.encryption,
   );

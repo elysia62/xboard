@@ -1,13 +1,6 @@
 import "./UserPages.css";
-import { useEffect, useState, type FormEvent } from "react";
-import {
-  api,
-  USER,
-  type UserProfile,
-  type Session,
-  type EmailStatus,
-  type SiteConfig,
-} from "@xboard/api-client";
+import { useState, type FormEvent } from "react";
+import { api, USER, type UserProfile, type Session } from "@xboard/api-client";
 import {
   useQuery,
   Panel,
@@ -23,6 +16,8 @@ import {
   messageOf,
 } from "@xboard/ui";
 
+import { TelegramCards } from "./TelegramCards";
+
 type SignedOut = (message: string) => void;
 export function Profile({
   user,
@@ -33,8 +28,10 @@ export function Profile({
   onSignedOut: SignedOut;
   onChange: () => Promise<void>;
 }) {
-  const site = useQuery<SiteConfig>("/api/v1/guest/comm/config");
-  const query = useQuery<Session[]>(USER + "/getActiveSession");
+  const [showSecurity, setShowSecurity] = useState(false);
+  const query = useQuery<Session[]>(
+    showSecurity ? USER + "/getActiveSession" : null,
+  );
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const [selected, setSelected] = useState<Session | null>(null),
@@ -165,22 +162,7 @@ export function Profile({
             </Button>
           </form>
         </Panel>
-        {site.data?.telegram_url && (
-          <Panel
-            title="Telegram 讨论组"
-            className="user-telegram-card"
-            action={
-              <a
-                className="button button-primary user-telegram-join"
-                href={site.data.telegram_url}
-              >
-                立即加入
-              </a>
-            }
-          >
-            {null}
-          </Panel>
-        )}
+        <TelegramCards user={user} refresh={onChange} />
         <Panel title="重置订阅信息" className="user-reset-panel">
           <p className="user-reset-notice">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -204,7 +186,10 @@ export function Profile({
           </Button>
         </Panel>
       </div>
-      <details className="user-account-security section-gap">
+      <details
+        className="user-account-security section-gap"
+        onToggle={(event) => setShowSecurity(event.currentTarget.open)}
+      >
         <summary>账户与安全</summary>
         <Panel title="账户信息" className="section-gap">
           <dl className="user-summary user-account-details">
@@ -226,7 +211,6 @@ export function Profile({
             订阅凭据与登录密码分别管理。如需更换订阅链接，请使用上方「重置订阅信息」。
           </p>
         </Panel>
-        <EmailVerification onSignedOut={onSignedOut} />
         <Panel
           title="已登录会话"
           description="当前设备有明确标记。撤销其他会话不会退出当前设备。"
@@ -387,115 +371,5 @@ export function Profile({
         </Modal>
       )}
     </div>
-  );
-}
-
-function EmailVerification({ onSignedOut }: { onSignedOut: SignedOut }) {
-  const query = useQuery<EmailStatus>(USER + "/emailStatus");
-  const [code, setCode] = useState(""),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [notice, setNotice] = useState("");
-  const [countdown, setCountdown] = useState(0);
-  useEffect(() => {
-    if (!countdown) return;
-    const timer = setTimeout(
-      () => setCountdown((value) => Math.max(0, value - 1)),
-      1000,
-    );
-    return () => clearTimeout(timer);
-  }, [countdown]);
-  const send = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      await api.post("/api/v1/passport/comm/sendEmailVerify", {
-        email: query.data?.email,
-        purpose: "verify_email",
-      });
-      setNotice("如果邮箱符合条件，验证码将发送至该邮箱，请检查收件箱。");
-      setCountdown(60);
-    } catch (e) {
-      setError(messageOf(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const verify = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      await api.post(USER + "/verifyEmail", { email_code: code });
-      onSignedOut("邮箱验证成功，所有登录会话已撤销。请重新登录。");
-    } catch (e) {
-      setError(messageOf(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Panel
-      title="邮箱验证"
-      description="验证邮箱后，可以通过验证码找回账户。"
-      className="section-gap"
-    >
-      <QueryState
-        loading={query.loading}
-        error={query.error}
-        retry={query.reload}
-      >
-        {query.data?.verified ? (
-          <Alert kind="success">{query.data.email} 已验证。</Alert>
-        ) : (
-          <form
-            className="stack user-profile-form"
-            onSubmit={(e) => {
-              void verify(e);
-            }}
-          >
-            {error && <Alert>{error}</Alert>}
-            {notice && <Alert kind="success">{notice}</Alert>}
-            <p className="text-small muted">
-              验证 {query.data?.email}。验证完成后将撤销所有会话，请重新登录。
-            </p>
-            {!query.data?.mail_available && (
-              <Alert kind="info">站点尚未启用邮件服务，请联系管理员。</Alert>
-            )}
-            <Field label="邮箱验证码">
-              <Input
-                value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                minLength={12}
-                maxLength={12}
-                pattern="[0-9]{12}"
-                required
-                disabled={busy}
-              />
-            </Field>
-            <div className="row-wrap">
-              <Button
-                variant="secondary"
-                disabled={busy || countdown > 0 || !query.data?.mail_available}
-                onClick={() => {
-                  void send();
-                }}
-              >
-                {countdown ? `${countdown} 秒后可重发` : "发送验证码"}
-              </Button>
-              <Button
-                type="submit"
-                loading={busy}
-                disabled={!query.data?.mail_available}
-              >
-                验证邮箱
-              </Button>
-            </div>
-          </form>
-        )}
-      </QueryState>
-    </Panel>
   );
 }

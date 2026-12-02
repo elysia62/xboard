@@ -4,11 +4,14 @@ import { readProtocolSettings } from "../lib/node-protocol";
 import { z } from "zod";
 import {
   id,
+  serverGroupName,
   planInput,
   resetPolicy,
   serverInput,
   ss2022Cipher,
   tlsDnsName,
+  VLESS_MAX_KEYS,
+  vlessKeyTypes,
   serverPushInterval,
   serverPullInterval,
   siteSettingsInput,
@@ -27,7 +30,6 @@ import {
   randomToken,
   settings,
 } from "../lib";
-import { mailAvailable } from "./mail";
 import { intervalSettings } from "../lib/node-intervals";
 import {
   registrationConfigFields,
@@ -35,7 +37,7 @@ import {
   validatedRegistrationConfig,
 } from "./registration";
 import { plans } from "./catalog";
-import { encodeBase64, realityKeys } from "../lib/node-keys";
+import { encodeBase64, realityKeys, vlessKeys } from "../lib/node-keys";
 import { echKeys } from "../lib/advanced-tls";
 
 import { saveNode } from "./node-admin";
@@ -89,8 +91,45 @@ adminRoutes.post("/plan/save", async (c) => {
   return c.json({ data: true });
 });
 adminRoutes.get("/server/group/fetch", async (c) => {
+  const d = db(c.env);
+  if (c.req.query("details") === "1") {
+    const query = z
+      .strictObject({
+        details: z.literal("1"),
+        search: z.string().trim().max(100).default(""),
+        sort: z
+          .enum(["id", "name", "users_count", "server_count"])
+          .default("id"),
+        direction: z.enum(["asc", "desc"]).default("desc"),
+        page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+        page_size: z.coerce.number().int().min(1).max(500).default(10),
+      })
+      .parse(c.req.query());
+    const where =
+      "FROM v2_server_group g WHERE instr(lower(g.name),lower(?))>0";
+    const order = query.sort === "name" ? "g.name COLLATE NOCASE" : query.sort;
+    const [rows, count] = await d.batch([
+      d.statement(
+        `SELECT g.id,g.name,
+        (SELECT COUNT(*) FROM v2_user u WHERE u.group_id=g.id AND u.archived_at IS NULL) AS users_count,
+        (SELECT COUNT(*) FROM server_group_members m JOIN v2_server s ON s.id=m.server_id
+          WHERE m.group_id=g.id AND s.deleted_at IS NULL) AS server_count
+        ${where} ORDER BY ${order} ${query.direction},g.id DESC LIMIT ? OFFSET ?`,
+        [query.search, query.page_size, (query.page - 1) * query.page_size],
+      ),
+      d.statement(`SELECT COUNT(*) AS total ${where}`, [query.search]),
+    ]);
+    return c.json({
+      data: {
+        items: rows!.results,
+        total: (count!.results[0] as { total: number }).total,
+        page: query.page,
+        per_page: query.page_size,
+      },
+    });
+  }
   const all = c.req.query("all") === "1";
-  const rows = await db(c.env).all(
+  const rows = await d.all(
     "SELECT * FROM v2_server_group ORDER BY id LIMIT ? OFFSET ?",
     [all ? 2001 : 50, all ? 0 : page(c)],
   );
@@ -101,16 +140,41 @@ adminRoutes.get("/server/group/fetch", async (c) => {
 adminRoutes.post("/server/group/save", async (c) => {
   const v = await body(
     c,
-    z.object({ id: id.optional(), name: z.string().min(1).max(100) }),
+    z
+      .object({
+        id: id.optional(),
+        name: serverGroupName,
+        previous_name: serverGroupName.optional(),
+      })
+      .refine(
+        (v) => (v.previous_name === undefined) === (v.id === undefined),
+        "编辑权限组时须同时提交 ID 和原组名",
+      ),
   );
   const d = db(c.env);
-  await d.batch([
-    d.statement(
-      "INSERT INTO v2_server_group(id,name) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name",
-      [v.id ?? null, v.name],
-    ),
-    audit(c.env, c.get("user").id, "group.save", String(v.id ?? v.name)),
-  ]);
+  if (v.id === undefined) {
+    await d.batch([
+      d.statement("INSERT INTO v2_server_group(name) VALUES(?)", [v.name]),
+      audit(c.env, c.get("user").id, "group.save", v.name),
+    ]);
+  } else {
+    const [update] = await d.batch([
+      d.statement(
+        "UPDATE v2_server_group SET name=? WHERE id=? AND name=? RETURNING id",
+        [v.name, v.id, v.previous_name!],
+      ),
+      d.statement(
+        "INSERT INTO audit_log(actor_id,action,target) SELECT ?,'group.save',? WHERE changes()>0",
+        [c.get("user").id, String(v.id)],
+      ),
+    ]);
+    if (!update?.results.length)
+      throw new ApiError(
+        409,
+        "权限组已被修改或删除，请刷新后重试",
+        "group_conflict",
+      );
+  }
   return c.json({ data: true });
 });
 adminRoutes.get("/server/manage/getNodes", async (c) => {
@@ -181,12 +245,23 @@ adminRoutes.post("/server/manage/generateKey", async (c) => {
       z.strictObject({ kind: z.literal("reality") }),
       z.strictObject({ kind: z.literal("ss2022"), cipher: ss2022Cipher }),
       z.strictObject({ kind: z.literal("ech"), public_name: tlsDnsName }),
-      z.strictObject({
-        kind: z.literal("vless"),
-        appearance: z.enum(["native", "xorpub", "random"]).default("native"),
-        rtt: z.enum(["0rtt", "1rtt"]).default("0rtt"),
-        ticket_seconds: z.number().int().min(0).max(86400).default(600),
-      }),
+      z
+        .strictObject({
+          kind: z.literal("vless"),
+          appearance: z.enum(["native", "xorpub", "random"]).default("native"),
+          rtt: z.enum(["0rtt", "1rtt"]).default("0rtt"),
+          ticket_seconds: z.number().int().min(0).max(86400).default(600),
+          key_count: z.number().int().min(1).max(VLESS_MAX_KEYS).optional(),
+          key_types: z
+            .array(z.enum(vlessKeyTypes))
+            .min(1)
+            .max(VLESS_MAX_KEYS)
+            .optional(),
+        })
+        .refine(
+          (v) => !(v.key_count !== undefined && v.key_types !== undefined),
+          "请选择 key_count 或按顺序提供 key_types",
+        ),
     ]),
   );
   // Candidate keys are returned only to this administrator; generation does not mutate a node.
@@ -194,13 +269,15 @@ adminRoutes.post("/server/manage/generateKey", async (c) => {
     value.kind === "ech"
       ? echKeys(value.public_name)
       : value.kind === "vless"
-        ? await (async () => {
-            const pair = await realityKeys();
-            return {
-              encryption: `mlkem768x25519plus.${value.appearance}.${value.rtt}.${pair.public_key}`,
-              decryption: `mlkem768x25519plus.${value.appearance}.${value.ticket_seconds}s.${pair.private_key}`,
-            };
-          })()
+        ? await vlessKeys(
+            `mlkem768x25519plus.${value.appearance}.${value.rtt}`,
+            `mlkem768x25519plus.${value.appearance}.${value.ticket_seconds}s`,
+            value.key_types ??
+              Array.from(
+                { length: value.key_count ?? 1 },
+                () => "x25519" as const,
+              ),
+          )
         : value.kind === "reality"
           ? await realityKeys()
           : {
@@ -256,7 +333,6 @@ adminRoutes.get("/config/fetch", async (c) => {
       reset_traffic_method: value.reset_traffic_method ?? "monthly",
       ...registration,
       ...intervalSettings(value),
-      mail_available: mailAvailable(c.env),
     },
   });
 });
@@ -268,15 +344,12 @@ adminRoutes.post("/config/save", async (c) => {
       ...siteBrandingFields,
       site: siteSettingsInput.optional(),
       registration_open: z.boolean(),
-      email_verify_required: z.boolean().optional(),
       reset_traffic_method: resetPolicy.optional(),
       server_push_interval: serverPushInterval.optional(),
       server_pull_interval: serverPullInterval.optional(),
       ...registrationConfigFields,
     }),
   );
-  if (v.email_verify_required && !mailAvailable(c.env))
-    throw new ApiError(422, "请先配置邮件服务");
   const registration = await validatedRegistrationConfig(c.env, v),
     d = db(c.env);
   await d.batch([

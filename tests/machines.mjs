@@ -1,11 +1,11 @@
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Miniflare } from "miniflare";
-import { statements } from "./sql.mjs";
+import { installSchema } from "./sql.mjs";
 import { seedSite } from "./site-fixture.mjs";
 import { serveWorker, createAssets, browserOptions } from "./worker-server.mjs";
 
@@ -97,18 +97,7 @@ try {
         .bind(...values)
         .all()
     ).results;
-  const migrations = new URL(
-    "../packages/database/migrations/",
-    import.meta.url,
-  );
-  for (const name of (await readdir(migrations))
-    .filter((name) => name.endsWith(".sql"))
-    .sort())
-    await d.batch(
-      statements(await readFile(new URL(name, migrations), "utf8")).map((sql) =>
-        d.prepare(sql),
-      ),
-    );
+  await installSchema(d);
   await seedSite(d);
   await run("INSERT INTO v2_server_group(id,name) VALUES(1,'Machines')");
   await run(
@@ -168,10 +157,11 @@ try {
 
   const settings = { tls: { enabled: false } };
   async function saveNode(id, machineId, extra = {}) {
+    const existing = await one("SELECT revision FROM v2_server WHERE id=?", id);
     return call("/api/v2/admin/server/manage/save", {
       token: session,
       body: {
-        id,
+        ...(existing ? { id, revision: existing.revision } : {}),
         name: `Node ${id}`,
         type: "vmess",
         host: "127.0.0.1",
@@ -193,7 +183,7 @@ try {
   assert.equal(
     (await one("SELECT machine_id FROM v2_server WHERE id=1")).machine_id,
     first.id,
-    "Older editors preserve binding",
+    "Editing other fields preserves the machine binding",
   );
   await call(
     "/api/v2/admin/server/manage/save",
@@ -201,6 +191,8 @@ try {
       token: session,
       body: {
         id: 1,
+        revision: (await one("SELECT revision FROM v2_server WHERE id=1"))
+          .revision,
         name: "Bad",
         type: "vmess",
         host: "127.0.0.1",

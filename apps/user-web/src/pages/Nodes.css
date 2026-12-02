@@ -41,11 +41,46 @@
   background: var(--surface);
 }
 .node-help {
+  position: relative;
   display: inline-flex;
   align-items: center;
   font-size: 16px;
   margin-left: 4px;
+}
+.node-help button {
+  display: flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
   cursor: help;
+}
+.node-help-message {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  width: max-content;
+  max-width: 54vw;
+  padding: 8px 12px;
+  border-radius: 3px;
+  color: white;
+  background: #262626;
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: normal;
+  text-align: left;
+}
+.node-help-message::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: calc(50% - 4px);
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  background: inherit;
 }
 .node-status-dot {
   width: 6px;

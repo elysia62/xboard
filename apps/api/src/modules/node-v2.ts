@@ -317,13 +317,7 @@ nodeV2Routes.use("*", async (c, next) => {
     await next();
     return;
   }
-  if (
-    absent ||
-    !(typeof rawId === "number" || typeof rawId === "string") ||
-    !/^\d+$/.test(String(rawId))
-  )
-    throw new ApiError(403, "节点鉴权失败");
-  const node = await authenticateNode(c.env, Number(rawId), token);
+  const node = await authenticateNode(c.env, rawId, token);
   c.set("node", node);
   await next();
   if (

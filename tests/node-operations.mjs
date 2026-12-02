@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
-import { A, U, harness } from "./harness.mjs";
+import { A, U, harness, nodeEditInput } from "./harness.mjs";
 import { serveWorker, browserOptions } from "./worker-server.mjs";
 
 const withBrowser = process.argv.includes("--browser");
@@ -35,10 +35,7 @@ const update = async (node, patch = {}, expected = 200) =>
     base + "/save",
     1,
     {
-      ...node,
-      show: !!node.show,
-      enabled: !!node.enabled,
-      rate_time_enable: !!node.rate_time_enable,
+      ...nodeEditInput(node),
       ...patch,
       request_id: randomUUID(),
     },
@@ -46,23 +43,136 @@ const update = async (node, patch = {}, expected = 200) =>
   );
 const target = (node) => ({ id: node.id, revision: node.revision });
 const nodeRequest = (id, path, payload, reportId, token = h.nodeToken) =>
-  mf.dispatchFetch(`https://api.test${path}?node_id=${id}&token=${token}`, {
-    ...(payload === undefined
-      ? {}
-      : { method: "POST", body: JSON.stringify(payload) }),
-    headers: {
-      "content-type": "application/json",
-      ...(reportId ? { "x-report-id": reportId } : {}),
+  mf.dispatchFetch(
+    `https://api.test${path}?node_id=${encodeURIComponent(id)}&token=${token}`,
+    {
+      ...(payload === undefined
+        ? {}
+        : { method: "POST", body: JSON.stringify(payload) }),
+      headers: {
+        "content-type": "application/json",
+        ...(reportId ? { "x-report-id": reportId } : {}),
+      },
     },
-  });
-const nodeJson = async (id, path, payload, expected = 200, reportId) => {
-  const response = await nodeRequest(id, path, payload, reportId);
+  );
+const nodeJson = async (id, path, payload, expected = 200, reportId, token) => {
+  const response = await nodeRequest(id, path, payload, reportId, token);
   const body = await response.json();
   assert.equal(response.status, expected, JSON.stringify(body));
   return body;
 };
 try {
   await h.grant(2);
+  const config = "/api/v1/server/UniProxy/config";
+  const v2Config = "/api/v2/server/config";
+  const custom = input("文本节点", {
+    code: "沪-HK_02",
+    request_id: randomUUID(),
+  });
+  const replies = await Promise.all([
+    api(base + "/save", 1, custom),
+    api(base + "/save", 1, custom),
+  ]);
+  assert.deepEqual(replies, [true, true]);
+  const [firstNode] = await list();
+  assert.equal((await list()).length, 1);
+  assert.equal(firstNode.code, custom.code);
+  assert.equal((await nodeJson(custom.code, config)).protocol, "vless");
+  assert.equal((await nodeJson(custom.code, v2Config)).protocol, "vless");
+  await nodeJson(custom.code, config, undefined, 403, undefined, "");
+  const duplicate = await h.request(
+    base + "/save",
+    1,
+    input("Duplicate", { code: custom.code }),
+  );
+  assert.equal(duplicate.status, 409);
+  assert.equal((await duplicate.json()).error.code, "node_code_conflict");
+  const anotherType = await create("另一个协议", {
+    code: custom.code,
+    type: "trojan",
+  });
+  const byProtocol = await mf.dispatchFetch(
+    "https://api.test" +
+      config +
+      "?node_type=trojan&node_id=" +
+      encodeURIComponent(custom.code) +
+      "&token=" +
+      h.nodeToken,
+  );
+  assert.equal((await byProtocol.json()).protocol, "trojan");
+  const races = await Promise.all(
+    ["A", "B"].map((suffix) =>
+      h.request(
+        base + "/save",
+        1,
+        input("Concurrent " + suffix, { code: "same-code" }),
+      ),
+    ),
+  );
+  assert.deepEqual(races.map((response) => response.status).sort(), [200, 409]);
+  for (const fields of [
+    { id: firstNode.id },
+    { id: 701 },
+    { revision: 1 },
+    { create_id: 700 },
+    { code: 700 },
+    { code: "X".repeat(256) },
+    { code: "x\0y" },
+  ])
+    await api(base + "/save", 1, input("Invalid", fields), 422);
+  await api(
+    base + "/save",
+    1,
+    input("Missing edit", { id: 700, revision: 1 }),
+    404,
+  );
+  assert.equal(await get(700), undefined);
+  await api(base + "/save", 2, input("Forbidden", { code: "denied" }), 403);
+  const copy = await api(base + "/copy", 1, {
+    ...target(firstNode),
+    request_id: randomUUID(),
+    name: "副本",
+  });
+  assert.equal((await get(copy.id)).code, null);
+  // A text code equal to another node's database ID takes priority in server-token mode.
+  await update(anotherType, { code: String(firstNode.id) });
+  assert.equal((await nodeJson(firstNode.id, v2Config)).protocol, "trojan");
+  await update(await get(anotherType.id), { code: null });
+  assert.equal((await nodeJson(firstNode.id, v2Config)).protocol, "vless");
+  await update(firstNode, { code: "new/ID" });
+  await nodeJson(custom.code, v2Config, undefined, 403);
+  assert.equal((await nodeJson("new/ID", v2Config)).protocol, "vless");
+  await update(firstNode, { code: "stale" }, 409);
+  await api(base + "/drop", 1, {
+    ...target(await get(firstNode.id)),
+    request_id: randomUUID(),
+  });
+  await nodeJson("new/ID", v2Config, undefined, 403);
+  await api(
+    base + "/save",
+    1,
+    input("Archived edit", { id: firstNode.id, revision: 2 }),
+    404,
+  );
+  assert.equal(
+    (await create("重新使用标识", { code: "new/ID" })).code,
+    "new/ID",
+  );
+  // Current Xboard exports can contain the maximum supported database ID.
+  await run(
+    "INSERT INTO v2_server(id,name,type,host,port,server_port,group_ids) VALUES(2147483647,'imported','vless','edge.test',443,443,'[1]')",
+  );
+  const automatic = await create("After import");
+  const copyAfterImport = await api(base + "/copy", 1, {
+    ...target(automatic),
+    request_id: randomUUID(),
+    name: "Copy after import",
+  });
+  assert.ok(automatic.id < 2147483647 && copyAfterImport.id < 2147483647);
+  assert.notEqual(copyAfterImport.id, automatic.id);
+  console.log(
+    "✓ Editable node codes, per-protocol uniqueness, token lookup, retries, copies and versioned edits work with system-assigned IDs",
+  );
   await api(A + "/server/route/fetch", 2, undefined, 403);
   const makeRoute = (remarks, action, action_value = null) =>
     api(A + "/server/route/save", 1, {
@@ -366,9 +476,9 @@ try {
     { id: 1, name: "Assigned", request_id: randomUUID() },
     409,
   );
-  await api(A + "/server/group/save", 1, { name: "Disposable group" });
+  await api(A + "/server/group/save", 1, { name: "Disposable-group" });
   const disposableGroup = (await api(A + "/server/group/fetch?all=1", 1)).find(
-    (g) => g.name === "Disposable group",
+    (g) => g.name === "Disposable-group",
   );
   const deleteGroup = {
     id: disposableGroup.id,
@@ -377,6 +487,141 @@ try {
   };
   await api(A + "/server/group/drop", 1, deleteGroup);
   await api(A + "/server/group/drop", 1, deleteGroup);
+  await api(
+    A + "/server/group/save",
+    1,
+    {
+      id: deleteGroup.id,
+      name: "Stale-editor",
+      previous_name: deleteGroup.name,
+    },
+    409,
+  );
+  const groupAuditCount = () =>
+    one("SELECT COUNT(*) AS n FROM audit_log WHERE action='group.save'");
+  const beforeInvalidNames = await groupAuditCount();
+  for (const name of [
+    "",
+    "a",
+    "   ",
+    "a".repeat(51),
+    "a b",
+    " ab",
+    "ab ",
+    "中.文",
+    "百分%",
+    "ab😀",
+    "あい",
+    "中文龦",
+    "ab\n",
+  ])
+    await api(A + "/server/group/save", 1, { name }, 422);
+  await api(
+    A + "/server/group/save",
+    1,
+    { id: deleteGroup.id, name: "Stale-editor" },
+    422,
+  );
+  assert.deepEqual(await groupAuditCount(), beforeInvalidNames);
+  for (const name of ["一龥", "Z9_-", "字".repeat(50)])
+    await api(A + "/server/group/save", 1, { name });
+  await api(A + "/server/group/save", 1, { name: "Pending-directory-test" });
+  const countedGroup = (await api(A + "/server/group/fetch?all=1", 1)).find(
+    (group) => group.name === "Pending-directory-test",
+  );
+  const beforeGroupEdit = await one(
+    "SELECT COUNT(*) AS n FROM audit_log WHERE action='group.save'",
+  );
+  await api(A + "/server/group/save", 1, {
+    id: countedGroup.id,
+    previous_name: countedGroup.name,
+    name: "Group-_",
+  });
+  await api(
+    A + "/server/group/save",
+    1,
+    {
+      id: countedGroup.id,
+      previous_name: countedGroup.name,
+      name: "Lost-edit",
+    },
+    409,
+  );
+  assert.equal(
+    (await one("SELECT COUNT(*) AS n FROM audit_log WHERE action='group.save'"))
+      .n,
+    beforeGroupEdit.n + 1,
+  );
+  await api(A + "/server/group/save", 1, { name: "Group-000" });
+  await h.grant(4, { group_id: countedGroup.id });
+  await run("UPDATE v2_user SET banned=1 WHERE id=4");
+  const counted = await create("Counted root", {
+    group_ids: [1, countedGroup.id],
+    enabled: false,
+  });
+  await create("Counted alias", {
+    parent_id: counted.id,
+    group_ids: [1, countedGroup.id],
+  });
+  const archivedGroupNode = await create("Archived count fixture", {
+    group_ids: [countedGroup.id],
+  });
+  await api(base + "/drop", 1, {
+    ...target(archivedGroupNode),
+    request_id: randomUUID(),
+  });
+  const groupDetails = A + "/server/group/fetch?details=1";
+  assert.equal((await api(groupDetails + "&search=%25", 1)).total, 0);
+  const limited = await api(groupDetails + "&search=-_&page_size=1", 1);
+  assert.deepEqual(limited, {
+    items: [
+      {
+        id: countedGroup.id,
+        name: "Group-_",
+        users_count: 1,
+        server_count: 2,
+      },
+    ],
+    total: 1,
+    page: 1,
+    per_page: 1,
+  });
+  for (const sort of ["name", "users_count", "server_count"]) {
+    const first = await api(
+      groupDetails +
+        "&search=GROUP&sort=" +
+        sort +
+        "&page_size=1&direction=desc",
+      1,
+    );
+    const second = await api(
+      groupDetails +
+        "&search=GROUP&sort=" +
+        sort +
+        "&page_size=1&direction=desc&page=2",
+      1,
+    );
+    assert.equal(second.total, 2);
+    assert.deepEqual(
+      [first.items[0].name, second.items[0].name],
+      ["Group-_", "Group-000"],
+    );
+  }
+  await api(groupDetails + "&page_size=501", 1, undefined, 422);
+  await api(groupDetails + "&sort=unknown", 1, undefined, 422);
+  await api(groupDetails, 2, undefined, 403);
+  assert.deepEqual(
+    (await api(groupDetails + "&page_size=500&page=10", 1)).items,
+    [],
+  );
+  assert.ok(
+    (await api(A + "/server/group/fetch?all=1", 1)).every(
+      (group) => !("users_count" in group),
+    ),
+  );
+  console.log(
+    "✓ Group directory counts members and live routes, sorts and pages literal searches. Stale renames preserve both the current group and its audit history",
+  );
   await api(A + "/plan/save", 1, {
     name: "Disposable plan",
     group_id: 1,
@@ -536,6 +781,7 @@ try {
     ).toBeVisible();
     await page.goto(server.origin + "/admin/servers");
     await page.getByRole("button", { name: "添加节点", exact: true }).click();
+    await page.getByLabel("协议类型", { exact: true }).selectOption("vless");
     await page.locator('[name="name"]').fill("Browser operations node");
     await page.locator('[name="host"]').fill("browser.example.test");
     const browserRoute = (await api(A + "/server/route/fetch", 1)).find(

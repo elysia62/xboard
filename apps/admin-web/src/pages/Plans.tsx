@@ -1,12 +1,16 @@
 import { EditorDialog } from "./EditorDialog";
+import { GroupEditor } from "./GroupEditor";
+import { DataTablePager } from "./DataTablePager";
+import { SortHeading } from "./TableColumns";
 import "./ResponsiveTable.css";
 import { TableAction } from "./TableAction";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   api,
   ADMIN,
   type AdminPlan,
   type Group,
+  type GroupDetail,
   type PlanResetPolicy,
 } from "@xboard/api-client";
 import { planInput } from "@xboard/contracts";
@@ -245,7 +249,7 @@ export function PlansPage() {
     <>
       <PageHeader
         title="订阅套餐"
-        description="建立套餐权益模板，配置流量、权限分组、速率、设备和分配名额。"
+        description="在这里可以配置订阅计划，包括添加、删除、编辑等操作。"
       />
       <div className="admin-list-toolbar">
         <div className="row-wrap">
@@ -415,30 +419,44 @@ export function PlansPage() {
     </>
   );
 }
+const groupColumns = [
+  { key: "id", label: "组ID" },
+  { key: "name", label: "组名称" },
+  { key: "users_count", label: "用户数量" },
+  { key: "server_count", label: "节点数量" },
+] as const;
+const groupPageSizes = [10, 20, 30, 40, 50, 100, 500];
+
 export function GroupsPage() {
+  const [notice, setNotice] = useState("");
   const [page, setPage] = useState(1),
-    query = useQuery<Group[]>(ADMIN + "/server/group/fetch?page=" + page),
+    [pageSize, setPageSize] = useState(10),
+    [search, setSearch] = useState(""),
+    [sort, setSort] = useState("id"),
+    [direction, setDirection] = useState<"asc" | "desc">("desc"),
     [drop, setDrop] = useState<Group | null>(null),
-    [edit, setEdit] = useState<Group | null | undefined>(undefined),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
-  const save = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    setBusy(true);
-    setError("");
-    try {
-      await api.post(ADMIN + "/server/group/save", {
-        ...(edit ? { id: edit.id } : {}),
-        name: String(form.get("name")),
-      });
-      setEdit(undefined);
-      query.reload();
-    } catch (e) {
-      setError(messageOf(e));
-    } finally {
-      setBusy(false);
+    [edit, setEdit] = useState<Group | null | undefined>(undefined);
+  const query = useQuery<{ items: GroupDetail[]; total: number }>(
+    ADMIN +
+      "/server/group/fetch?" +
+      new URLSearchParams({
+        details: "1",
+        page: String(page),
+        page_size: String(pageSize),
+        search,
+        sort,
+        direction,
+      }),
+  );
+  useEffect(() => {
+    if (query.data) {
+      const lastPage = Math.max(1, Math.ceil(query.data.total / pageSize));
+      if (page > lastPage) setPage(lastPage);
     }
+  }, [page, pageSize, query.data]);
+  const filter = (text: string) => {
+    setSearch(text);
+    setPage(1);
   };
   return (
     <>
@@ -450,31 +468,64 @@ export function GroupsPage() {
         <Button
           variant="secondary"
           onClick={() => {
+            setNotice("");
             setEdit(null);
-            setError("");
           }}
         >
           <Icon name="plus" size={16} />
           添加权限组
         </Button>
+        <Input
+          aria-label="搜索权限组"
+          placeholder="搜索权限组..."
+          value={search}
+          maxLength={100}
+          onChange={(event) => filter(event.target.value)}
+        />
+        {search && (
+          <Button variant="ghost" onClick={() => filter("")}>
+            重置 <Icon name="close" size={16} />
+          </Button>
+        )}
       </div>
+      {notice && <Alert kind="success">{notice}</Alert>}
       <Panel className="admin-list-panel">
         <QueryState
           loading={query.loading}
           error={query.error}
           retry={query.reload}
         >
-          {query.data?.length ? (
+          {query.data?.items.length ? (
             <div className="table-scroll">
               <table role="table" className="data-table admin-responsive-table">
                 <thead role="rowgroup">
                   <tr role="row">
-                    <th role="columnheader" scope="col">
-                      组ID
-                    </th>
-                    <th role="columnheader" scope="col">
-                      组名称
-                    </th>
+                    {groupColumns.map(({ key, label }) => (
+                      <th
+                        key={key}
+                        role="columnheader"
+                        scope="col"
+                        aria-sort={
+                          sort === key
+                            ? direction === "asc"
+                              ? "ascending"
+                              : "descending"
+                            : undefined
+                        }
+                      >
+                        <SortHeading
+                          label={label}
+                          column={key}
+                          sort={sort}
+                          direction={direction}
+                          onChange={(column, order) => {
+                            setSort(column);
+                            setDirection(order);
+                            setPage(1);
+                          }}
+                        />
+                      </th>
+                    ))}
                     <th
                       role="columnheader"
                       scope="col"
@@ -485,17 +536,43 @@ export function GroupsPage() {
                   </tr>
                 </thead>
                 <tbody role="rowgroup">
-                  {query.data.map((g) => (
+                  {query.data.items.map((g) => (
                     <tr role="row" key={g.id}>
                       <td role="cell" data-label="组ID">
-                        <div className="admin-card-value">#{g.id}</div>
+                        <div className="admin-card-value">
+                          <span className="admin-id">{g.id}</span>
+                        </div>
                       </td>
                       <td
                         role="cell"
                         data-label="组名称"
                         className="table-main admin-card-primary"
                       >
-                        <div className="admin-card-value">{g.name}</div>
+                        <div className="admin-card-value">
+                          <span className="group-name" title={g.name}>
+                            {g.name}
+                          </span>
+                        </div>
+                      </td>
+                      <td
+                        role="cell"
+                        data-label="用户数量"
+                        className="admin-card-grid"
+                      >
+                        <div className="admin-card-value group-count">
+                          <Icon name="users" size={16} />
+                          {g.users_count}
+                        </div>
+                      </td>
+                      <td
+                        role="cell"
+                        data-label="节点数量"
+                        className="admin-card-grid"
+                      >
+                        <div className="admin-card-value group-count">
+                          <Icon name="layers" size={16} />
+                          {g.server_count}
+                        </div>
                       </td>
                       <td
                         role="cell"
@@ -507,14 +584,17 @@ export function GroupsPage() {
                             icon="edit"
                             label="编辑"
                             onClick={() => {
+                              setNotice("");
                               setEdit(g);
-                              setError("");
                             }}
                           />
                           <TableAction
                             icon="delete"
                             label="删除"
-                            onClick={() => setDrop(g)}
+                            onClick={() => {
+                              setNotice("");
+                              setDrop(g);
+                            }}
                           />
                         </div>
                       </td>
@@ -524,15 +604,19 @@ export function GroupsPage() {
               </table>
             </div>
           ) : (
-            <Empty
-              title="还没有权限分组"
-              description="例如：标准线路、高级线路。先添加权限组，再关联套餐和节点。"
-            />
+            <p className="group-empty">暂无数据</p>
           )}
-          <Pager
+          <DataTablePager
             page={page}
-            count={query.data?.length ?? 0}
-            onChange={setPage}
+            pageSize={pageSize}
+            pageSizes={groupPageSizes}
+            total={query.data?.total ?? 0}
+            selected={0}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
           />
         </QueryState>
       </Panel>
@@ -545,51 +629,12 @@ export function GroupsPage() {
         />
       )}
       {edit !== undefined && (
-        <EditorDialog
-          compact
-          title={edit ? "编辑权限组" : "创建权限组"}
-          description={
-            edit
-              ? "修改权限组信息，更新后会立即生效。"
-              : "创建新的权限组，可以为不同的用户分配不同的权限。"
-          }
-          onClose={() => {
-            if (!busy) setEdit(undefined);
-          }}
-        >
-          <form
-            className="stack"
-            onSubmit={(e) => {
-              void save(e);
-            }}
-          >
-            {error && <Alert>{error}</Alert>}
-            <Field
-              label="组名称"
-              hint="权限组名称用于标识不同的用户组，建议使用有意义的名称。"
-            >
-              <Input
-                name="name"
-                defaultValue={edit?.name ?? ""}
-                maxLength={100}
-                required
-                placeholder="请输入权限组名称"
-              />
-            </Field>
-            <div className="modal-actions">
-              <Button
-                variant="secondary"
-                disabled={busy}
-                onClick={() => setEdit(undefined)}
-              >
-                取消
-              </Button>
-              <Button type="submit" loading={busy}>
-                {edit ? "更新" : "创建权限组"}
-              </Button>
-            </div>
-          </form>
-        </EditorDialog>
+        <GroupEditor
+          group={edit}
+          onClose={() => setEdit(undefined)}
+          reloadGroups={query.reload}
+          onSaved={() => setNotice(edit ? "更新成功" : "创建成功")}
+        />
       )}
     </>
   );

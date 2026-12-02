@@ -1,3 +1,18 @@
+import { readFile } from "node:fs/promises";
+
+export async function schemaStatements() {
+  const sql = await readFile(
+    new URL("../packages/database/migrations/0001_schema.sql", import.meta.url),
+    "utf8",
+  );
+  return statements(sql);
+}
+
+export async function installSchema(db) {
+  const queries = await schemaStatements();
+  await db.batch(queries.map((sql) => db.prepare(sql)));
+}
+
 // Split SQLite statements without breaking trigger bodies, strings, or comments.
 export function statements(sql) {
   const result = [];

@@ -1,3 +1,7 @@
+import {
+  openQuickSubscription,
+  deliveredSubscription,
+} from "./browser-subscription.ts";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
@@ -97,6 +101,7 @@ try {
 
   await page.goto(server.origin + "/admin/servers");
   await button("添加节点").click();
+  await page.getByLabel("协议类型", { exact: true }).selectOption("vless");
   await page.locator('[name="name"]').fill(name);
   await page.locator('[name="host"]').fill("upload.example.test");
   await field("传输协议").selectOption("xhttp");
@@ -244,31 +249,25 @@ try {
   );
 
   await authenticate(h.tokens[1]);
-  await page.goto(server.origin + "/subscription");
-  await field("包含线路").fill(name);
-  await field("客户端格式").selectOption("base64");
-  await button("生成预览").click();
-  await expect(page.locator("pre.preview")).toContainText("vless://");
-  const user = await h.one("SELECT token FROM v2_user WHERE id=2");
-  const response = await h.mf.dispatchFetch(
-    `https://api.test/api/v1/client/subscribe?token=${user.token}&flag=base64&filter=${encodeURIComponent(name)}`,
-  );
-  assert.equal(response.status, 200);
-  const workerText = Buffer.from(await response.text(), "base64")
+  const link = await openQuickSubscription(page, server.origin);
+  const output = await deliveredSubscription(page, link, {
+    flag: "base64",
+    filter: name,
+  });
+  const uri = Buffer.from(await output.text(), "base64")
     .toString()
     .trim();
-  assert.equal(
-    (await page.locator("pre.preview").textContent()).trim(),
-    workerText,
-  );
+  assert.match(uri, /^vless:\/\//);
   assert.deepEqual(
-    JSON.parse(new URL(workerText).searchParams.get("extra")),
+    JSON.parse(new URL(uri).searchParams.get("extra")),
     node.protocol_settings.transport.extra,
   );
-  await field("客户端格式").selectOption("sing_box");
-  await button("生成预览").click();
-  await expect(page.getByText("0 条可用线路", { exact: true })).toBeVisible();
-  await expect(button("下载配置")).toBeDisabled();
+  await deliveredSubscription(
+    page,
+    link,
+    { flag: "sing_box", filter: name },
+    422,
+  );
   assert.deepEqual(await page.evaluate(() => window.__xhttpCsp), []);
 
   await authenticate(h.tokens[0]);
@@ -284,6 +283,13 @@ try {
   await editExtra();
   await applyExtra(basic);
   await page.locator('[name="type"]').selectOption("trojan");
+  await expect(button("编辑 XHTTP 高级选项")).toBeVisible();
+  await save();
+  node = await current();
+  assert.equal(node.protocol_settings.transport.kind, "xhttp");
+  assert.deepEqual(node.protocol_settings.transport.extra, normalized);
+  await edit();
+  await page.locator('[name="type"]').selectOption("shadowsocks");
   await expect(button("编辑 XHTTP 高级选项")).toHaveCount(0);
   await save();
   node = await current();
@@ -292,7 +298,7 @@ try {
   assert.deepEqual(await page.evaluate(() => window.__xhttpCsp), []);
   assert.deepEqual(failures, []);
   console.log(
-    "✓ user browser URI matches Worker output, unsupported profiles remain empty, and transport/protocol switches clear XHTTP extras under production CSP",
+    "✓ user browser URI matches Worker output, unsupported profiles remain empty, Trojan retains XHTTP extras and Shadowsocks clears them under production CSP",
   );
   console.log("Advanced XHTTP browser regression passed.");
 } finally {

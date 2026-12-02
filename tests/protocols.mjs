@@ -11,7 +11,7 @@ import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Miniflare } from "miniflare";
-import { statements } from "./sql.mjs";
+import { installSchema } from "./sql.mjs";
 import { seedSite } from "./site-fixture.mjs";
 import {
   initSync,
@@ -83,18 +83,7 @@ try {
         .prepare(sql)
         .bind(...values)
         .run();
-  const migrations = new URL(
-    "../packages/database/migrations/",
-    import.meta.url,
-  );
-  for (const name of (await readdir(migrations))
-    .filter((n) => n.endsWith(".sql"))
-    .sort())
-    await d.batch(
-      statements(await readFile(new URL(name, migrations), "utf8")).map((q) =>
-        d.prepare(q),
-      ),
-    );
+  await installSchema(d);
   await seedSite(d);
   await run(
     "INSERT INTO v2_server_group(id,name) VALUES(1,'Authorized'),(2,'Other')",
@@ -152,7 +141,6 @@ try {
     "Key generation must not mutate nodes",
   );
   const node = (id, type, settings) => ({
-    id,
     name: "Protocol " + id,
     type,
     host: "127.0.0.1",
@@ -359,14 +347,15 @@ try {
     kind: "ss2022",
     cipher: "2022-blake3-aes-128-gcm",
   });
-  await api(
-    admin + "/save",
-    adminToken,
-    node(1, "shadowsocks", {
+  await api(admin + "/save", adminToken, {
+    ...node(1, "shadowsocks", {
       cipher: "2022-blake3-aes-128-gcm",
       ss2022: rotated,
     }),
-  );
+    ...(await d
+      .prepare("SELECT id,revision FROM v2_server WHERE name='Protocol 1'")
+      .first()),
+  });
   const updated = JSON.parse(
     await (
       await request(

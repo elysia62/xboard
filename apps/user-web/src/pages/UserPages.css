@@ -614,3 +614,22 @@
 .user-reset-notice svg {
   color: #f0a020;
 }
+
+.user-telegram-guide {
+  width: min(600px, calc(100vw - 20px));
+}
+.user-telegram-guide h3 {
+  margin: 16px 0 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--list-border);
+}
+.user-binding-command {
+  display: block;
+  max-width: 100%;
+  padding: 4px 8px;
+  text-align: start;
+  overflow-wrap: anywhere;
+  color: inherit;
+  user-select: all;
+  cursor: pointer;
+}

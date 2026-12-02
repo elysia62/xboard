@@ -14,7 +14,7 @@ export function NodeRoutesFields({
 }) {
   return (
     <div className="stack">
-      <Field label="路由组" hint="按所选顺序匹配，子节点继承父节点规则。">
+      <Field label="路由组">
         <select
           aria-label="添加服务端路由"
           value=""
@@ -60,7 +60,6 @@ export function NodeRoutesFields({
           </Button>
         </div>
       ))}
-      {!selected.length && <p className="tiny muted">未选择路由组</p>}
     </div>
   );
 }

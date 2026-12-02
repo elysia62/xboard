@@ -51,7 +51,8 @@ try {
     },
   ]);
   for (const width of [1440, 390]) {
-    await page.setViewportSize({ width, height: 1000 });
+    const height = width === 1440 ? 1000 : 844;
+    await page.setViewportSize({ width, height });
     for (const screen of ["users", "servers"]) {
       await page.goto(server.origin + "/admin/" + screen);
       await expect(
@@ -89,6 +90,50 @@ try {
       }));
       assert.ok(metrics.scroll <= width + 1, JSON.stringify(metrics));
       if (screen === "users") {
+        const operations = page.getByRole("button", {
+          name: "操作",
+          exact: true,
+        });
+        await operations.click();
+        const popup = page.locator(".admin-user-operations-menu:popover-open");
+        await expect(popup).toBeVisible();
+        const trigger = await operations.boundingBox(),
+          menu = await popup.boundingBox();
+        assert.ok(
+          trigger &&
+            menu &&
+            Math.abs(menu.width - 128) < 1 &&
+            menu.height < 400,
+        );
+        const left = Math.max(
+          0,
+          Math.min(
+            width - menu.width,
+            trigger.x + (trigger.width - menu.width) / 2,
+          ),
+        );
+        assert.ok(
+          Math.abs(menu.x - left) < 2 &&
+            Math.abs(menu.y - trigger.y - trigger.height - 4) < 2,
+          JSON.stringify([trigger, menu]),
+        );
+        await page.keyboard.press("Escape");
+        await page
+          .getByRole("button", { name: "创建用户", exact: true })
+          .click();
+        const createDialog = page.getByRole("dialog", { name: "创建用户" });
+        const createRect = await createDialog.boundingBox();
+        assert.ok(
+          createRect && createRect.width === Math.min(width, 576),
+          JSON.stringify(createRect),
+        );
+        console.log("创建用户", width, JSON.stringify(createRect));
+        await page.screenshot({
+          path: directory + "/admin-user-create-" + width + ".png",
+        });
+        await createDialog
+          .getByRole("button", { name: "取消", exact: true })
+          .click();
         await expect(row.locator('[data-label="注册时间"]')).toHaveText(
           /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/,
         );
@@ -158,6 +203,12 @@ try {
           name: "高级筛选",
           exact: true,
         });
+        const sheetRect = await filterSheet.boundingBox();
+        assert.ok(
+          sheetRect &&
+            sheetRect.width === Math.min(width, 448) &&
+            sheetRect.height === height,
+        );
         await filterSheet
           .getByRole("button", { name: "添加条件", exact: true })
           .click();
@@ -275,9 +326,7 @@ try {
   );
   await page.getByRole("button", { name: "操作", exact: true }).click();
   const downloaded = page.waitForEvent("download");
-  await page
-    .getByRole("button", { name: "导出筛选结果 CSV", exact: true })
-    .click();
+  await page.getByRole("button", { name: /^导出 CSV/ }).click();
   const exportFile = await downloaded;
   const exportPath = await exportFile.path();
   assert.ok(exportPath);
@@ -329,6 +378,52 @@ try {
   });
   await page.getByRole("button", { name: "切换浅色模式", exact: true }).click();
   assert.deepEqual(errors, []);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: width === 1440 ? 1000 : 844 });
+    await page.goto(server.origin + "/admin/");
+    const panel = page.locator(".dashboard-ranking-panel").first();
+    const range = panel.getByRole("combobox");
+    await range.scrollIntoViewIfNeeded();
+    const rangeBox = await range.boundingBox(),
+      heading = await panel.getByRole("heading", { level: 2 }).boundingBox();
+    assert.ok(
+      rangeBox &&
+        heading &&
+        rangeBox.width === 120 &&
+        rangeBox.height === 36 &&
+        rangeBox.x > heading.x,
+    );
+    await range.selectOption("custom");
+    await panel.getByText(/\d{4}-\d{2}-\d{2} – /).click();
+    const start = panel.getByLabel("开始日期（UTC）"),
+      end = panel.getByLabel("结束日期（UTC）");
+    await start.fill("2026-10-01");
+    await end.fill("2026-10-07");
+    const result = page.waitForRequest(
+      (request) =>
+        request.url().includes("/stat/ranking?") &&
+        request.url().includes("start=2026-10-01") &&
+        request.url().includes("end=2026-10-07"),
+    );
+    await panel.getByRole("button", { name: "查询排名" }).click();
+    await result;
+    await page.goto(server.origin + "/admin/traffic");
+    const form = page.locator(".traffic-ranking-filters");
+    const selectBox = await form.getByLabel("排名对象").boundingBox(),
+      button = await form
+        .getByRole("button", { name: "查询排名" })
+        .boundingBox();
+    assert.ok(
+      selectBox &&
+        button &&
+        Math.abs(selectBox.y - button.y) <= 1 &&
+        selectBox.x < button.x,
+    );
+    assert.ok(button.x + button.width <= width);
+    await page.screenshot({
+      path: directory + "/admin-traffic-" + width + ".png",
+    });
+  }
   console.log(
     "PASS: desktop/mobile screenshots, no overflow, user data, row menus, password reset, node visibility, column hiding, API pagination, live search/filter and keyboard menu search",
   );

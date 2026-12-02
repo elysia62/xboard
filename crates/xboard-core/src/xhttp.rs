@@ -246,7 +246,16 @@ fn download(input: &Value) -> CoreResult<Value> {
             }
             if !matches!(
                 tls["fingerprint"].as_str(),
-                Some("" | "chrome" | "firefox" | "safari" | "edge" | "random" | "ios" | "unsafe")
+                Some(
+                    "" | "chrome"
+                        | "firefox"
+                        | "safari"
+                        | "edge"
+                        | "random"
+                        | "ios"
+                        | "qq"
+                        | "unsafe"
+                )
             ) {
                 return Err("Invalid XHTTP download TLS fingerprint".into());
             }

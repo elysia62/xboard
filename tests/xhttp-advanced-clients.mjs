@@ -510,6 +510,12 @@ try {
         defaults: true,
       },
       {
+        name: "independent QQ TLS download",
+        mode: "packet-up",
+        download: "tls",
+        downloadFingerprint: "qq",
+      },
+      {
         name: "download independent padding",
         mode: "packet-up",
         download: "tls",
@@ -668,8 +674,14 @@ try {
                       ? "wrong.example.test"
                       : "download.example.test",
                     allowInsecure: false,
-                    alpn: test.defaults ? [] : ["http/1.1"],
-                    fingerprint: test.defaults ? "" : "unsafe",
+                    alpn: test.downloadFingerprint
+                      ? ["h2"]
+                      : test.defaults
+                        ? []
+                        : ["http/1.1"],
+                    fingerprint:
+                      test.downloadFingerprint ??
+                      (test.defaults ? "" : "unsafe"),
                   },
                 }
               : {}),
@@ -869,7 +881,10 @@ try {
                   request.servername,
                   test.download === "tls" ? "download.example.test" : "",
                 );
-                assert.equal(request.version, test.defaults ? "2.0" : "1.1");
+                assert.equal(
+                  request.version,
+                  test.defaults || test.downloadFingerprint ? "2.0" : "1.1",
+                );
                 const padding =
                   new URL(request.headers.referer).searchParams.get("x_padding")
                     ?.length ?? 0;

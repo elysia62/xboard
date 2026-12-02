@@ -1,10 +1,11 @@
+import { nodeEditInput } from "./harness.mjs";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Miniflare } from "miniflare";
-import { statements } from "./sql.mjs";
+import { installSchema } from "./sql.mjs";
 import { seedSite } from "./site-fixture.mjs";
 
 const build = fileURLToPath(new URL("../build/worker/", import.meta.url));
@@ -91,18 +92,7 @@ try {
       .prepare(sql)
       .bind(...values)
       .first();
-  const directory = new URL(
-    "../packages/database/migrations/",
-    import.meta.url,
-  );
-  for (const name of (await readdir(directory))
-    .filter((name) => name.endsWith(".sql"))
-    .sort())
-    await db.batch(
-      statements(await readFile(new URL(name, directory), "utf8")).map((sql) =>
-        db.prepare(sql),
-      ),
-    );
+  await installSchema(db);
   await seedSite(db);
   await run(
     "INSERT INTO v2_server_group(id,name) VALUES(1,'Member'),(2,'Other')",
@@ -196,10 +186,7 @@ try {
   const editNode = async (id, patch) => {
     const node = (await listNodes()).find((node) => node.id === id);
     await api(A + "/server/manage/save", 1, {
-      ...node,
-      show: !!node.show,
-      enabled: !!node.enabled,
-      rate_time_enable: !!node.rate_time_enable,
+      ...nodeEditInput(node),
       request_id: randomUUID(),
       ...patch,
     });
@@ -229,7 +216,7 @@ try {
   await run("UPDATE v2_user SET u=123,d=456 WHERE id=2");
   result = await subscribe(
     2,
-    "mihomo",
+    "clash",
     { types: "all", filter: " | " },
     { "if-none-match": "W/" + originalEtag },
   );
@@ -241,6 +228,14 @@ try {
   );
   assert.equal(writes(result).length, 0);
   assert.equal(reads(result, "subscription")[0].key, originalKey);
+  const meta = await subscribe(2, "clashmeta");
+  expectStatus(meta);
+  const metaKey = writes(meta, "subscription")[0].key;
+  assert.notEqual(metaKey, originalKey);
+  const mihomo = await subscribe(2, "mihomo");
+  expectStatus(mihomo);
+  assert.equal(reads(mihomo, "subscription")[0].key, metaKey);
+  assert.equal(writes(mihomo).length, 0);
   result = await subscribe(3);
   expectStatus(result);
   assert.equal(writes(result, "subscription").length, 1);

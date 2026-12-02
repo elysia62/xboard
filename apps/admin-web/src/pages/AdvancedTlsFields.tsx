@@ -1,5 +1,11 @@
 import { useState } from "react";
 import type { ProtocolSettings } from "@xboard/api-client";
+import {
+  parseVlessConfig,
+  VLESS_CONFIG_MAX_LENGTH,
+  VLESS_MAX_KEYS,
+  type VlessKeyType,
+} from "@xboard/contracts";
 import { Button, Field, Input } from "@xboard/ui";
 
 /** Public ECH settings and the node-only key stay separate throughout editing. */
@@ -143,9 +149,15 @@ export function VlessEncryptionFields({
   value: ProtocolSettings;
   onChange: (value: ProtocolSettings) => void;
   generating: boolean;
-  onGenerate: () => void;
+  onGenerate: (keyTypes: VlessKeyType[]) => void;
 }) {
   const [showKey, setShowKey] = useState(false);
+  const [keyTypes, setKeyTypes] = useState<VlessKeyType[]>(
+    () =>
+      parseVlessConfig(value.encryption.encryption, "client")?.keyTypes ?? [
+        "x25519",
+      ],
+  );
   const update = (patch: Partial<ProtocolSettings["encryption"]>) =>
     onChange({ ...value, encryption: { ...value.encryption, ...patch } });
   return (
@@ -154,18 +166,54 @@ export function VlessEncryptionFields({
         使用 VLESS 新加密，需要节点端支持 mlkem768x25519plus。当前提供 Mihomo
         配置与通用 URI，Sing-box 和其它专用格式会跳过此线路。
       </p>
-      <p className="tiny muted">
-        生成按钮使用 native、0-RTT 和 600
-        秒会话票据；其它受支持的组合可粘贴已有配置。
-      </p>
+      <Field label="生成密钥对数" hint="默认生成 native、0-RTT 和 600 秒票据。">
+        <select
+          value={keyTypes.length}
+          onChange={(event) => {
+            const count = Number(event.target.value);
+            setKeyTypes((current) =>
+              Array.from(
+                { length: count },
+                (_, index) => current[index] ?? "x25519",
+              ),
+            );
+          }}
+        >
+          {Array.from({ length: VLESS_MAX_KEYS }, (_, i) => (
+            <option key={i + 1} value={i + 1}>
+              {i + 1}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <div className="form-grid">
+        {keyTypes.map((keyType, index) => (
+          <Field key={index} label={`第 ${index + 1} 对认证密钥类型`}>
+            <select
+              value={keyType}
+              onChange={(event) => {
+                const next = event.target.value as VlessKeyType;
+                setKeyTypes((current) => current.with(index, next));
+              }}
+            >
+              <option value="x25519">X25519</option>
+              <option value="mlkem768">ML-KEM-768</option>
+            </select>
+          </Field>
+        ))}
+      </div>
       <div>
-        <Button variant="secondary" loading={generating} onClick={onGenerate}>
+        <Button
+          variant="secondary"
+          loading={generating}
+          onClick={() => onGenerate(keyTypes)}
+        >
           生成 VLESS 加密配置
         </Button>
       </div>
       <Field
         label="VLESS 客户端加密配置"
-        hint="包含客户端使用的公钥。可粘贴已有 encryption；须与服务端 decryption 匹配。"
+        hint="可粘贴已有配置。填充段位于公钥前，公钥顺序须与服务端私钥一致。"
       >
         <textarea
           className="json-editor"
@@ -174,7 +222,7 @@ export function VlessEncryptionFields({
           onChange={(event) => update({ encryption: event.target.value })}
           spellCheck={false}
           autoComplete="off"
-          maxLength={256}
+          maxLength={VLESS_CONFIG_MAX_LENGTH}
           required
           placeholder="mlkem768x25519plus.native.0rtt.…"
         />
@@ -192,7 +240,7 @@ export function VlessEncryptionFields({
       {showKey && (
         <Field
           label="VLESS 服务端解密配置"
-          hint="decryption 包含私钥，仅用于受认证的节点下发，不进入订阅和浏览器预览。"
+          hint="可独立设置服务端填充。私钥仅下发给已认证的节点。"
         >
           <textarea
             className="json-editor"
@@ -201,7 +249,7 @@ export function VlessEncryptionFields({
             onChange={(event) => update({ decryption: event.target.value })}
             spellCheck={false}
             autoComplete="off"
-            maxLength={256}
+            maxLength={VLESS_CONFIG_MAX_LENGTH}
             required
             placeholder="mlkem768x25519plus.native.600s.…"
           />

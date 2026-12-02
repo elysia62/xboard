@@ -1,3 +1,7 @@
+import {
+  openQuickSubscription,
+  deliveredSubscription,
+} from "./browser-subscription.ts";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
@@ -58,10 +62,17 @@ try {
   };
   const edit = async (name) => {
     const row = page.getByRole("row").filter({ hasText: name });
-    await row
-      .getByRole("button", { name: `操作 ${name}`, exact: true })
+    const trigger = row.getByRole("button", {
+      name: `操作 ${name}`,
+      exact: true,
+    });
+    await trigger.scrollIntoViewIfNeeded();
+    await expect(trigger).toBeInViewport();
+    await trigger.click();
+    await page
+      .locator(".admin-row-actions:popover-open")
+      .getByRole("button", { name: "编辑", exact: true })
       .click();
-    await row.getByRole("button", { name: "编辑", exact: true }).click();
   };
   const create = async (name, host) => {
     await button("添加节点").click();
@@ -102,6 +113,7 @@ try {
   };
   await page.goto(server.origin + "/admin/servers");
   await create("SOCKS plain", "socks.example.test");
+  await selectType("vless");
   await field("传输协议").selectOption("ws");
   await field("WebSocket 路径").fill("/discard-this-transport");
   await check("启用 ECH").check();
@@ -133,6 +145,7 @@ try {
   await field("安全性").selectOption("none");
   await save();
   await create("HTTPS", "https.example.test");
+  await selectType("vless");
   await field("安全性").selectOption("reality");
   await button("生成 Reality 密钥对").click();
   await expect(field("Reality 私钥")).not.toHaveValue("");
@@ -209,56 +222,41 @@ try {
     await expect(row.locator('[role="cell"]')).toHaveCount(4);
     await expect(row).toContainText("1 x");
   }
-  await page.goto(server.origin + "/subscription");
-  const user = await h.one("SELECT token,uuid FROM v2_user WHERE id=2");
-  const previewMatchesWorker = async (type, format, expectedCount) => {
-    await field("协议筛选").selectOption(type);
-    await field("客户端格式").selectOption(format);
-    const url = new URL(await field("订阅链接").inputValue());
-    assert.equal(url.searchParams.get("types"), type);
-    assert.equal(url.searchParams.get("flag"), format);
-    await button("生成预览").click();
-    await expect(
-      page.getByText(expectedCount + " 条可用线路", { exact: true }),
-    ).toBeVisible();
-    const response = await h.mf.dispatchFetch(
-      "https://api.test/api/v1/client/subscribe?" +
-        new URLSearchParams({ token: user.token, flag: format, types: type }),
-    );
-    assert.equal(response.status, 200);
-    const output = await response.text(),
-      expected = ["base64", "quantumult_x"].includes(format)
-        ? Buffer.from(output, "base64").toString()
-        : output;
-    assert.equal(
-      (await page.locator("pre.preview").textContent()).trim(),
-      expected.trim(),
-    );
-    if (["clash", "sing_box"].includes(format)) {
-      const parsed = JSON.parse(expected),
-        proxies = (parsed.proxies ?? parsed.outbounds).filter((proxy) =>
-          ["socks5", "socks", "http"].includes(proxy.type),
-        );
+  const link = await openQuickSubscription(page, server.origin);
+  const user = await h.one("SELECT uuid FROM v2_user WHERE id=2");
+  for (const [type, format, count] of [
+    ["socks", "clash", 2],
+    ["socks", "sing_box", 1],
+    ["socks", "base64", 1],
+    ["http", "clash", 2],
+    ["http", "sing_box", 2],
+    ["http", "base64", 2],
+  ]) {
+    const response = await deliveredSubscription(page, link, {
+      types: type,
+      flag: format,
+    });
+    if (format === "base64") {
+      const lines = Buffer.from(await response.text(), "base64")
+        .toString()
+        .trim()
+        .split(/\r?\n/);
+      assert.equal(lines.length, count);
+    } else {
+      const profile = await response.json();
+      const proxies = (profile.proxies ?? profile.outbounds).filter((proxy) =>
+        ["socks5", "socks", "http"].includes(proxy.type),
+      );
+      assert.equal(proxies.length, count);
       for (const proxy of proxies) {
         assert.equal(proxy.username, user.uuid);
         assert.equal(proxy.password, user.uuid);
       }
     }
-  };
-  await previewMatchesWorker("socks", "clash", 2);
-  await previewMatchesWorker("socks", "sing_box", 1);
-  await previewMatchesWorker("socks", "base64", 1);
-  await previewMatchesWorker("http", "clash", 2);
-  await previewMatchesWorker("http", "sing_box", 2);
-  await previewMatchesWorker("http", "base64", 2);
-  await field("协议筛选").selectOption("");
-  assert.equal(
-    new URL(await field("订阅链接").inputValue()).searchParams.has("types"),
-    false,
-  );
+  }
   assert.deepEqual(await page.evaluate(() => window.__proxyCsp), []);
   console.log(
-    "✓ administrator and user WASM previews match Worker output, preserve per-user credentials and filter unsupported TLS configurations; protocol filters update both URLs and previews",
+    "✓ administrator preview and subscriber profiles preserve per-user credentials and filter unsupported TLS configurations",
   );
 
   await authenticate(1);

@@ -1,6 +1,6 @@
 # 节点协议参数与密钥
 
-节点管理提供协议表单与高级 JSON，保存前共用 TypeScript 校验；订阅由 Rust/WASM 再次校验和生成。切换协议会清理不适用的参数，避免把旧配置错误带到新协议。项目尚未发布，数据库使用 `0001_schema.sql` 和 `0002_invariants.sql` 两个新库基线；十种协议约束、外键、节点分组与缓存版本触发器在初始化时建立，不需要历史协议升级迁移。
+节点管理提供协议表单与高级 JSON，保存前共用 TypeScript 校验；订阅由 Rust/WASM 再次校验和生成。切换协议会清理不适用的参数，避免把旧配置错误带到新协议。数据库从单个 `0001_schema.sql` 初始化，一次建立十种协议约束、外键、节点分组与缓存版本触发器。
 
 ## Shadowsocks SIP008
 
@@ -117,11 +117,13 @@ Surge 需 iOS 5.17.0+ / Mac 6.4.3+；ALPN 需 iOS 5.20.0+ / Mac 6.7.0+。Quantum
 
 固定 Xboard 参考版本已包含这两种节点类型及服务端配置，但其 Sing-box 生成函数没有实际处理 Naive 的分支。本实现基于官方客户端原生能力补齐该链路，不复刻这一缺失。
 
-## iOS TLS 指纹
+## iOS 与 QQ TLS 指纹
 
 `tls.fingerprint` 新增 `ios`，对应 Mihomo 与 Sing-box 的 `HelloIOS_Auto`，不会改写成 Safari。仅适用于启用 TLS 的 VMess、VLESS、Trojan、AnyTLS；前两种原生格式保留原值，VMess/VLESS/Trojan 的通用 URI 保留 `fp`。AnyTLS URI 和没有核实等价指纹的专用格式会过滤。XHTTP 独立下载的 TLS fingerprint 同样接受 `ios`。
 
 参考 [Mihomo 1.19.34 指纹表](https://github.com/MetaCubeX/mihomo/blob/v1.19.34/component/tls/utls.go)、[Sing-box 1.14.6 指纹解析](https://github.com/SagerNet/sing-box/blob/v1.14.6/common/tls/utls_client.go)。
+
+`qq` 对应 `HelloQQ_Auto`。普通 TLS 下，VMess、VLESS、Trojan、AnyTLS 均通过 Mihomo 1.19.34 和 Sing-box 1.14.6 的 TCP/UDP 通信。Mihomo 和 Sing-box 订阅保留 `qq`，支持指纹的 VMess、VLESS 和 Trojan 通用链接同样保留原值。XHTTP 独立下载连接可单独选择 QQ，Xray 和 Mihomo 已验证该连接的 TCP/UDP 通信。QQ 与主连接 ECH 或 Reality 的握手在核验内核中失败，面板在保存与导入时拒绝这两种组合。[Xboard 指纹列表](https://github.com/cedar2025/Xboard/blob/d826a3b32f73bde24acce2a3ab033c6538ce121d/app/Utils/Helper.php#L223-L237) · [Xray 指纹表](https://github.com/XTLS/Xray-core/blob/v26.11.9/transport/internet/tls/tls.go#L256-L265)
 
 ## Reality 密钥
 
@@ -148,7 +150,7 @@ bun run test:loopback
 
 配置检查使用官方 Sing-box 1.14.6 / Mihomo 1.19.34 解析器。回环测试启动临时 Sing-box 或 Mihomo 服务端、两个客户端和 TCP/UDP 回显服务；两种 SS2022 AES、Salamander 混淆、三种 TUIC 算法 × 两种 UDP 模式各与两个客户端配合，原有 18 组外，加入 AnyTLS 默认/自定义填充 × 两种客户端和 Naive 原生 HTTP2，构成 23 组协议回归；另增加 12 组 HTTPUpgrade / WS Early Data、4 组 TLS XHTTP 与 4 组明文 XHTTP，共 43 组。传输字段与客户端限制见 [传输兼容](transports.md)。AnyTLS 与原有协议验证 32 KiB TCP 和随机 UDP，Naive 验证实际 TCP，并保持证书验证。所有监听与目标限定 `127.0.0.1`，使用随机临时凭据和自签证书，退出时清理进程与目录。测试证书仅在本机使用；生产应配置可信证书并保持验证开启。这些测试不覆盖公网路由、防火墙、证书签发或任意 Xboard-Node/XrayR 版本，部署后仍需按实际节点版本联调。
 
-`node tests/extended-protocols.mjs` 从两个新库基线初始化真实 workerd/D1，验证管理员保存、参数拒绝、V1/V2 配置与用户下发、协议筛选及缓存失效。数据库测试在已有节点、流量、在线、指标和机器绑定的基础上注入非法协议，核对整个 batch 原子回滚、外键、节点分组和缓存版本不变量；不再维护尚未发布项目的历史升级路径。
+`node tests/extended-protocols.mjs` 从这份建库文件初始化真实 workerd/D1，验证管理员保存、参数拒绝、V1/V2 配置与用户下发、协议筛选及缓存失效。数据库测试在已有节点、流量、在线、指标和机器绑定的基础上注入非法协议，核对整个 batch 原子回滚、外键、节点分组和缓存版本不变量；不再维护尚未发布项目的历史升级路径。
 
 ## 通用 multiplex / Brutal
 

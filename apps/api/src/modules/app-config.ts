@@ -3,7 +3,6 @@ import { appConfigInput, type AppConfig } from "@xboard/contracts";
 import type { AppEnv, Env } from "../env";
 import { ApiError, body, db, digest } from "../lib";
 import { registrationPolicy } from "./registration";
-import { verificationRequired } from "./mail";
 
 export async function appConfiguration(
   env: Env,
@@ -89,7 +88,6 @@ appClientRoutes.get("/app/getConfig", async (c) => {
     security_config: {
       tos_url: config.tos_url,
       privacy_policy_url: config.privacy_policy_url,
-      is_email_verify: +(await verificationRequired(c.env)),
       email_whitelist_suffix: +registration.email_whitelist_enable,
     },
     revision: config.revision,

@@ -38,7 +38,6 @@ export function OverviewPage({ navigate }: { navigate: (to: string) => void }) {
     <>
       <PageHeader
         title="仪表盘"
-        description="查看用户、流量和节点的运行情况。"
         action={
           <Button variant="secondary" onClick={refresh}>
             <Icon name="refresh" size={16} />
@@ -194,7 +193,6 @@ export function OverviewPage({ navigate }: { navigate: (to: string) => void }) {
                           {
                             traffic_reset: "流量重置",
                             cleanup: "记录清理",
-                            mail: "邮件发送",
                           }[job.job]
                         }
                       </strong>

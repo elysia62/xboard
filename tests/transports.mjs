@@ -1,7 +1,11 @@
+import {
+  openQuickSubscription,
+  deliveredSubscription,
+} from "./browser-subscription.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
-import { A, U, harness } from "./harness.mjs";
+import { A, U, harness, nodeEditInput } from "./harness.mjs";
 import { serveWorker, browserOptions } from "./worker-server.mjs";
 
 const withBrowser = process.argv.includes("--browser");
@@ -27,10 +31,7 @@ const create = async (name, type, transport) => {
 };
 const update = (node, transport) =>
   h.api(base + "/save", 1, {
-    ...node,
-    show: !!node.show,
-    enabled: !!node.enabled,
-    rate_time_enable: !!node.rate_time_enable,
+    ...nodeEditInput(node),
     request_id: randomUUID(),
     protocol_settings: { ...node.protocol_settings, transport },
   });
@@ -318,6 +319,7 @@ try {
     page.on("pageerror", (e) => failures.push(e.message));
     await page.goto(server.origin + "/admin/servers");
     await page.getByRole("button", { name: "添加节点", exact: true }).click();
+    await page.getByLabel("协议类型", { exact: true }).selectOption("vless");
     await page.locator('[name="name"]').fill("Browser transport");
     await page.locator('[name="host"]').fill("browser.example.test");
     await page.getByLabel("传输协议", { exact: true }).selectOption("xhttp");
@@ -335,10 +337,17 @@ try {
       const row = page
         .getByRole("row")
         .filter({ hasText: "Browser transport" });
-      await row
-        .getByRole("button", { name: "操作 Browser transport", exact: true })
+      const trigger = row.getByRole("button", {
+        name: "操作 Browser transport",
+        exact: true,
+      });
+      await trigger.scrollIntoViewIfNeeded();
+      await expect(trigger).toBeInViewport();
+      await trigger.click();
+      await page
+        .locator(".admin-row-actions:popover-open")
+        .getByRole("button", { name: "编辑", exact: true })
         .click();
-      await row.getByRole("button", { name: "编辑", exact: true }).click();
     };
     await edit();
     await expect(page.getByLabel("XHTTP 模式", { exact: true })).toHaveValue(
@@ -380,25 +389,24 @@ try {
     await page.getByRole("button", { name: "提交", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await context.addCookies(cookie(h.tokens[1]));
-    await page.goto(server.origin + "/subscription");
-    await page
-      .getByLabel("包含线路", { exact: true })
-      .fill("Browser transport");
-    await page
-      .getByLabel("客户端格式", { exact: true })
-      .selectOption("sing_box");
-    await page.getByRole("button", { name: "生成预览", exact: true }).click();
-    await expect(page.locator("pre.preview")).toContainText(
-      '"max_early_data": 2048',
+    const link = await openQuickSubscription(page, server.origin);
+    const output = await deliveredSubscription(page, link, {
+      flag: "sing_box",
+      filter: "Browser transport",
+    });
+    const profile = await output.json();
+    assert.ok(
+      profile.outbounds.some(
+        (outbound) => outbound.transport?.max_early_data === 2048,
+      ),
     );
-    const preview = JSON.parse(await page.locator("pre.preview").textContent());
-    const fromWorker = await (
-      await subscribe("sing_box", "Browser transport")
-    ).json();
-    assert.deepEqual(preview, fromWorker);
+    assert.deepEqual(
+      profile,
+      await (await subscribe("sing_box", "Browser transport")).json(),
+    );
     assert.deepEqual(failures, []);
     console.log(
-      "✓ unified Worker production-CSP browser creates/edits new transports, resets incompatible fields, and matches user WebWorker preview at 390px",
+      "✓ unified Worker production-CSP browser creates/edits new transports, resets incompatible fields, and delivers the subscriber profile at 390px",
     );
   }
 } finally {

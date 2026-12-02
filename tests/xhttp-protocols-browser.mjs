@@ -1,3 +1,7 @@
+import {
+  openQuickSubscription,
+  deliveredSubscription,
+} from "./browser-subscription.ts";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
@@ -117,25 +121,23 @@ try {
   await expect(page.getByRole("dialog")).toContainText("0 条可用节点");
   await button("关闭").click();
   await auth(2);
-  await page.goto(server.origin + "/subscription");
-  await field("包含线路").fill(n.name);
-  await field("客户端格式").selectOption("base64");
-  await button("生成预览").click();
-  await expect(page.locator("pre.preview")).toContainText("security=reality");
-  const token = (await h.one("SELECT token FROM v2_user WHERE id=2")).token;
-  const response = await h.mf.dispatchFetch(
-    "https://api.test/api/v1/client/subscribe?" +
-      new URLSearchParams({ token, flag: "base64", filter: n.name }),
+  const link = await openQuickSubscription(page, server.origin);
+  const output = await deliveredSubscription(page, link, {
+    flag: "base64",
+    filter: n.name,
+  });
+  const subscriberUri = Buffer.from(await output.text(), "base64")
+    .toString()
+    .trim();
+  assert.equal(new URL(subscriberUri).searchParams.get("security"), "reality");
+  assert.equal(new URL(subscriberUri).searchParams.get("type"), "xhttp");
+  assert.ok(!subscriberUri.includes(n.protocol_settings.reality_private_key));
+  await deliveredSubscription(
+    page,
+    link,
+    { flag: "clash", filter: n.name },
+    422,
   );
-  assert.equal(
-    (await page.locator("pre.preview").textContent()).trim(),
-    Buffer.from(await response.text(), "base64")
-      .toString()
-      .trim(),
-  );
-  await field("客户端格式").selectOption("clash");
-  await button("生成预览").click();
-  await expect(button("下载配置")).toBeDisabled();
   await auth(1);
   await page.goto(server.origin + "/admin/servers");
   await edit(n.name);
@@ -166,7 +168,7 @@ try {
   assert.deepEqual(await page.evaluate(() => window.__csp), []);
   assert.deepEqual(failures, []);
   console.log(
-    "✓ VMess/Trojan XHTTP form, Reality key generation preserves transport, target-port reload, VLESS switch and VMess key cleanup, two browser WASM previews/HTTP consistency, capability filtering and 390px layout",
+    "✓ VMess/Trojan XHTTP form, Reality key generation preserves transport, target-port reload, VLESS switch and VMess key cleanup, admin WASM preview/subscription delivery consistency, capability filtering and 390px layout",
   );
 } finally {
   await browser?.close();

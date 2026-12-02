@@ -36,6 +36,7 @@ export function UserPassword({
   };
   return (
     <EditorDialog
+      compact
       title="重置密码"
       onClose={() => {
         if (!busy) onClose();

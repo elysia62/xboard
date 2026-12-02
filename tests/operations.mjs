@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
-import { statements } from "./sql.mjs";
+import { installSchema } from "./sql.mjs";
 import { seedSite } from "./site-fixture.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -88,20 +88,7 @@ try {
   });
   const db = await mf.getD1Database("DB"),
     worker = await mf.getWorker();
-  for (const name of (
-    await readdir(resolve(root, "packages/database/migrations"))
-  )
-    .filter((v) => v.endsWith(".sql"))
-    .sort()) {
-    await db.batch(
-      statements(
-        await readFile(
-          resolve(root, "packages/database/migrations", name),
-          "utf8",
-        ),
-      ).map((sql) => db.prepare(sql)),
-    );
-  }
+  await installSchema(db);
   await seedSite(db);
   const run = (sql, ...values) =>
     db
@@ -144,7 +131,7 @@ try {
     return r.value.data;
   }
   const initial = await api("/api/v2/admin/system/status");
-  assert.equal(initial.jobs.length, 3);
+  assert.equal(initial.jobs.length, 2);
   assert.ok(initial.jobs.every((v) => v.status === "never" && !v.running));
   assert.equal(
     (await request("/api/v2/admin/system/status", undefined, "")).status,
@@ -167,7 +154,7 @@ try {
   );
   assert.equal((await one("SELECT COUNT(*) AS n FROM job_state")).n, 0);
   console.log(
-    "✓ Admin-only status/recovery routes, three idle tasks and strict task allowlist",
+    "✓ Admin-only status/recovery routes, two idle tasks and strict task allowlist",
   );
 
   await run("INSERT INTO v2_server_group(id,name) VALUES(1,'ops')");
@@ -230,14 +217,17 @@ try {
     assert.equal(r.status, 200);
     return r.value;
   }
+  const priorRuns = (
+    await one("SELECT total_runs FROM job_state WHERE job='cleanup'")
+  ).total_runs;
   const firstGate = gate("first");
-  const active = record("mail", "hold", "first");
+  const active = record("cleanup", "hold", "first");
   await firstGate.arrived;
   const owner = (
-    await one("SELECT lease_owner FROM job_state WHERE job='mail'")
+    await one("SELECT lease_owner FROM job_state WHERE job='cleanup'")
   ).lease_owner;
   const competitors = await Promise.all(
-    Array.from({ length: 5 }, () => record("mail", "success")),
+    Array.from({ length: 5 }, () => record("cleanup", "success")),
   );
   assert.ok(
     competitors.every(
@@ -245,26 +235,29 @@ try {
     ),
   );
   assert.equal(
-    (await one("SELECT total_runs FROM job_state WHERE job='mail'")).total_runs,
-    1,
+    (await one("SELECT total_runs FROM job_state WHERE job='cleanup'"))
+      .total_runs,
+    priorRuns + 1,
   );
-  await run("UPDATE job_state SET lease_until=unixepoch()-1 WHERE job='mail'");
+  await run(
+    "UPDATE job_state SET lease_until=unixepoch()-1 WHERE job='cleanup'",
+  );
   const expired = (await api("/api/v2/admin/system/status")).jobs.find(
-    (v) => v.job === "mail",
+    (v) => v.job === "cleanup",
   );
   assert.equal(expired.status, "abandoned");
   const secondGate = gate("second"),
-    replacement = record("mail", "hold", "second");
+    replacement = record("cleanup", "hold", "second");
   await secondGate.arrived;
   const replacementOwner = (
-    await one("SELECT lease_owner FROM job_state WHERE job='mail'")
+    await one("SELECT lease_owner FROM job_state WHERE job='cleanup'")
   ).lease_owner;
   assert.notEqual(replacementOwner, owner);
   firstGate.open();
   const late = await active;
   assert.equal(late.error_code, "lease_lost");
   assert.equal(
-    (await one("SELECT lease_owner FROM job_state WHERE job='mail'"))
+    (await one("SELECT lease_owner FROM job_state WHERE job='cleanup'"))
       .lease_owner,
     replacementOwner,
   );
@@ -275,10 +268,10 @@ try {
   secondGate.open();
   assert.equal((await replacement).status, "succeeded");
   const lease = await one(
-    "SELECT total_runs,total_failures,consecutive_failures,lease_owner FROM job_state WHERE job='mail'",
+    "SELECT total_runs,total_failures,consecutive_failures,lease_owner FROM job_state WHERE job='cleanup'",
   );
   assert.deepEqual(lease, {
-    total_runs: 2,
+    total_runs: priorRuns + 2,
     total_failures: 1,
     consecutive_failures: 0,
     lease_owner: null,
@@ -320,45 +313,9 @@ try {
     "✓ Failed/partial counters, allowlisted error categories and capped per-job history",
   );
 
-  await run(
-    "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<220) INSERT INTO email_challenge(id,email,purpose,code_hash,created_at,expires_at) SELECT 'old-code-'||x,'expired-'||x||'@example.test','register',printf('%064d',x),1,2 FROM n",
-  );
-  await run(
-    "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<220) INSERT INTO email_send_cooldown(bucket,next_at) SELECT 'old-mail-'||x,1 FROM n",
-  );
-  await run(
-    "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<220) INSERT INTO mail_outbox(id,from_email,to_email,subject,body,available_at,expires_at,created_at) SELECT 'expired-mail-'||x,'from@example.test','to@example.test','subject','sensitive expired code',1,2,unixepoch() FROM n",
-  );
-  await run(
-    "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<220) INSERT INTO mail_outbox(id,status,available_at,expires_at,created_at) SELECT 'sent-mail-'||x,'sent',1,2,1 FROM n",
-  );
-  await run("UPDATE job_state SET next_allowed_at=0 WHERE job='mail'");
-  const mail = await api("/api/v2/admin/system/jobs/run", { job: "mail" });
-  assert.equal(mail.status, "succeeded");
-  assert.equal((await one("SELECT COUNT(*) AS n FROM email_challenge")).n, 20);
   assert.equal(
-    (await one("SELECT COUNT(*) AS n FROM email_send_cooldown")).n,
-    20,
-  );
-  assert.equal(
-    (await one("SELECT COUNT(*) AS n FROM mail_outbox WHERE status='pending'"))
-      .n,
-    20,
-  );
-  assert.equal(
-    (await one("SELECT COUNT(*) AS n FROM mail_outbox WHERE status='sent'")).n,
-    20,
-  );
-  assert.equal(
-    (
-      await one(
-        "SELECT COUNT(*) AS n FROM mail_outbox WHERE status='expired' AND body IS NOT NULL",
-      )
-    ).n,
-    0,
-  );
-  console.log(
-    "✓ Mail expiry, challenge/cooldown cleanup and outbox retention are bounded; expired bodies are cleared",
+    (await request("/api/v2/admin/system/jobs/run", { job: "mail" })).status,
+    422,
   );
 
   await run(
@@ -374,7 +331,7 @@ try {
     afterFailure.jobs.find((v) => v.job === "cleanup").last_error_code,
     "database_error",
   );
-  for (const job of ["traffic_reset", "mail"])
+  for (const job of ["traffic_reset"])
     assert.equal(
       afterFailure.jobs.find((v) => v.job === job).status,
       "succeeded",
@@ -386,7 +343,7 @@ try {
       await one(
         "SELECT COUNT(*) AS n FROM audit_log WHERE action='system.job_run'",
       )
-    ).n >= 3,
+    ).n >= 2,
   );
   console.log(
     "✓ A failing cleanup does not block subsequent Cron jobs; state and audit contain no provider payloads",

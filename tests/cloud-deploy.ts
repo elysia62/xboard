@@ -18,7 +18,8 @@ const fixture = join(temporary, "checkout"),
   state = join(temporary, "cloud.json");
 const databaseId = "8f82e6a2-39e7-4d77-a2dc-9cdf98a8be44";
 const workerSource = "export default {fetch:()=>new Response('fixture')};";
-const migrationSource = "CREATE TABLE fixture(id INTEGER);";
+const schemaFile = "packages/database/migrations/0001_schema.sql";
+const migrationSource = await readFile(join(root, schemaFile), "utf8");
 const environment: Record<string, string | undefined> = {
   ...process.env,
   WORKERS_CI_BRANCH: "main",
@@ -145,10 +146,7 @@ async function restoreArtifacts() {
     join(fixture, "apps/web/dist/index.html"),
     "fixture index.html",
   );
-  await writeFile(
-    join(fixture, "packages/database/migrations/0001.sql"),
-    migrationSource,
-  );
+  await writeFile(join(fixture, schemaFile), migrationSource);
   await execute(["scripts/record-fixture.ts"]);
 }
 try {
@@ -188,10 +186,7 @@ try {
     ".assetsignore",
   ])
     await writeFile(join(fixture, `apps/web/dist/${path}`), "fixture " + path);
-  await writeFile(
-    join(fixture, "packages/database/migrations/0001.sql"),
-    migrationSource,
-  );
+  await writeFile(join(fixture, schemaFile), migrationSource);
   await writeFile(
     join(fixture, "scripts/record-fixture.ts"),
     'import {recordRelease,sourceDigests} from "./artifacts";await recordRelease(await sourceDigests());',
@@ -213,7 +208,8 @@ assert.ok(!base.startsWith(process.cwd()+path.sep),'Snapshot is outside the sour
 const event={args,config,path:configPath,
  worker:fs.readFileSync(path.resolve(base,config.main),'utf8'),
  asset:fs.readFileSync(path.resolve(base,config.assets.directory,'index.html'),'utf8'),
- migration:fs.readFileSync(path.resolve(base,config.d1_databases[0].migrations_dir,'0001.sql'),'utf8')};
+ migration:fs.readFileSync(path.resolve(base,config.d1_databases[0].migrations_dir,'0001_schema.sql'),'utf8')};
+assert.deepEqual(fs.readdirSync(path.resolve(base,config.d1_databases[0].migrations_dir)),['0001_schema.sql']);
 fs.appendFileSync(process.env.CLOUD_TEST_LOG,JSON.stringify(event)+'\n');
 const filename=process.env.CLOUD_TEST_STATE,state=JSON.parse(fs.readFileSync(filename,'utf8'));
 const save=()=>fs.writeFileSync(filename,JSON.stringify(state));
@@ -251,7 +247,7 @@ if(args[0]==='d1'&&args[1]==='migrations'){
  if(process.env.CLOUD_TEST_MUTATE_SOURCE){
    fs.writeFileSync(path.join(process.cwd(),'build/worker/index.js'),'changed worker');
    fs.writeFileSync(path.join(process.cwd(),'apps/web/dist/index.html'),'changed assets');
-   fs.writeFileSync(path.join(process.cwd(),'packages/database/migrations/0001.sql'),'changed migration');
+   fs.writeFileSync(path.join(process.cwd(),'packages/database/migrations/0001_schema.sql'),'changed migration');
  }
  process.exit(0);
 }

@@ -1,3 +1,7 @@
+import {
+  openQuickSubscription,
+  deliveredSubscription,
+} from "./browser-subscription.ts";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -7,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Miniflare, Log, LogLevel } from "miniflare";
 import { chromium, expect } from "@playwright/test";
-import { statements } from "./sql.mjs";
+import { installSchema } from "./sql.mjs";
 import { serveWorker, createAssets } from "./worker-server.mjs";
 import {
   initSync,
@@ -185,19 +189,7 @@ try {
       .prepare(sql)
       .bind(...args)
       .first();
-  for (const migration of (
-    await readdir(join(root, "packages/database/migrations"))
-  )
-    .filter((name) => name.endsWith(".sql"))
-    .sort())
-    await db.batch(
-      statements(
-        await readFile(
-          join(root, "packages/database/migrations", migration),
-          "utf8",
-        ),
-      ).map((sql) => db.prepare(sql)),
-    );
+  await installSchema(db);
   initSync({
     module: await readFile(
       join(root, "packages/wasm/generated/xboard_wasm_bg.wasm"),
@@ -318,17 +310,17 @@ try {
   ).toHaveCount(0);
   await nav(admin, "权限组管理");
   await admin.getByRole("button", { name: "添加权限组", exact: true }).click();
-  await admin.getByLabel("组名称", { exact: true }).fill("Service group");
+  await admin.getByLabel("组名称", { exact: true }).fill("Service-group");
   await admin.getByRole("button", { name: "创建权限组", exact: true }).click();
   await expect(
-    admin.getByRole("cell", { name: "Service group", exact: true }),
+    admin.getByRole("cell", { name: "Service-group", exact: true }),
   ).toBeVisible();
   await nav(admin, "套餐管理");
   await admin.getByRole("button", { name: "添加套餐", exact: true }).click();
   await admin.getByLabel("套餐名称", { exact: true }).fill("Assigned plan");
   await admin
     .getByLabel("权限分组", { exact: true })
-    .selectOption({ label: "Service group" });
+    .selectOption({ label: "Service-group" });
   await admin.getByLabel("套餐流量（GiB）", { exact: true }).fill("10");
   await admin.getByLabel("流量重置", { exact: true }).selectOption("monthly");
   await admin.getByLabel("套餐名额上限", { exact: true }).fill("1");
@@ -344,11 +336,22 @@ try {
   assert.equal(plan.renew, 1);
   await nav(admin, "节点管理");
   await admin.getByRole("button", { name: "添加节点", exact: true }).click();
+  await admin.getByLabel("协议类型", { exact: true }).selectOption("vless");
   await admin.getByLabel("节点名称", { exact: true }).fill("Service TLS node");
   await admin
-    .getByLabel("连接地址", { exact: true })
+    .getByLabel("节点地址", { exact: true })
     .fill("service-node.example.test");
-  await admin.getByLabel("Service group", { exact: true }).check();
+  await admin
+    .getByRole("combobox", { name: "权限组", exact: true })
+    .fill("Service-group");
+  const serviceGroup = admin
+    .getByRole("listbox", { name: "权限组", exact: true })
+    .getByRole("option", { name: "Service-group", exact: true });
+  if ((await serviceGroup.getAttribute("aria-selected")) !== "true")
+    await serviceGroup.click();
+  await admin
+    .getByRole("combobox", { name: "权限组", exact: true })
+    .press("Escape");
   await admin.getByRole("button", { name: "提交", exact: true }).click();
   await expect(admin.getByRole("dialog")).toBeHidden();
   await user.goto(userOrigin);
@@ -503,11 +506,20 @@ try {
     assert.equal(removed in occupiedPlan, false);
   await user.goto(userOrigin);
   await expect(user.getByText("Assigned plan", { exact: true })).toBeVisible();
-  await user.goto(userOrigin + "/subscription");
-  await user.getByRole("button", { name: "生成预览", exact: true }).click();
-  await expect(user.getByText("1 条可用线路", { exact: true })).toBeVisible();
+  const subscription = await openQuickSubscription(user, userOrigin);
+  const assignedSubscription = await deliveredSubscription(user, subscription, {
+    flag: "base64",
+  });
+  assert.equal(
+    Buffer.from(await assignedSubscription.text(), "base64")
+      .toString()
+      .trim()
+      .split(/\r?\n/).length,
+    1,
+  );
+  await user.keyboard.press("Escape");
   report(
-    "service navigation, registration, rights templates, manual grant and WASM subscription passed",
+    "service navigation, rights templates, manual grant and subscription delivery passed",
   );
 
   const generate = async (name, options = {}) => {
@@ -942,7 +954,7 @@ try {
     user.getByText("Browser administrator flow reset", { exact: true }),
   ).toHaveCount(0);
   await nav(admin, "后台任务");
-  await expect(admin.getByRole("row")).toHaveCount(4);
+  await expect(admin.getByRole("row")).toHaveCount(3);
   await admin
     .getByRole("row")
     .filter({ hasText: "过期记录清理" })
@@ -958,13 +970,16 @@ try {
     "multilingual guides with edit revision, notices, administrative traffic reset and bounded cleanup passed",
   );
 
-  await user.goto(userOrigin + "/subscription");
+  await user.goto(userOrigin + "/profile");
   const credentialsBefore = await first(
     "SELECT token,uuid FROM v2_user WHERE id=?",
     account.id,
   );
-  await user.getByRole("button", { name: "重置订阅凭据", exact: true }).click();
-  await user.getByRole("button", { name: "确认重置", exact: true }).click();
+  await user.getByRole("button", { name: "重置", exact: true }).click();
+  await user
+    .getByRole("dialog")
+    .getByRole("button", { name: "确认", exact: true })
+    .click();
   await expect(user.getByRole("dialog")).toBeHidden();
   const credentialsAfter = await first(
     "SELECT token,uuid FROM v2_user WHERE id=?",
@@ -995,32 +1010,9 @@ try {
     1,
   );
   await expect(user.getByText("当前会话", { exact: true })).toBeVisible();
-  const localCode = async (purpose) => {
-    let body = "";
-    await expect
-      .poll(async () => {
-        const mail = await first(
-          "SELECT o.body FROM mail_outbox o JOIN email_challenge c ON c.id=o.challenge_id WHERE c.email=? AND c.purpose=? AND c.consumed_at IS NULL ORDER BY c.created_at DESC LIMIT 1",
-          userEmail,
-          purpose,
-        );
-        body = mail?.body ?? "";
-        return /\b\d{12}\b/.test(body);
-      })
-      .toBe(true);
-    return body.match(/\b(\d{12})\b/)[1];
-  };
-  await user.getByRole("button", { name: "发送验证码", exact: true }).click();
-  await user
-    .getByLabel("邮箱验证码", { exact: true })
-    .fill(await localCode("verify_email"));
-  await user.getByRole("button", { name: "验证邮箱", exact: true }).click();
   await expect(
-    user.getByText("邮箱验证成功，所有登录会话已撤销。请重新登录。", {
-      exact: true,
-    }),
-  ).toBeVisible();
-  await login(user, userOrigin, userEmail);
+    user.getByRole("button", { name: "发送验证码", exact: true }),
+  ).toHaveCount(0);
   await logout(user);
   await expect(
     user.getByRole("button", { name: "忘记密码？", exact: true }),
@@ -1045,7 +1037,7 @@ try {
   ).toBeVisible();
   await login(user, userOrigin, userEmail);
   report(
-    "subscription credential rotation, session revocation, local email verification, administrator password reset and password change passed",
+    "subscription credential rotation, session revocation, administrator password reset and password change passed",
   );
   await nav(user, "兑换续费");
   await nav(admin, "续费码管理");
@@ -1122,7 +1114,6 @@ try {
     "stripe_enabled",
   ])
     assert.equal(removed in configuration, false);
-  assert.equal((await first("SELECT COUNT(*) AS n FROM mail_outbox")).n, 1);
   assert.deepEqual(errors, [], "No page/CSP/server errors");
   assert.deepEqual(external, [], "No external requests");
   report(

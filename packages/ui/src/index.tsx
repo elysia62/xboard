@@ -78,7 +78,8 @@ export const resetSourceNames = {
   admin: "管理员重置",
 } as const;
 export const formatNames = {
-  clash: "Clash / Mihomo",
+  clash: "Clash",
+  clashmeta: "Clash Meta / Mihomo",
   sing_box: "Sing-box",
   surge: "Surge",
   quantumult_x: "Quantumult X",
@@ -529,14 +530,14 @@ export function PageHeader({
   action,
 }: {
   title: string;
-  description: string;
+  description?: string;
   action?: ReactNode;
 }) {
   return (
     <div className="page-header">
       <div>
         <h1>{title}</h1>
-        <p>{description}</p>
+        {description && <p>{description}</p>}
       </div>
       {action && <div className="page-action">{action}</div>}
     </div>
@@ -850,10 +851,7 @@ export function Shell({
   const navId = useId();
   const site = useQuery<SiteConfig>("/api/v1/guest/comm/config");
   const current = nav.find((n) => n.path === path) ?? nav[0];
-  const title =
-    !admin && path === "/subscription"
-      ? "高级订阅"
-      : (current?.label ?? "仪表盘");
+  const title = current?.label ?? "仪表盘";
   const rail = admin && collapsed && !mobile;
   const positionAccount = () => {
     const trigger = accountTrigger.current;

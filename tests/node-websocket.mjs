@@ -54,6 +54,7 @@ try {
   await h.grant(2);
   await h.api(A + "/server/manage/save", 1, {
     name: "socket",
+    code: "ws-上海",
     type: "vmess",
     host: "socket.example.test",
     port: 443,
@@ -61,7 +62,7 @@ try {
     group_ids: [1],
   });
   const node = await h.one("SELECT id FROM v2_server WHERE name='socket'");
-  const base = { node_id: String(node.id), token: h.nodeToken };
+  const base = { node_id: "ws-上海", token: h.nodeToken };
   assert.equal(
     (
       await h.mf.dispatchFetch(
@@ -167,6 +168,23 @@ try {
   console.log(
     "✓ WebSocket auth/full snapshots, report retry deduplication, devices, banned-user sync and live token revocation",
   );
+
+  await h.run("UPDATE v2_server SET token_hash=NULL WHERE id=?", node.id);
+  const rebound = await connect(base);
+  await rebound.next("auth.success");
+  await rebound.next("sync.devices");
+  await h.run("UPDATE v2_server SET code=NULL WHERE id=?", node.id);
+  await h.api(A + "/server/manage/save", 1, {
+    name: "replacement",
+    code: base.node_id,
+    type: "vmess",
+    host: "edge.test",
+    port: 443,
+    server_port: 443,
+    group_ids: [1],
+  });
+  rebound.ws.send(JSON.stringify({ event: "request.sync" }));
+  assert.equal((await rebound.next("error")).data.code, 403);
 
   const created = await h.api(A + "/server/machine/save", 1, {
     name: "ws machine",

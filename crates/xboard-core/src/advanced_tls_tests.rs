@@ -172,3 +172,28 @@ fn vless_encryption_is_only_emitted_to_supported_profiles() {
     test.nodes[0].encryption = encryption.into();
     assert!(render(test).is_err());
 }
+
+#[test]
+fn vless_eight_mlkem_public_keys_survive_both_subscription_formats() {
+    let keys: Vec<_> = (0..8)
+        .map(|i| crate::advanced_tls::vless_mlkem_public_key(&[i; 64]).unwrap())
+        .collect();
+    let encryption = format!(
+        "mlkem768x25519plus.random.0rtt.100-35-35.{}",
+        keys.join(".")
+    );
+    assert!(encryption.len() > 12_000);
+    for format in [Format::Clash, Format::Base64] {
+        let mut test = input(format, Protocol::Vless);
+        test.nodes[0].encryption.clone_from(&encryption);
+        let result = render(test).unwrap();
+        assert_eq!(result.count, 1);
+        if format == Format::Clash {
+            let value: Value = serde_json::from_str(&result.content).unwrap();
+            assert_eq!(value["proxies"][0]["encryption"], encryption);
+        } else {
+            let uri = String::from_utf8(STANDARD.decode(result.content).unwrap()).unwrap();
+            assert!(uri.contains(&format!("encryption={}", encode(&encryption))));
+        }
+    }
+}

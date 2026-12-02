@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { A, U, harness } from "./harness.mjs";
+import { A, U, harness, nodeEditInput } from "./harness.mjs";
 import { serveWorker, browserOptions } from "./worker-server.mjs";
 
 const withBrowser = process.argv.includes("--browser");
@@ -34,10 +34,7 @@ const create = async (name, fields = {}, expected = 200, uid = 1) => {
 const update = async (id, fields = {}) => {
   const node = await get(id);
   await h.api(base + "/save", 1, {
-    ...node,
-    show: !!node.show,
-    enabled: !!node.enabled,
-    rate_time_enable: !!node.rate_time_enable,
+    ...nodeEditInput(node),
     ...fields,
     request_id: randomUUID(),
   });

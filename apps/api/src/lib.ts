@@ -62,11 +62,12 @@ export async function body<T extends z.ZodType>(
 }
 /** Read current identity/entitlements explicitly; archived columns stay outside runtime objects. */
 export const userColumns =
-  "u.id,u.email,u.password,u.uuid,u.token,u.plan_id,u.group_id,u.transfer_enable,u.u,u.d,u.expired_at,u.next_reset_at,u.reset_day,u.reset_month,u.reset_policy,u.reset_traffic_method,u.speed_limit,u.device_limit,u.banned,u.is_admin,u.config_version,u.traffic_epoch,u.service_started_at,u.service_generation,u.created_at";
+  "u.id,u.email,u.telegram_id,u.password,u.uuid,u.token,u.plan_id,u.group_id,u.transfer_enable,u.u,u.d,u.expired_at,u.next_reset_at,u.reset_day,u.reset_month,u.reset_policy,u.reset_traffic_method,u.speed_limit,u.device_limit,u.banned,u.is_admin,u.config_version,u.traffic_epoch,u.service_started_at,u.service_generation,u.created_at";
 export function publicUser(u: UserRow) {
   return {
     id: u.id,
     email: u.email,
+    telegram_id: u.telegram_id,
     plan_id: u.plan_id,
     transfer_enable: u.transfer_enable,
     u: u.u,

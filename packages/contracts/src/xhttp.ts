@@ -143,6 +143,7 @@ const downloadTls = z
         "firefox",
         "safari",
         "ios",
+        "qq",
         "edge",
         "random",
         "unsafe",

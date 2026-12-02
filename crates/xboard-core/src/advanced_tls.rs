@@ -5,6 +5,7 @@ use base64::{
     Engine,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
+use ml_kem::{DecapsulationKey768, EncapsulationKey768, KeyExport, Seed, TryKeyInit};
 
 const MAX_PEM: usize = 16_384;
 const MAX_CONFIGS: usize = 8;
@@ -197,56 +198,160 @@ pub fn ech_config_base64(value: &str) -> CoreResult<String> {
     Ok(STANDARD.encode(bytes))
 }
 
-fn vless_parts(value: &str) -> CoreResult<Vec<&str>> {
-    if value.len() > 256 {
-        return Err("VLESS Encryption value exceeds 256 bytes".into());
+const MAX_VLESS_VALUE: usize = 16_384;
+const MAX_VLESS_KEYS: usize = 8;
+const MAX_VLESS_PADDING: usize = 16;
+
+struct VlessParts<'a> {
+    appearance: &'a str,
+    resumption: &'a str,
+    keys: Vec<&'a str>,
+}
+
+fn vless_padding(value: &str, index: usize) -> CoreResult<[u32; 3]> {
+    let parts: Vec<_> = value.split('-').collect();
+    if parts.len() != 3 {
+        return Err("VLESS padding requires probability-min-max triples".into());
     }
-    let parts: Vec<_> = value.split('.').collect();
-    if parts.len() != 4
-        || parts[0] != "mlkem768x25519plus"
-        || !["native", "xorpub", "random"].contains(&parts[1])
-    {
-        return Err("VLESS Encryption requires a supported appearance and one X25519 authentication key; custom padding and multiple keys are unsupported".into());
+    let mut numbers = [0; 3];
+    for (i, part) in parts.iter().enumerate() {
+        let max_digits = if i == 0 { 3 } else { 5 };
+        if part.is_empty() || part.len() > max_digits || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("VLESS padding requires bounded nonnegative decimal integers".into());
+        }
+        numbers[i] = part.parse().map_err(|_| "Invalid VLESS padding number")?;
     }
-    Ok(parts)
+    let [probability, min, max] = numbers;
+    if probability > 100 || min > max {
+        return Err("VLESS padding requires probability 0-100 and an ordered range".into());
+    }
+    // Xray and Mihomo require 18 bytes of encrypted length plus at least
+    // 17 bytes of encrypted padding in the first fragment.
+    if index == 0 && (probability != 100 || min < 35) {
+        return Err("VLESS first padding must have probability 100 and minimum length 35".into());
+    }
+    // A panel bound; the upstream parser itself does not cap delay duration.
+    if index % 2 == 1 && max > 60_000 {
+        return Err("VLESS padding delay must not exceed 60000 milliseconds".into());
+    }
+    Ok(numbers)
+}
+
+fn vless_parts(value: &str) -> CoreResult<VlessParts<'_>> {
+    if value.len() > MAX_VLESS_VALUE || !value.is_ascii() {
+        return Err("VLESS Encryption requires ASCII and at most 16384 bytes".into());
+    }
+    let mut parts = value.split('.');
+    let method = parts.next().unwrap_or_default();
+    let appearance = parts.next().unwrap_or_default();
+    let resumption = parts.next().unwrap_or_default();
+    if method != "mlkem768x25519plus" || !["native", "xorpub", "random"].contains(&appearance) {
+        return Err("VLESS Encryption requires a supported handshake and appearance".into());
+    }
+    let mut keys = Vec::new();
+    let mut padding_count = 0;
+    let mut max_padding_length = 0;
+    for part in parts {
+        // Upstream distinguishes padding from keys by block length. Requiring
+        // all padding first also avoids Xray's positional slicing ambiguity.
+        if part.len() < 20 {
+            if !keys.is_empty() {
+                return Err("VLESS padding must precede all authentication keys".into());
+            }
+            if padding_count == MAX_VLESS_PADDING {
+                return Err("VLESS supports at most 16 padding length/delay blocks".into());
+            }
+            let [_, _, max] = vless_padding(part, padding_count)?;
+            if padding_count % 2 == 0 {
+                max_padding_length += max;
+                if max_padding_length > 65_553 {
+                    return Err("VLESS total maximum padding length must not exceed 65553".into());
+                }
+            }
+            padding_count += 1;
+        } else {
+            if keys.len() == MAX_VLESS_KEYS {
+                return Err("VLESS supports one to eight ordered authentication keys".into());
+            }
+            keys.push(part);
+        }
+    }
+    if keys.is_empty() {
+        return Err("VLESS requires one to eight ordered authentication keys".into());
+    }
+    Ok(VlessParts {
+        appearance,
+        resumption,
+        keys,
+    })
+}
+
+fn vless_key_bytes<const N: usize>(value: &str) -> CoreResult<[u8; N]> {
+    let mut bytes = [0; N];
+    // URL_SAFE_NO_PAD rejects both padding and nonzero unused bits in the last digit.
+    if URL_SAFE_NO_PAD.decode_slice(value, &mut bytes) != Ok(N) {
+        return Err(
+            "VLESS keys must use canonical unpadded base64url of the expected length".into(),
+        );
+    }
+    Ok(bytes)
 }
 
 fn x25519_key(value: &str) -> CoreResult<[u8; 32]> {
-    let bytes = URL_SAFE_NO_PAD
-        .decode(value)
-        .map_err(|_| "Invalid VLESS X25519 key encoding")?;
-    if URL_SAFE_NO_PAD.encode(&bytes) != value {
-        return Err("VLESS keys must be canonical base64url without padding".into());
-    }
-    let bytes: [u8; 32] = bytes
-        .try_into()
-        .map_err(|_| "VLESS authentication requires a 32-byte X25519 key")?;
+    let bytes = vless_key_bytes(value)?;
     if bytes.iter().all(|b| *b == 0) {
         return Err("Invalid VLESS X25519 key".into());
     }
     Ok(bytes)
 }
 
+pub fn vless_mlkem_public_key(seed: &[u8]) -> CoreResult<String> {
+    let seed = Seed::try_from(seed).map_err(|_| "VLESS ML-KEM-768 requires a 64-byte seed")?;
+    let key = DecapsulationKey768::from_seed(seed);
+    Ok(URL_SAFE_NO_PAD.encode(key.encapsulation_key().to_bytes()))
+}
+
+fn vless_client_parts(value: &str) -> CoreResult<VlessParts<'_>> {
+    let parts = vless_parts(value)?;
+    if !["0rtt", "1rtt"].contains(&parts.resumption) {
+        return Err("VLESS client resumption must be 0rtt or 1rtt".into());
+    }
+    for key in &parts.keys {
+        match key.len() {
+            43 => {
+                x25519_key(key)?;
+            }
+            1579 => {
+                let bytes = vless_key_bytes::<1184>(key)?;
+                // RustCrypto performs the FIPS 203 section 7.2 encapsulation key check.
+                EncapsulationKey768::new_from_slice(&bytes)
+                    .map_err(|_| "Invalid VLESS ML-KEM-768 encapsulation key")?;
+            }
+            _ => {
+                return Err(
+                    "VLESS requires 32-byte X25519 or 1184-byte ML-KEM-768 public keys".into(),
+                );
+            }
+        }
+    }
+    Ok(parts)
+}
+
 pub fn validate_vless_encryption(value: &str) -> CoreResult<()> {
     if value == "none" {
         return Ok(());
     }
-    let parts = vless_parts(value)?;
-    if !["0rtt", "1rtt"].contains(&parts[2]) {
-        return Err("VLESS client resumption must be 0rtt or 1rtt".into());
-    }
-    x25519_key(parts[3])?;
-    Ok(())
+    vless_client_parts(value).map(|_| ())
 }
 
 pub fn validate_vless_keypair(encryption: &str, decryption: &str) -> CoreResult<()> {
-    validate_vless_encryption(encryption)?;
-    let client = vless_parts(encryption)?;
+    let client = vless_client_parts(encryption)?;
     let server = vless_parts(decryption)?;
-    if client[1] != server[1] {
+    if client.appearance != server.appearance {
         return Err("VLESS client/server appearances must match".into());
     }
-    let lifetime = server[2]
+    let lifetime = server
+        .resumption
         .strip_suffix('s')
         .ok_or("VLESS server ticket lifetime requires an s suffix")?;
     let values: Vec<_> = lifetime.split('-').collect();
@@ -255,7 +360,7 @@ pub fn validate_vless_keypair(encryption: &str, decryption: &str) -> CoreResult<
     }
     let mut seconds = Vec::new();
     for value in values {
-        if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+        if value.is_empty() || value.len() > 5 || !value.bytes().all(|b| b.is_ascii_digit()) {
             return Err("Invalid VLESS server ticket lifetime".into());
         }
         let number = value
@@ -269,10 +374,21 @@ pub fn validate_vless_keypair(encryption: &str, decryption: &str) -> CoreResult<
     if seconds.len() == 2 && seconds[0] > seconds[1] {
         return Err("VLESS server ticket range must be ordered".into());
     }
-    let private = x25519_key(server[3])?;
-    let expected = x25519_dalek::x25519(private, x25519_dalek::X25519_BASEPOINT_BYTES);
-    if expected != x25519_key(client[3])? {
-        return Err("VLESS encryption/decryption key pair does not match".into());
+    if client.keys.len() != server.keys.len() {
+        return Err("VLESS encryption/decryption key counts do not match".into());
+    }
+    for (public, private) in client.keys.into_iter().zip(server.keys) {
+        let expected = match (public.len(), private.len()) {
+            (43, 43) => URL_SAFE_NO_PAD.encode(x25519_dalek::x25519(
+                x25519_key(private)?,
+                x25519_dalek::X25519_BASEPOINT_BYTES,
+            )),
+            (1579, 86) => vless_mlkem_public_key(&vless_key_bytes::<64>(private)?)?,
+            _ => return Err("VLESS encryption/decryption key types must match in order".into()),
+        };
+        if expected != public {
+            return Err("VLESS encryption/decryption keys must match in order".into());
+        }
     }
     Ok(())
 }
@@ -477,10 +593,189 @@ mod tests {
             assert!(validate_vless_encryption(malformed).is_err());
         }
         assert!(validate_vless_encryption("none").is_ok());
-        let unsupported = format!(
+        let invalid_coefficients = format!(
             "mlkem768x25519plus.native.0rtt.{}",
-            URL_SAFE_NO_PAD.encode([7; 1184])
+            URL_SAFE_NO_PAD.encode([255; 1184])
         );
-        assert!(validate_vless_encryption(&unsupported).is_err());
+        assert!(validate_vless_encryption(&invalid_coefficients).is_err());
+    }
+
+    fn vless_test_chain(count: usize) -> (Vec<String>, Vec<String>) {
+        let private: Vec<_> = (1..=count).map(|i| [i as u8; 32]).collect();
+        let public = private
+            .iter()
+            .map(|key| {
+                URL_SAFE_NO_PAD.encode(x25519_dalek::x25519(
+                    *key,
+                    x25519_dalek::X25519_BASEPOINT_BYTES,
+                ))
+            })
+            .collect();
+        let private = private
+            .iter()
+            .map(|key| URL_SAFE_NO_PAD.encode(key))
+            .collect();
+        (public, private)
+    }
+
+    #[test]
+    fn vless_mlkem_derivation_matches_go_and_checks_seed_size() {
+        use sha2::{Digest, Sha256};
+        let seed = std::array::from_fn::<_, 64, _>(|i| i as u8);
+        let public = vless_mlkem_public_key(&seed).unwrap();
+        // Go crypto/mlkem.NewDecapsulationKey768(seed).EncapsulationKey().Bytes()
+        let bytes = URL_SAFE_NO_PAD.decode(&public).unwrap();
+        assert_eq!(bytes.len(), 1184);
+        assert_eq!(
+            hex::encode(Sha256::digest(bytes)),
+            "0b7934c83125c788995e2ba6bd761e33046b3e40571be53e023309a29f398cc9"
+        );
+        let (x_public, x_private) = vless_test_chain(2);
+        let encryption = format!(
+            "mlkem768x25519plus.native.0rtt.{}.{}.{}",
+            x_public[0], public, x_public[1]
+        );
+        let private = URL_SAFE_NO_PAD.encode(seed);
+        let decryption = format!(
+            "mlkem768x25519plus.native.600s.{}.{}.{}",
+            x_private[0], private, x_private[1]
+        );
+        validate_vless_keypair(&encryption, &decryption).unwrap();
+        let wrong_order = format!(
+            "mlkem768x25519plus.native.600s.{private}.{}.{}",
+            x_private[0], x_private[1]
+        );
+        let error = validate_vless_keypair(&encryption, &wrong_order).unwrap_err();
+        assert!(!error.contains(&private));
+        for length in [0, 32, 63, 65, 1184] {
+            assert!(vless_mlkem_public_key(&vec![0; length]).is_err());
+        }
+    }
+
+    #[test]
+    fn vless_ordered_x25519_chains_accept_independent_padding() {
+        for count in [1, 2, 8] {
+            let (public, private) = vless_test_chain(count);
+            for appearance in ["native", "xorpub", "random"] {
+                for rtt in ["0rtt", "1rtt"] {
+                    let client = format!(
+                        "mlkem768x25519plus.{appearance}.{rtt}.100-35-35.75-0-111.50-0-3333.{}",
+                        public.join(".")
+                    );
+                    for padding in ["", "100-111-1111.", "100-35-35.100-0-0."] {
+                        let server = format!(
+                            "mlkem768x25519plus.{appearance}.300-600s.{padding}{}",
+                            private.join(".")
+                        );
+                        validate_vless_keypair(&client, &server).unwrap();
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn vless_chain_mismatch_and_invalid_order_do_not_leak_keys() {
+        let (public, private) = vless_test_chain(2);
+        let client = format!("mlkem768x25519plus.native.0rtt.{}", public.join("."));
+        for server in [
+            format!("mlkem768x25519plus.native.600s.{}", private[0]),
+            format!(
+                "mlkem768x25519plus.native.600s.{}.{}",
+                private[1], private[0]
+            ),
+            format!("mlkem768x25519plus.random.600s.{}", private.join(".")),
+            format!(
+                "mlkem768x25519plus.native.600s.{}.100-35-35.{}",
+                private[0], private[1]
+            ),
+            format!(
+                "mlkem768x25519plus.native.600s.100-34-35.{}",
+                private.join(".")
+            ),
+        ] {
+            let error = validate_vless_keypair(&client, &server).unwrap_err();
+            for secret in &private {
+                assert!(!error.contains(secret));
+            }
+            assert!(!error.contains(&server));
+        }
+    }
+
+    #[test]
+    fn vless_padding_limits_match_wire_lengths_and_panel_delay_budget() {
+        let (public, private) = vless_test_chain(1);
+        for padding in [
+            "100-35-35",
+            "100-35-65553",
+            "100-35-35.100-60000-60000",
+            "100-35-35.0-0-0.0-0-65518",
+        ] {
+            let client = format!("mlkem768x25519plus.native.0rtt.{padding}.{}", public[0]);
+            let server = format!("mlkem768x25519plus.native.600s.{padding}.{}", private[0]);
+            validate_vless_keypair(&client, &server).unwrap();
+        }
+        for padding in [
+            "100-34-35",
+            "99-35-35",
+            "101-35-35",
+            "100-36-35",
+            "100-35-65554",
+            "100-35-35.100-0-60001",
+            "100-35-35.100-0-0.100-0-65519",
+            "100-35-35.100-0-0.101-0-0",
+            "100-35-35.100-0-0.100-2-1",
+            "100-35-35-0",
+            "100-35",
+            "100-35-",
+            "100--35",
+            "100-+35-35",
+            "100-35-35.100-0-1.1--1-0",
+            "100-35-35.100-0-1.",
+            "100-35-100000",
+            "1000-35-35",
+            "100-000035-35",
+            "100-35-35\n",
+            "100-３５-35",
+        ] {
+            let client = format!("mlkem768x25519plus.native.0rtt.{padding}.{}", public[0]);
+            assert!(validate_vless_encryption(&client).is_err(), "{padding}");
+        }
+    }
+
+    #[test]
+    fn vless_parser_rejects_missing_excessive_and_interleaved_fields() {
+        let (public, _) = vless_test_chain(9);
+        let padding: Vec<_> = std::iter::once("100-35-35")
+            .chain(std::iter::repeat_n("0-0-0", 15))
+            .collect();
+        validate_vless_encryption(&format!(
+            "mlkem768x25519plus.native.0rtt.{}.{}",
+            padding.join("."),
+            public[..8].join(".")
+        ))
+        .unwrap();
+        for value in [
+            "mlkem768x25519plus.native.0rtt".to_owned(),
+            "mlkem768x25519plus.native.0rtt.100-35-35".to_owned(),
+            format!("mlkem768x25519plus.native.0rtt.{}", public.join(".")),
+            format!(
+                "mlkem768x25519plus.native.0rtt.{}.0-0-0.{}",
+                padding.join("."),
+                public[0]
+            ),
+            format!("mlkem768x25519plus.native.0rtt.{}.100-35-35", public[0]),
+            format!(
+                "mlkem768x25519plus.native.0rtt.{}.100-35-35.{}",
+                public[0], public[1]
+            ),
+            format!("mlkem768x25519plus.native.0rtt.{}=", public[0]),
+            format!(
+                "mlkem768x25519plus.native.0rtt.{}",
+                "A".repeat(MAX_VLESS_VALUE)
+            ),
+        ] {
+            assert!(validate_vless_encryption(&value).is_err());
+        }
     }
 }

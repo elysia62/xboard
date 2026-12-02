@@ -1,11 +1,11 @@
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Miniflare } from "miniflare";
-import { statements } from "./sql.mjs";
+import { installSchema } from "./sql.mjs";
 import { seedSite } from "./site-fixture.mjs";
 
 const temp = await mkdtemp(join(tmpdir(), "xboard-extended-protocols-"));
@@ -73,19 +73,7 @@ try {
         .bind(...v)
         .all()
     ).results;
-  const migrationRoot = new URL(
-    "../packages/database/migrations/",
-    import.meta.url,
-  );
-  const migrationFiles = (await readdir(migrationRoot))
-    .filter((name) => name.endsWith(".sql"))
-    .sort();
-  for (const name of migrationFiles)
-    await d.batch(
-      statements(await readFile(new URL(name, migrationRoot), "utf8")).map(
-        (sql) => d.prepare(sql),
-      ),
-    );
+  await installSchema(d);
   await seedSite(d);
   await run(
     "INSERT INTO v2_server_group(id,name) VALUES(1,'Extended'),(2,'Other')",
@@ -225,7 +213,6 @@ try {
   {
     const A = "/api/v2/admin/server/manage/save";
     const any = {
-      id: 2,
       name: "AnyTLS",
       type: "anytls",
       host: "127.0.0.1",
@@ -246,7 +233,6 @@ try {
     };
     const naive = {
       ...any,
-      id: 3,
       name: "Naive",
       type: "naive",
       protocol_settings: { tls: { enabled: true } },
@@ -254,7 +240,7 @@ try {
     await request(A, any, userToken, 403);
     await request(A, any, adminToken);
     await request(A, naive, adminToken);
-    await request(A, { ...any, id: 4, type: "mieru" }, adminToken, 422);
+    await request(A, { ...any, type: "mieru" }, adminToken, 422);
     for (const [type, protocol_settings] of [
       ["anytls", { tls: { enabled: false } }],
       ["anytls", { tls: { enabled: true }, transport: { kind: "ws" } }],
@@ -272,9 +258,14 @@ try {
       ["naive", { tls: { enabled: true }, transport: { kind: "grpc" } }],
     ])
       await request(A, { ...any, type, protocol_settings }, adminToken, 422);
+    const anyId = (await one("SELECT id FROM v2_server WHERE name=?", any.name))
+      .id;
+    const naiveId = (
+      await one("SELECT id FROM v2_server WHERE name=?", naive.name)
+    ).id;
     for (const version of ["/api/v1/server/UniProxy", "/api/v2/server"]) {
       const config = await request(
-        version + "/config?node_id=2&token=" + nodeToken,
+        version + `/config?node_id=${anyId}&token=` + nodeToken,
       );
       assert.equal(config.protocol, "anytls");
       assert.deepEqual(
@@ -282,12 +273,12 @@ try {
         any.protocol_settings.anytls.padding_scheme,
       );
       const nc = await request(
-        version + "/config?node_id=3&token=" + nodeToken,
+        version + `/config?node_id=${naiveId}&token=` + nodeToken,
       );
       assert.equal(nc.protocol, "naive");
       assert.equal(nc.tls, 1);
       const users = await request(
-        version + "/user?node_id=3&token=" + nodeToken,
+        version + `/user?node_id=${naiveId}&token=` + nodeToken,
       );
       assert.equal(users.users.find((user) => user.id === 2).uuid, uuid);
     }

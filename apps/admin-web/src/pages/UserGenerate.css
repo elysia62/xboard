@@ -1,0 +1,91 @@
+.user-generate-fields {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.user-generate-email {
+  display: flex;
+  width: 100%;
+  align-items: stretch;
+}
+.user-generate-email input {
+  min-width: 0;
+  flex: 1 1 40%;
+}
+.user-generate-email input:first-child {
+  flex-basis: 50%;
+  border-radius: 6px 0 0 6px;
+}
+.user-generate-email input:last-child {
+  border-radius: 0 6px 6px 0;
+}
+.user-generate-email span {
+  display: grid;
+  place-items: center;
+  padding: 0 10px;
+  border-block: 1px solid var(--border);
+  color: var(--muted);
+}
+.user-generate-email span:first-child {
+  border: 1px solid var(--border);
+  border-right: 0;
+  border-radius: 6px 0 0 6px;
+}
+.user-generate-download {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.user-generate-fields .field > label {
+  line-height: 19.5px;
+}
+.user-generate-required {
+  color: var(--danger);
+}
+.user-generate-plan {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.user-generate-plan .field {
+  min-width: 0;
+}
+.user-generate-date {
+  position: relative;
+  min-width: 0;
+}
+.user-generate-date input {
+  width: 100%;
+  min-width: 0;
+}
+.user-generate-date[data-empty="true"]
+  input:not(:focus)::-webkit-datetime-edit {
+  color: transparent;
+}
+.user-generate-date span {
+  position: absolute;
+  inset-inline: 12px 28px;
+  top: 50%;
+  transform: translateY(-50%);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 12px;
+}
+.user-generate-date:focus-within span {
+  display: none;
+}
+@media (max-width: 767px) {
+  :root[data-ui="admin"]
+    .admin-editor-dialog:has(.user-generate-fields)
+    > .modal-actions {
+    flex-direction: column;
+  }
+}

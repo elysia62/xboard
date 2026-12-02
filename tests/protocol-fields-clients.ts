@@ -249,6 +249,11 @@ try {
   udpEcho.bind(0, "127.0.0.1");
   await Promise.all([once(tcpEcho, "listening"), once(udpEcho, "listening")]);
   const fixtures: Fixture[] = [
+    ...["vmess", "vless", "trojan", "anytls"].map((protocol) => ({
+      name: `QQ uTLS ${protocol}`,
+      protocol,
+      tls: { enabled: true, server_name: "localhost", fingerprint: "qq" },
+    })),
     ...["vmess", "vless", "trojan"].map((protocol) => ({
       name: `H2 ${protocol} multi-host + iOS`,
       protocol,
@@ -374,6 +379,7 @@ try {
           ),
         );
         if (
+          fixture.transport?.kind === "h2" &&
           ["trojan", "vless"].includes(fixture.protocol) &&
           format === "clash"
         ) {
@@ -405,7 +411,12 @@ try {
             assert.equal(config.outbounds[2].heartbeat, "17s");
             assert.equal(config.outbounds[2].zero_rtt_handshake, true);
           }
-          if (fixture.protocol === "anytls") {
+          if (fixture.tls?.fingerprint)
+            assert.equal(
+              config.outbounds[2].tls.utls.fingerprint,
+              fixture.tls.fingerprint,
+            );
+          if (fixture.anytls) {
             assert.equal(config.outbounds[2].idle_session_timeout, "43s");
             assert.equal(config.outbounds[2].min_idle_session, 7);
           }
@@ -424,7 +435,12 @@ try {
             assert.equal(config.proxies[0]["heartbeat-interval"], 17000);
             assert.equal(config.proxies[0]["reduce-rtt"], true);
           }
-          if (fixture.protocol === "anytls") {
+          if (fixture.tls?.fingerprint)
+            assert.equal(
+              config.proxies[0]["client-fingerprint"],
+              fixture.tls.fingerprint,
+            );
+          if (fixture.anytls) {
             assert.equal(config.proxies[0]["idle-session-timeout"], 43);
             assert.equal(config.proxies[0]["min-idle-session"], 7);
           }

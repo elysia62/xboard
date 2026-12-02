@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createPrivateKey, createPublicKey, randomUUID } from "node:crypto";
-import { A, U, harness } from "./harness.mjs";
+import { A, U, harness, nodeEditInput } from "./harness.mjs";
 
 const h = await harness(4);
 const base = A + "/server/manage";
@@ -20,11 +20,8 @@ const make = (name, type, settings) => ({
 const save = async (value, status = 200) =>
   h.api(base + "/save", 1, value, status);
 const edit = (node, protocol_settings) => ({
-  ...node,
+  ...nodeEditInput(node),
   request_id: randomUUID(),
-  show: !!node.show,
-  enabled: !!node.enabled,
-  rate_time_enable: !!node.rate_time_enable,
   protocol_settings,
 });
 const b64 = (pem) =>
@@ -43,6 +40,21 @@ const derive = (raw) =>
       format: "der",
     }),
   ).export({ format: "jwk" }).x;
+// OpenSSL's ML-KEM-768 seed-only PKCS#8 representation, independent of the WASM implementation.
+const deriveVlessKey = (value) => {
+  const bytes = Buffer.from(value, "base64url");
+  if (bytes.length === 32) return derive(bytes);
+  assert.equal(bytes.length, 64);
+  const key = createPrivateKey({
+    key: Buffer.concat([
+      Buffer.from("3054020100300b060960864801650304040204428040", "hex"),
+      bytes,
+    ]),
+    type: "pkcs8",
+    format: "der",
+  });
+  return createPublicKey(key).export({ format: "jwk" }).pub;
+};
 const checkECH = (pair) => {
   const config = Buffer.from(b64(pair.config), "base64");
   assert.equal(config.readUInt16BE(0), config.length - 2);
@@ -87,6 +99,15 @@ try {
   ])
     await generate({ kind: "ech", public_name }, 1, 422);
   await generate({ kind: "vless", ticket_seconds: 86401 }, 1, 422);
+  for (const key_count of [0, 1.5, 9])
+    await generate({ kind: "vless", key_count }, 1, 422);
+  for (const options of [
+    { key_types: [] },
+    { key_types: ["mlkem512"] },
+    { key_types: Array(9).fill("mlkem768") },
+    { key_count: 1, key_types: ["mlkem768"] },
+  ])
+    await generate({ kind: "vless", ...options }, 1, 422);
   const ech = await generate({
     kind: "ech",
     public_name: "outer.example.test",
@@ -265,6 +286,112 @@ try {
     copy.protocol_settings.encryption.encryption.split(".").at(-1),
   );
 
+  const kinds = Array.from({ length: 8 }, (_, index) =>
+    index % 2 === 0 ? "mlkem768" : "x25519",
+  );
+  const chain = await generate({
+    kind: "vless",
+    appearance: "xorpub",
+    key_types: kinds,
+  });
+  const publicKeys = chain.encryption.split(".").slice(3);
+  const privateKeys = chain.decryption.split(".").slice(3);
+  const deriveChain = (keys) => keys.map(deriveVlessKey);
+  const keySizes = kinds.map((type) => (type === "mlkem768" ? 1184 : 32));
+  assert.deepEqual(
+    publicKeys.map((key) => Buffer.from(key, "base64url").length),
+    keySizes,
+  );
+  assert.equal(new Set(publicKeys).size, 8);
+  assert.deepEqual(deriveChain(privateKeys), publicKeys);
+  const clientPrefix = "mlkem768x25519plus.xorpub.0rtt.100-35-80.100-1-2";
+  const serverPrefix = "mlkem768x25519plus.xorpub.300-600s.100-120-150";
+  const ordered = {
+    enabled: true,
+    encryption: [clientPrefix, ...publicKeys].join("."),
+    decryption: [serverPrefix, ...privateKeys].join("."),
+  };
+  const chainName = "Ordered VLESS authentication";
+  await save(make(chainName, "vless", { encryption: ordered }));
+  const source = (await list()).find((n) => n.name === chainName);
+  assert.deepEqual(source.protocol_settings.encryption, ordered);
+  for (const v2 of [false, true]) {
+    const authenticated = await (await config(source.id, v2)).json();
+    assert.equal(authenticated.decryption, ordered.decryption);
+  }
+  const subscribed = await (await sub("clash", chainName)).json();
+  assert.equal(subscribed.proxies[0].encryption, ordered.encryption);
+  const publicUri = Buffer.from(
+    await (await sub("base64", chainName)).text(),
+    "base64",
+  )
+    .toString()
+    .trim();
+  assert.equal(
+    new URL(publicUri).searchParams.get("encryption"),
+    ordered.encryption,
+  );
+  for (const key of privateKeys) {
+    assert.ok(!JSON.stringify(subscribed).includes(key));
+    assert.ok(!publicUri.includes(key));
+  }
+  const copyRequest = {
+    id: source.id,
+    revision: source.revision,
+    request_id: randomUUID(),
+    name: "Independent chain",
+  };
+  const cloned = await h.api(base + "/copy", 1, copyRequest);
+  assert.deepEqual(await h.api(base + "/copy", 1, copyRequest), cloned);
+  const rotated = (await get(cloned.id)).protocol_settings.encryption;
+  const rotatedKeys = rotated.encryption.split(".").slice(-8);
+  const rotatedPrivate = rotated.decryption.split(".").slice(-8);
+  assert.equal(rotated.encryption, [clientPrefix, ...rotatedKeys].join("."));
+  assert.equal(rotated.decryption, [serverPrefix, ...rotatedPrivate].join("."));
+  assert.deepEqual(deriveChain(rotatedPrivate), rotatedKeys);
+  assert.deepEqual(
+    rotatedKeys.map((key) => Buffer.from(key, "base64url").length),
+    keySizes,
+  );
+  assert.equal(new Set([...rotatedKeys, ...publicKeys]).size, 16);
+  const reordered = {
+    ...ordered,
+    decryption: [serverPrefix, ...privateKeys.toReversed()].join("."),
+  };
+  const wrongOrder = await h.request(
+    base + "/save",
+    1,
+    edit(source, { ...source.protocol_settings, encryption: reordered }),
+  );
+  assert.equal(wrongOrder.status, 422);
+  const rejectedText = await wrongOrder.text();
+  for (const key of privateKeys) assert.ok(!rejectedText.includes(key));
+  const unchanged = await get(source.id);
+  assert.equal(unchanged.revision, source.revision);
+  assert.deepEqual(unchanged.protocol_settings.encryption, ordered);
+  console.log(
+    "✓ eight mixed X25519/ML-KEM-768 keys and independent padding survive V1/V2, Mihomo and URI output. Copy rotates every pair in order, each public key matches independent OpenSSL derivation",
+  );
+  const large = await generate({
+    kind: "vless",
+    key_types: Array(8).fill("mlkem768"),
+  });
+  assert.ok(large.encryption.length > 12000);
+  const largeName = "Large ML-KEM chain";
+  await save(
+    make(largeName, "vless", { encryption: { enabled: true, ...large } }),
+  );
+  assert.equal(
+    (await (await sub("clash", largeName)).json()).proxies[0].encryption,
+    large.encryption,
+  );
+  const largeUri = new URL(
+    Buffer.from(await (await sub("base64", largeName)).text(), "base64")
+      .toString()
+      .trim(),
+  );
+  assert.equal(largeUri.searchParams.get("encryption"), large.encryption);
+
   await save(
     make("ECH with encryption", "vless", {
       ...staticSettings,
@@ -426,6 +553,10 @@ try {
   }
   assert.equal((await h.one("SELECT COUNT(*) AS n FROM v2_server")).n, before);
   const publicNodes = await h.api(U + "/server/fetch", 2);
+  assert.equal(
+    publicNodes.find((n) => n.name === chainName).encryption,
+    ordered.encryption,
+  );
   assert.ok(!JSON.stringify(publicNodes).includes("decryption"));
   assert.ok(!JSON.stringify(publicNodes).includes("ECH KEYS"));
   assert.deepEqual(await h.api(U + "/server/fetch", 3), []);

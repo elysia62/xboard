@@ -46,7 +46,7 @@
 }
 .server-editor-dialog .modal-description {
   margin: 0;
-  padding: 8px 24px 16px;
+  padding: 6px 24px 16px;
   color: var(--muted);
   font-size: 12px;
   line-height: 16px;
@@ -120,6 +120,52 @@
   display: grid;
   grid-template-columns: 2fr 1fr;
   gap: 16px;
+}
+.server-limit-id {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.server-editor-dialog .server-limit-id .field {
+  gap: 4px;
+}
+.server-editor-dialog .server-limit-id label {
+  font-size: 11px;
+  line-height: 16.5px;
+  color: var(--muted);
+}
+.server-editor-dialog .server-limit-id label small {
+  margin-left: 4px;
+  font-size: 9px;
+}
+.server-editor-dialog .server-limit-id .input {
+  height: 32px;
+  min-height: 32px;
+}
+.server-group-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  line-height: 18px;
+}
+.server-group-heading > button {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+}
+.server-group-heading > button:hover {
+  text-decoration: underline;
+}
+.server-protocol-prompt {
+  margin: 0;
+  padding: 40px 0;
+  color: var(--muted);
+  text-align: center;
 }
 .server-collection-control {
   display: flex;
@@ -299,4 +345,48 @@
   .server-editor-dialog .form-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.server-port-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 18px;
+}
+.server-port-help {
+  position: relative;
+  display: inline-flex;
+}
+.server-port-help > button {
+  appearance: none;
+  padding: 0;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  width: 13px;
+  height: 13px;
+  font-size: 9px;
+  line-height: 11px;
+  color: var(--muted);
+  background: transparent;
+  cursor: help;
+}
+.server-port-help > [role="tooltip"] {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 5px);
+  left: -40px;
+  width: min(210px, 38vw);
+  padding: 6px 8px;
+  border-radius: 4px;
+  color: var(--card);
+  background: var(--ink);
+  font:
+    12px/18px system-ui,
+    sans-serif;
+}
+.server-port-help:hover > [role="tooltip"],
+.server-port-help:focus-within > [role="tooltip"] {
+  display: block;
 }

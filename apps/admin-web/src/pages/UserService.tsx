@@ -106,7 +106,7 @@ export function UserService({
   return (
     <Modal
       title="用户权益管理"
-      wide
+      className="admin-user-service-dialog"
       onClose={() => {
         if (!busy) onClose();
       }}

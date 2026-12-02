@@ -11,12 +11,23 @@ export function DashboardTraffic({
   kind: "node" | "user";
   refreshKey: number;
 }) {
-  const [days, setDays] = useState(1);
+  const [range, setRange] = useState("1");
+  const today = new Date().toISOString().slice(0, 10);
+  const [custom, setCustom] = useState({
+    start: new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10),
+    end: today,
+  });
+  const [draft, setDraft] = useState(custom);
   const now = Date.now();
   const dates = new URLSearchParams({
     kind,
-    start: new Date(now - (days - 1) * 86400000).toISOString().slice(0, 10),
-    end: new Date(now).toISOString().slice(0, 10),
+    start:
+      range === "custom"
+        ? custom.start
+        : new Date(now - (Number(range) - 1) * 86400000)
+            .toISOString()
+            .slice(0, 10),
+    end: range === "custom" ? custom.end : today,
     page: "1",
   });
   const query = useQuery<TrafficStatistics>(ADMIN + "/stat/ranking?" + dates);
@@ -34,18 +45,78 @@ export function DashboardTraffic({
     <Panel
       className="dashboard-ranking-panel"
       title={title}
-      description="折算流量 · UTC"
       action={
-        <select
-          className="dashboard-range"
-          aria-label={`${title}时间范围`}
-          value={days}
-          onChange={(event) => setDays(Number(event.target.value))}
-        >
-          <option value={1}>今天</option>
-          <option value={7}>最近 7 天</option>
-          <option value={30}>最近 30 天</option>
-        </select>
+        <div className="dashboard-range-controls">
+          <select
+            className="dashboard-range"
+            aria-label={`${title}时间范围`}
+            value={range}
+            onChange={(event) => setRange(event.target.value)}
+          >
+            <option value={1}>今天</option>
+            <option value={7}>最近7天</option>
+            <option value={30}>最近30天</option>
+            <option value="custom">自定义范围</option>
+          </select>
+          {range === "custom" && (
+            <details className="dashboard-date-range">
+              <summary aria-label={title + "选择日期范围"}>
+                {custom.start} – {custom.end}
+              </summary>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  setCustom(draft);
+                  event.currentTarget
+                    .closest("details")
+                    ?.removeAttribute("open");
+                }}
+              >
+                <label>
+                  开始日期（UTC）
+                  <input
+                    type="date"
+                    className="input"
+                    required
+                    value={draft.start}
+                    max={draft.end || undefined}
+                    onChange={(event) =>
+                      setDraft({ ...draft, start: event.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  结束日期（UTC）
+                  <input
+                    type="date"
+                    className="input"
+                    required
+                    value={draft.end}
+                    min={draft.start || undefined}
+                    onChange={(event) =>
+                      setDraft({ ...draft, end: event.target.value })
+                    }
+                  />
+                </label>
+                <button type="submit" className="button button-primary">
+                  查询排名
+                </button>
+              </form>
+            </details>
+          )}
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v6l3 2" />
+          </svg>
+        </div>
       }
     >
       <QueryState

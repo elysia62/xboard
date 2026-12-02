@@ -17,7 +17,7 @@ export const importClients: {
   { name: "Clash", format: "clash", icon: clash, platforms: ["windows"] },
   {
     name: "Clash Meta",
-    format: "clash",
+    format: "clashmeta",
     icon: clash_meta,
     platforms: ["mac", "android"],
   },

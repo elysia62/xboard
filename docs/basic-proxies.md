@@ -14,6 +14,6 @@
 
 HTTP/HTTPS 支持 Clash/Mihomo、Sing-box、Surge、Quantumult X 和 Base64 URI；Stash 在 TLS 开启且独立 SNI 与连接地址不一致时过滤。Loon、Surfboard、Shadowrocket、SIP008 过滤 HTTP 节点。HTTP 的 TLS 配置保留 SNI 与证书验证，不能叠加通用传输、ALPN、uTLS 或 ECH。官方出站字段见 [Sing-box HTTP](https://sing-box.sagernet.org/configuration/outbound/http/)。
 
-无法表示的配置会被跳过并返回警告；整份订阅无可用节点时 API 返回 422。后台、用户预览和 API 使用同一份 WASM 与协议筛选条件。
+无法表示的配置会被跳过并返回警告；整份订阅无可用节点时 API 返回 422。后台配置预览和用户的订阅请求使用同一份 WASM 与协议筛选条件。
 
 `test:basic-proxies` 覆盖权限、节点 CRUD、V1/V2 下发、ETag、客户端能力、非法输入无副作用、增量上报去重和封禁。`test:basic-proxies-contracts` 比较 TypeScript 与真实 WASM 对原生传输、TLS 和移除字段的校验。`test:basic-proxies-browser` 覆盖表单切换、十个协议选项与双端预览。`test:basic-proxies-clients` 使用 `MIHOMO_BIN` / `SING_BOX_BIN` 指向的官方二进制，在本机验证 SOCKS5 TCP/UDP、HTTP/HTTPS TCP、错误密码和 TLS 证书拒绝。本轮执行结果与环境限制见 [单一 WASM 与协议范围](shared-wasm.md)。

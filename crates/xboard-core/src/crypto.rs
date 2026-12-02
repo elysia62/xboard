@@ -9,7 +9,15 @@ use sha2::Sha256;
 
 /// Salt comes from host Web Crypto, never from a deterministic WASM RNG.
 pub fn hash_password(password: &str, salt: &[u8]) -> CoreResult<String> {
-    if !(12..=128).contains(&password.len()) || salt.len() != 16 {
+    if password.len() < 12 {
+        return Err("Password must contain at least 12 bytes".into());
+    }
+    hash_initial_password(password, salt)
+}
+
+/// Administrators can initialize accounts with their email as the password.
+pub fn hash_initial_password(password: &str, salt: &[u8]) -> CoreResult<String> {
+    if password.is_empty() || password.len() > 128 || salt.len() != 16 {
         return Err("Invalid password or salt length".into());
     }
     let params = Params::new(19_456, 2, 1, Some(32)).map_err(|e| e.to_string())?;

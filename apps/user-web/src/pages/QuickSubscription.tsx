@@ -17,6 +17,19 @@ import {
 import { importClients } from "./import-clients";
 import { clientImportUrl, subscriptionQrUrl } from "./subscription-links";
 
+const qrProtocols = {
+  anytls: "Anytls",
+  vless: "Vless",
+  hysteria2: "Hy2",
+  shadowsocks: "Shadowsocks",
+  vmess: "Vmess",
+  trojan: "Trojan",
+  tuic: "TUIC",
+  naive: "Naive",
+  socks: "SOCKS",
+  http: "HTTP",
+} satisfies Record<SubscriptionNode["protocol"], string>;
+
 function platform(): string {
   const ua = navigator.userAgent.toLowerCase();
   if (ua.includes("windows")) return "windows";
@@ -42,7 +55,10 @@ export function QuickSubscription({
   const [selected, setSelected] = useState<string[]>([]);
   const [qrError, setQrError] = useState("");
   const canvas = useRef<HTMLCanvasElement>(null);
-  const types = [...new Set(nodes.data?.map((node) => node.protocol) ?? [])];
+  const available = new Set(nodes.data?.map((node) => node.protocol));
+  const types = (
+    Object.keys(qrProtocols) as (keyof typeof qrProtocols)[]
+  ).filter((type) => available.has(type));
   const url = subscriptionQrUrl(info.data?.subscribe_url ?? "", selected);
   useEffect(() => {
     const element = dialog.current;
@@ -105,7 +121,7 @@ export function QuickSubscription({
         {info.data &&
           (qr ? (
             <div className="user-qr-content">
-              <strong>选择协议：</strong>
+              <strong>选择协议:</strong>
               <div className="user-qr-protocols">
                 <button
                   type="button"
@@ -138,19 +154,7 @@ export function QuickSubscription({
                       )
                     }
                   >
-                    {type === "shadowsocks"
-                      ? "Shadowsocks"
-                      : type === "hysteria2"
-                        ? "Hy2"
-                        : type === "vmess"
-                          ? "Vmess"
-                          : type === "vless"
-                            ? "Vless"
-                            : type === "anytls"
-                              ? "Anytls"
-                              : type === "trojan"
-                                ? "Trojan"
-                                : type.toUpperCase()}
+                    {qrProtocols[type]}
                   </button>
                 ))}
               </div>
@@ -163,7 +167,7 @@ export function QuickSubscription({
                 hidden={!!qrError}
               />
               <p>使用支持扫码的客户端进行订阅</p>
-              <CopyButton value={url} label="复制订阅地址" />
+              {qrError && <CopyButton value={url} label="复制订阅地址" />}
             </div>
           ) : (
             <>
@@ -218,9 +222,6 @@ export function QuickSubscription({
               <div className="user-client-footer">
                 <Button onClick={() => go("/knowledge")}>
                   不会使用，查看使用教程
-                </Button>
-                <Button variant="ghost" onClick={() => go("/subscription")}>
-                  高级订阅
                 </Button>
               </div>
             </>

@@ -1,3 +1,4 @@
+import "./Overview.css";
 import { useState } from "react";
 import { ADMIN } from "@xboard/api-client";
 import type { TrafficStatistics } from "@xboard/contracts";
@@ -31,11 +32,11 @@ export function TrafficRanking() {
     <>
       <PageHeader
         title="流量统计"
-        description="按 UTC 日期筛选用户或节点的流量排名；折算流量用于额度计量，原始流量反映节点传输。"
+        description="按 UTC 日期查看用户或节点的流量排名。"
       />
       <Panel>
         <form
-          className="filter-bar"
+          className="traffic-ranking-filters"
           onSubmit={(event) => {
             event.preventDefault();
             setFilter({ start, end, kind });
@@ -46,6 +47,7 @@ export function TrafficRanking() {
             <Input
               type="date"
               required
+              max={end || undefined}
               value={start}
               onChange={(event) => setStart(event.target.value)}
             />
@@ -54,6 +56,7 @@ export function TrafficRanking() {
             <Input
               type="date"
               required
+              min={start || undefined}
               value={end}
               onChange={(event) => setEnd(event.target.value)}
             />

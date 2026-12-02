@@ -38,7 +38,10 @@ beforeAll(() => {
   Date.now = () => timestamp * 1000;
   sql.exec(
     readFileSync(
-      new URL("../packages/database/schema.sql", import.meta.url),
+      new URL(
+        "../packages/database/migrations/0001_schema.sql",
+        import.meta.url,
+      ),
       "utf8",
     ),
   );

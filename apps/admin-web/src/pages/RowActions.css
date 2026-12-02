@@ -16,6 +16,9 @@
 .admin-row-actions {
   position: fixed;
   inset: auto;
+  width: max-content;
+  min-width: min(128px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
   margin: 0;
   padding: 4px;
   max-height: min(360px, 60vh);

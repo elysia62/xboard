@@ -120,7 +120,7 @@ export function Dashboard({
                 "book",
               ],
               [
-                "/subscription",
+                "quick-subscription",
                 "一键订阅",
                 "快速将节点导入对应客户端进行使用",
                 "rss",
@@ -133,7 +133,7 @@ export function Dashboard({
               className="user-shortcut"
               key={path}
               onClick={() =>
-                path === "/subscription"
+                path === "quick-subscription"
                   ? setQuickSubscription(true)
                   : navigate(path)
               }
@@ -151,22 +151,6 @@ export function Dashboard({
           ))}
         </div>
       </Panel>
-      {site.data?.telegram_url && (
-        <Panel
-          title="Telegram 讨论组"
-          className="user-telegram-card section-gap"
-          action={
-            <a
-              className="button button-primary user-telegram-join"
-              href={site.data.telegram_url}
-            >
-              立即加入
-            </a>
-          }
-        >
-          {null}
-        </Panel>
-      )}
       {quickSubscription && (
         <QuickSubscription
           onClose={() => setQuickSubscription(false)}

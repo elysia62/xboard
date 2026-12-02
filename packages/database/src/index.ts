@@ -25,6 +25,7 @@ export class Database {
 export type ResetPolicy =
   "monthly" | "never" | "first_day_month" | "first_day_year" | "yearly";
 export interface UserRow {
+  telegram_id: number | null;
   id: number;
   email: string;
   password: string;
@@ -67,6 +68,7 @@ export interface PlanRow {
 }
 export interface ServerRow {
   id: number;
+  code: string | null;
   subscription_id: string;
   revision: number;
   deleted_at: number | null;

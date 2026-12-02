@@ -1,11 +1,9 @@
-import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { readFile, mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { readFile, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { harness, A, U } from "./harness.mjs";
-import { serveWorker, browserOptions } from "./worker-server.mjs";
 import {
   generate_subscription,
   validate_subscription_template,
@@ -17,7 +15,7 @@ initSync({
     new URL("../packages/wasm/generated/xboard_wasm_bg.wasm", import.meta.url),
   ),
 });
-const h = await harness(6, {}, { assets: process.argv.includes("--browser") }),
+const h = await harness(6),
   prefix = A + "/subscribe/template";
 const { run, one, api, request, grant } = h;
 const clone = structuredClone;
@@ -64,7 +62,6 @@ const sing = {
     final: "PROXY",
   },
 };
-let workerServer, browser;
 try {
   await grant(2);
   for (const [id, name, protocol, group] of [
@@ -74,7 +71,6 @@ try {
     [4, "SOCKS TLS", "socks", 1],
   ]) {
     await api(A + "/server/manage/save", 1, {
-      id,
       name,
       type: protocol,
       host: "127.0.0.1",
@@ -497,128 +493,8 @@ try {
     );
   }
   if (process.argv.includes("--browser")) {
-    const { chromium, expect } = await import("@playwright/test");
-    const errors = [];
-    workerServer = await serveWorker({
-      worker: () => h.mf,
-      allowedOrigin: "https://panel.test",
-      onError: (error) => errors.push(String(error)),
-    });
-    const adminOrigin = workerServer.origin,
-      userOrigin = workerServer.origin;
-    browser = await chromium.launch(browserOptions);
-    const context = await browser.newContext();
-    let releaseWasm;
-    let heldWasm = false;
-    const wasmGate = new Promise((resolve) => {
-      releaseWasm = resolve;
-    });
-    const guard = async (route) => {
-      const u = new URL(route.request().url());
-      if ([adminOrigin, userOrigin].includes(u.origin)) {
-        if (u.pathname.endsWith(".wasm")) {
-          heldWasm = true;
-          await wasmGate;
-        }
-        await route.continue();
-      } else await route.abort();
-    };
-    await context.route("**/*", guard);
-    await context.addCookies([
-      {
-        name: "xboard_session",
-        value: h.tokens[0],
-        url: adminOrigin,
-        httpOnly: true,
-        sameSite: "Strict",
-      },
-    ]);
-    context.on("page", (p) => p.on("pageerror", (e) => errors.push(e.message)));
-    const artifacts = fileURLToPath(
-      new URL("../build/template-browser/", import.meta.url),
-    );
-    await mkdir(artifacts, { recursive: true });
-    const page = await context.newPage();
-    await page.goto(adminOrigin + "/admin/subscription-templates");
-    await expect(
-      page.getByRole("heading", { name: "订阅模板", exact: true }),
-    ).toBeVisible();
-    await page.getByRole("button", { name: "创建模板", exact: true }).click();
-    await page.getByLabel("模板名称").fill("Browser template");
-    await page.getByRole("button", { name: "校验并预览", exact: true }).click();
-    try {
-      await expect.poll(() => heldWasm).toBe(true);
-      await expect(page.getByLabel("模板名称")).toBeDisabled();
-      await expect(page.getByLabel("模板 JSON")).toBeDisabled();
-    } finally {
-      releaseWasm();
-    }
-    await expect(
-      page.getByText("校验通过，已使用两条示例线路生成配置。"),
-    ).toBeVisible();
-    await expect(page.getByLabel("模板预览")).toContainText(
-      "Hong Kong 示例 (1)",
-    );
-    await page.getByLabel("模板预览").scrollIntoViewIfNeeded();
-    await page.screenshot({
-      path: join(artifacts, "admin-template-preview.png"),
-      fullPage: true,
-    });
-    await page.getByRole("button", { name: "保存模板", exact: true }).click();
-    let row = page.getByRole("row").filter({ hasText: "Browser template" });
-    await expect(row).toBeVisible();
-    await row.getByRole("button", { name: "启用", exact: true }).click();
-    await page.getByRole("button", { name: "确认启用", exact: true }).click();
-    await expect(row).toContainText("已启用");
-    await page.screenshot({
-      path: join(artifacts, "admin-templates.png"),
-      fullPage: true,
-    });
-    const userContext = await browser.newContext();
-    await userContext.route("**/*", guard);
-    userContext.on("page", (p) =>
-      p.on("pageerror", (e) => errors.push(e.message)),
-    );
-    await userContext.addCookies([
-      {
-        name: "xboard_session",
-        value: h.tokens[1],
-        url: userOrigin,
-        httpOnly: true,
-        sameSite: "Strict",
-      },
-    ]);
-    const userPage = await userContext.newPage();
-    await userPage.goto(userOrigin + "/subscription");
-    await expect(
-      userPage.getByText(/当前模板：Browser template/),
-    ).toBeVisible();
-    await userPage
-      .getByRole("button", { name: "生成预览", exact: true })
-      .click();
-    await expect(userPage.locator("pre.preview")).toContainText(
-      "RULE-SET,local,DIRECT",
-    );
-    await userPage.evaluate(() => window.scrollTo(0, 0));
-    await userPage.screenshot({
-      path: join(artifacts, "user-template-preview.png"),
-      fullPage: true,
-    });
-    await row.getByRole("button", { name: "编辑", exact: true }).click();
-    await page.getByLabel("模板名称").fill("Browser edited template");
-    await page.getByRole("button", { name: "保存模板", exact: true }).click();
-    row = page.getByRole("row").filter({ hasText: "Browser edited template" });
-    await expect(row).toContainText("已启用");
-    await row.getByRole("button", { name: "停用", exact: true }).click();
-    await page.getByRole("button", { name: "确认停用", exact: true }).click();
-    await expect(row).toContainText("草稿");
-    await row.getByRole("button", { name: "删除", exact: true }).click();
-    await page.getByRole("button", { name: "确认删除", exact: true }).click();
-    await expect(row).toHaveCount(0);
-    assert.deepEqual(errors, []);
-    console.log(
-      "✓ real browser template create/preview/activate/delete and subscriber WebWorker preview against private workerd D1",
-    );
+    const { runTemplateBrowser } = await import("./admin-template-browser.ts");
+    await runTemplateBrowser(["clash", "clashmeta"]);
   }
   const current = await api(prefix + "/fetch?id=" + a.id, 1);
   await api(prefix + "/drop", 1, {
@@ -659,7 +535,5 @@ try {
   );
   console.log("Subscription template tests passed.");
 } finally {
-  await browser?.close();
-  await workerServer?.close();
   await h.dispose();
 }
