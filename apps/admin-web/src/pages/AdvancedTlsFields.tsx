@@ -27,25 +27,18 @@ export function EchFields({
     onChange({ ...value, tls: { ...value.tls, ech: { ...ech, ...patch } } });
   return (
     <div className="stack">
-      <p className="tiny muted">
-        为支持的 TLS 客户端启用 Encrypted Client Hello。留空配置时会尝试通过 DNS
-        查询。
-      </p>
       <div className="form-grid">
-        <Field label="ECH 公共域名" hint="用于生成密钥，留空使用 SNI。">
+        <Field label="ECH 公共域名">
           <Input
             value={publicName}
             onChange={(event) => setPublicName(event.target.value)}
             autoComplete="off"
             spellCheck={false}
             maxLength={253}
-            placeholder={value.tls.server_name || "public.example.com"}
+            placeholder={value.tls.server_name || "留空使用 SNI"}
           />
         </Field>
-        <Field
-          label="ECH 查询域名"
-          hint="覆盖用于 ECH HTTPS 记录查询的域名，留空时默认使用 server_name。"
-        >
+        <Field label="ECH 查询域名">
           <Input
             value={ech.query_server_name}
             onChange={(event) =>
@@ -65,15 +58,15 @@ export function EchFields({
           disabled={!(publicName.trim() || value.tls.server_name)}
           onClick={() => onGenerate(publicName.trim() || value.tls.server_name)}
         >
-          生成 ECH 密钥对
+          自动生成 ECH 密钥对
         </Button>
       </div>
       <Field
-        label="ECH 客户端配置"
-        hint="支持 PEM 或 Base64。留空使用 DNS，订阅模板需配置解析器。"
+        label="ECH 配置 (PEM)"
+        hint={!ech.config ? "留空使用 DNS，订阅模板需配置解析器。" : undefined}
       >
         <textarea
-          className="json-editor"
+          className="json-editor protocol-key-editor"
           rows={5}
           value={ech.config}
           onChange={(event) => update({ config: event.target.value })}
@@ -95,12 +88,9 @@ export function EchFields({
       </div>
       {showKey && (
         <div className="stack">
-          <Field
-            label="ECH 服务端密钥"
-            hint="填写 ECH KEYS PEM 或下方文件路径。"
-          >
+          <Field label="ECH Key">
             <textarea
-              className="json-editor"
+              className="json-editor protocol-key-editor"
               rows={6}
               value={value.ech_private_key}
               onChange={(event) =>
@@ -116,7 +106,7 @@ export function EchFields({
               placeholder="-----BEGIN ECH KEYS-----"
             />
           </Field>
-          <Field label="ECH 服务端密钥文件" hint="填写节点上的绝对路径。">
+          <Field label="ECH Key 路径">
             <Input
               value={value.ech_key_path}
               onChange={(event) =>
@@ -205,12 +195,9 @@ export function VlessEncryptionFields({
           生成 VLESS 加密配置
         </Button>
       </div>
-      <Field
-        label="VLESS 客户端加密配置"
-        hint="公钥与服务端私钥的排列顺序须一致。"
-      >
+      <Field label="encryption">
         <textarea
-          className="json-editor"
+          className="json-editor protocol-key-editor"
           rows={3}
           value={value.encryption.encryption}
           onChange={(event) => update({ encryption: event.target.value })}
@@ -232,9 +219,9 @@ export function VlessEncryptionFields({
         </Button>
       </div>
       {showKey && (
-        <Field label="VLESS 服务端解密配置" hint="私钥仅用于节点端。">
+        <Field label="decryption">
           <textarea
-            className="json-editor"
+            className="json-editor protocol-key-editor"
             rows={3}
             value={value.encryption.decryption}
             onChange={(event) => update({ decryption: event.target.value })}

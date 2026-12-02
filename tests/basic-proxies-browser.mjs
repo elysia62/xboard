@@ -117,12 +117,12 @@ try {
   await field("传输协议").selectOption("ws");
   await field("WebSocket 路径").fill("/discard-this-transport");
   await check("启用 ECH").check();
-  await check("启用 VLESS 新加密").check();
+  await check("VLESS Encryption").check();
   await selectType("socks");
   await expect(check("启用 ECH")).toHaveCount(0);
-  await expect(check("启用 VLESS 新加密")).toHaveCount(0);
+  await expect(check("VLESS Encryption")).toHaveCount(0);
   await expect(field("传输协议")).toHaveCount(0);
-  await expect(field("TLS 指纹")).toHaveCount(0);
+  await expect(field("客户端指纹")).toHaveCount(0);
   await field("服务器名称指示(SNI)").fill("remove.example.test");
   await check("允许不安全连接").check();
   await field("安全性").selectOption("none");
@@ -149,10 +149,9 @@ try {
   await selectType("vless");
   await field("安全性").selectOption("reality");
   await button("生成 Reality 密钥对").click();
-  await expect(field("Reality 私钥")).not.toHaveValue("");
+  await expect(field("私钥(Private key)")).not.toHaveValue("");
   await selectType("http");
-  await expect(field("Reality 私钥")).toHaveCount(0);
-  await expect(page.getByRole("dialog")).toContainText("只代理 TCP");
+  await expect(field("私钥(Private key)")).toHaveCount(0);
   await field("服务器名称指示(SNI)").fill("cert.example.test");
   await save();
   node = await current("HTTPS");
@@ -241,14 +240,26 @@ try {
       const lines = Buffer.from(await response.text(), "base64")
         .toString()
         .trim()
-        .split(/\r?\n/);
+        .split(/\r?\n/)
+        .filter(
+          (line) =>
+            !decodeURIComponent(new URL(line).hash.slice(1)).startsWith(
+              "过滤掉",
+            ),
+        );
       assert.equal(lines.length, count);
     } else {
       const profile = await response.json();
-      const proxies = (profile.proxies ?? profile.outbounds).filter((proxy) =>
-        ["socks5", "socks", "http"].includes(proxy.type),
+      const proxies = (profile.proxies ?? profile.outbounds).filter(
+        (proxy) =>
+          ["socks5", "socks", "http"].includes(proxy.type) &&
+          !(proxy.name ?? proxy.tag).startsWith("过滤掉"),
       );
-      assert.equal(proxies.length, count);
+      assert.equal(
+        proxies.length,
+        count,
+        `${type}/${format}: ${proxies.map((proxy) => proxy.name ?? proxy.tag).join(", ")}`,
+      );
       for (const proxy of proxies) {
         assert.equal(proxy.username, user.uuid);
         assert.equal(proxy.password, user.uuid);

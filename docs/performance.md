@@ -1,6 +1,6 @@
 # 性能与运行预算
 
-2026-11-29 的官方免费额度对比、当前 D1/KV 成本实测和用户规模推算见 [免费额度与容量](free-tier-capacity.md)。
+2026-12-02 的官方免费额度对比、当前 D1/KV 成本实测和用户规模推算见 [免费额度与容量](free-tier-capacity.md)。
 
 ## CPU 与 WASM
 
@@ -72,7 +72,7 @@ V2 合并报告可把流量、设备 IP、连接数、状态和度量放进一�
 
 节点监控不扫描全库计算精确总数：摘要最多读取 501 条并明确截断，在线分页读取 51 条以判断下一页；连接索引按节点和上报时间定位。页面自动刷新默认关闭，可选择 30 秒，减少无人查看时的 D1 读取。心跳与资源快照时间独立，不为刷新页面补写心跳。
 
-单 Worker 同时承载用户、管理应用、API 与 Cron。现有静态文件由 Workers Static Assets 优先返回，无须执行业务 Worker；API、短订阅与 `/admin` 规范跳转始终先进入 Worker。未命中的 HTML 导航由同一 Worker 选择正确 SPA；未找到的脚本/WASM 保持 404。没有跨 Worker service binding 调用。两套静态资源随 Worker 同次上传，源码与资源摘要统一校验，避免独立发布造成前后端版本错配。
+单 Worker 同时承载用户、管理应用、API 与 Cron。`/assets/*` 和 `/admin/assets/*` 下已有的构建资源由 Workers Static Assets 直接返回，无须执行业务 Worker；API、短订阅与 `/admin` 规范跳转始终先进入 Worker。未命中的 HTML 导航由同一 Worker 选择正确 SPA；未找到的脚本/WASM 保持 404。没有跨 Worker service binding 调用。两套静态资源随 Worker 同次上传，源码与资源摘要统一校验，避免独立发布造成前后端版本错配。
 
 节点批量编辑 100 项通过 JSON 表值和版本集合核对完成：编辑 4 条、归档 5 条 batch 语句，避免随项目数展开 SQL。D1 的 batch 整体计一次 Worker query/subrequest，减少语句的收益主要是减少 SQL 解析和执行工作；实际行读写、触发器与索引成本仍存在。计数规则见 [D1 限制](https://developers.cloudflare.com/d1/platform/limits/)。
 

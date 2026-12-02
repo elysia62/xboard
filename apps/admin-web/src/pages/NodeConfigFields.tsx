@@ -58,14 +58,9 @@ export function NodeConfigFields({
         </Button>
       ) : (
         <>
-          <Alert kind="info">
-            此编辑器可能包含出站密码、证书私钥或 DNS API
-            Token，请仅在可信设备操作。原生出站参数仅做结构检查，保存后仍须在目标节点验证完整配置。证书改回
-            null 仅停止面板下发，恢复本地配置需重启节点。
-          </Alert>
           <Field
             label="节点配置（JSON）"
-            hint="选择 singbox 或 xray 内核。路由目标须填写已定义的出站、direct 或 block。"
+            hint="原生配置请在节点端验证；清空证书配置后需重启节点。"
           >
             <textarea
               className="json-editor"
@@ -168,7 +163,7 @@ export function NodeConfigFields({
             </Button>
           </div>
           <p className="tiny muted">
-            证书文件填写节点上的路径。DNS 验证支持 Cloudflare。
+            证书填写节点本地路径；DNS 验证支持 Cloudflare。
           </p>
           {error && <Alert>{error}</Alert>}
           <div className="row-wrap">

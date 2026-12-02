@@ -11,9 +11,12 @@ export function MultiplexFields({
   disabled: boolean;
 }) {
   return (
-    <fieldset className="protocol-fields stack" disabled={disabled}>
-      <legend>通用多路复用</legend>
-      <label className="check">
+    <fieldset
+      className="protocol-fields stack"
+      aria-label="多路复用"
+      disabled={disabled}
+    >
+      <label className="check-row">
         <input
           type="checkbox"
           checked={value.enabled}
@@ -24,13 +27,10 @@ export function MultiplexFields({
             })
           }
         />
-        启用 multiplex
+        多路复用 (Multiplex)
       </label>
       {value.enabled && (
         <>
-          <p className="tiny muted">
-            通过单条 TCP 连接传输多个流，降低握手延迟
-          </p>
           <div className="form-grid">
             <Field label="复用协议">
               <select
@@ -59,7 +59,11 @@ export function MultiplexFields({
               <Field
                 key={key}
                 label={label}
-                hint="0 使用客户端默认；最小流数须配合最大连接数；最大流数与另外两项互斥。"
+                hint={
+                  key === "max_streams"
+                    ? "与最大连接数、最小流数互斥；0 使用客户端默认。"
+                    : undefined
+                }
               >
                 <Input
                   type="number"
@@ -76,7 +80,7 @@ export function MultiplexFields({
               </Field>
             ))}
           </div>
-          <label className="check">
+          <label className="check-row">
             <input
               type="checkbox"
               checked={value.padding}
@@ -84,9 +88,9 @@ export function MultiplexFields({
                 onChange({ ...value, padding: e.target.checked })
               }
             />
-            启用填充（节点将拒绝未填充的复用连接）
+            启用填充
           </label>
-          <label className="check">
+          <label className="check-row">
             <input
               type="checkbox"
               checked={value.brutal.enabled}
@@ -104,18 +108,16 @@ export function MultiplexFields({
                 })
               }
             />
-            启用 TCP Brutal
+            TCP Brutal (激进拥塞控制)
           </label>
           {value.brutal.enabled && (
             <>
-              <p className="tiny muted">
-                节点需安装 Brutal 内核模块。请按用户上传和下载方向填写带宽。
-              </p>
+              <p className="tiny muted">节点需安装 Brutal 内核模块。</p>
               <div className="form-grid">
                 {(
                   [
-                    ["up_mbps", "用户上传带宽（Mbps）"],
-                    ["down_mbps", "用户下载带宽（Mbps）"],
+                    ["up_mbps", "上行带宽（Mbps）"],
+                    ["down_mbps", "下行带宽（Mbps）"],
                   ] as const
                 ).map(([key, label]) => (
                   <Field key={key} label={label}>

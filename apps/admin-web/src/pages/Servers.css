@@ -98,6 +98,9 @@
   height: 36px;
   min-height: 36px;
 }
+.server-editor-dialog textarea.protocol-key-editor {
+  min-height: 0;
+}
 .server-editor-dialog small,
 .server-editor-dialog .tiny {
   font-size: 11px;
@@ -282,6 +285,17 @@
   transform: scale(0.9);
   transform-origin: right center;
 }
+.server-dynamic-rules,
+.server-rate-rule {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.server-rate-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
 .server-setting-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -347,6 +361,9 @@
     width: 126px;
   }
   .server-editor-dialog .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .server-rate-fields {
     grid-template-columns: minmax(0, 1fr);
   }
 }

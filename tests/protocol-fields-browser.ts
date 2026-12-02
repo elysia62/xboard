@@ -140,7 +140,7 @@ try {
   await field("协议类型").selectOption("vless");
   await field("安全性").selectOption("tls");
   await field("服务器名称指示(SNI)").fill("tls.example.test");
-  await field("TLS 指纹").selectOption("ios");
+  await field("客户端指纹").selectOption("ios");
   await field("传输协议").selectOption("h2");
   await expect(field("安全性")).toHaveValue("tls");
   await expect(field("安全性").locator('option[value="none"]')).toBeDisabled();
@@ -175,8 +175,8 @@ try {
   );
   await field("传输协议").selectOption("tcp");
   await page.locator('[name="type"]').selectOption("tuic");
-  await field("TUIC 心跳间隔（秒）").fill("23");
-  await field("启用 TUIC 0-RTT 握手").check();
+  await field("心跳间隔（秒）").fill("23");
+  await field("0-RTT 握手").check();
   await save();
   node = await current();
   assert.deepEqual(node.group_ids, [1]);
@@ -187,10 +187,10 @@ try {
   assert.equal(outbound.heartbeat, "23s");
   assert.equal(outbound.zero_rtt_handshake, true);
   await edit();
-  await expect(field("TUIC 心跳间隔（秒）")).toHaveValue("23");
-  await expect(field("启用 TUIC 0-RTT 握手")).toBeChecked();
+  await expect(field("心跳间隔（秒）")).toHaveValue("23");
+  await expect(field("0-RTT 握手")).toBeChecked();
   await page.locator('[name="type"]').selectOption("anytls");
-  await field("TLS 指纹").selectOption("qq");
+  await field("客户端指纹").selectOption("qq");
   await field("空闲会话检查间隔（秒）").fill("17");
   await field("空闲会话超时（秒）").fill("41");
   await field("最少保留空闲会话").fill("3");
@@ -231,7 +231,7 @@ try {
   assert.equal(outbound.min_idle_session, 3);
   assert.equal(outbound.tls.utls.fingerprint, "qq");
   await edit();
-  await expect(field("TLS 指纹")).toHaveValue("qq");
+  await expect(field("客户端指纹")).toHaveValue("qq");
   await expect(field("空闲会话检查间隔（秒）")).toHaveValue("17");
   await expect(field("空闲会话超时（秒）")).toHaveValue("41");
   await expect(field("最少保留空闲会话")).toHaveValue("3");
@@ -240,19 +240,21 @@ try {
   await expect(
     field("安全性").locator('option[value="reality"]'),
   ).toBeDisabled();
-  await field("TLS 指纹").selectOption("chrome");
+  await field("客户端指纹").selectOption("chrome");
   await field("启用 ECH").check();
-  await expect(field("TLS 指纹").locator('option[value="qq"]')).toBeDisabled();
-  await button("生成 ECH 密钥对").click();
-  await expect(field("ECH 客户端配置")).toHaveValue(/BEGIN ECH CONFIGS/);
+  await expect(
+    field("客户端指纹").locator('option[value="qq"]'),
+  ).toBeDisabled();
+  await button("自动生成 ECH 密钥对").click();
+  await expect(field("ECH 配置 (PEM)")).toHaveValue(/BEGIN ECH CONFIGS/);
   await button("编辑 ECH 服务端密钥").click();
-  const inlineKey = await field("ECH 服务端密钥").inputValue();
+  const inlineKey = await field("ECH Key").inputValue();
   assert.match(inlineKey, /BEGIN ECH KEYS/);
-  await field("ECH 服务端密钥文件").fill("/etc/xboard/browser-ech.pem");
-  await expect(field("ECH 服务端密钥")).toHaveValue("");
-  await field("ECH 服务端密钥").fill(inlineKey);
-  await expect(field("ECH 服务端密钥文件")).toHaveValue("");
-  await field("ECH 服务端密钥文件").fill("/etc/xboard/browser-ech.pem");
+  await field("ECH Key 路径").fill("/etc/xboard/browser-ech.pem");
+  await expect(field("ECH Key")).toHaveValue("");
+  await field("ECH Key").fill(inlineKey);
+  await expect(field("ECH Key 路径")).toHaveValue("");
+  await field("ECH Key 路径").fill("/etc/xboard/browser-ech.pem");
   await save();
   node = await current();
   assert.equal(node.protocol_settings.anytls.idle_session_timeout, "30s");
@@ -269,13 +271,13 @@ try {
   assert.ok(!JSON.stringify(await subscription()).includes("browser-ech.pem"));
   await edit();
   await button("编辑 ECH 服务端密钥").click();
-  await expect(field("ECH 服务端密钥文件")).toHaveValue(
+  await expect(field("ECH Key 路径")).toHaveValue(
     "/etc/xboard/browser-ech.pem",
   );
-  await button("生成 ECH 密钥对").click();
-  await expect(field("ECH 服务端密钥文件")).toHaveValue("");
-  await expect(field("ECH 服务端密钥")).toHaveValue(/BEGIN ECH KEYS/);
-  await field("ECH 服务端密钥文件").fill("/etc/xboard/browser-ech.pem");
+  await button("自动生成 ECH 密钥对").click();
+  await expect(field("ECH Key 路径")).toHaveValue("");
+  await expect(field("ECH Key")).toHaveValue(/BEGIN ECH KEYS/);
+  await field("ECH Key 路径").fill("/etc/xboard/browser-ech.pem");
   await field("安全性").selectOption("none");
   await save();
   assert.equal((await current()).protocol_settings.ech_key_path, "");
@@ -284,10 +286,10 @@ try {
   await page.locator('[name="name"]').fill("AES192 browser");
   await page.locator('[name="host"]').fill("ss.example.test");
   await page.locator('[name="type"]').selectOption("shadowsocks");
-  await field("启用 SIP003 WebSocket").check();
-  await field("Shadowsocks 加密算法").selectOption("aes-192-gcm");
-  await expect(field("启用 SIP003 WebSocket")).not.toBeChecked();
-  await expect(field("启用 SIP003 WebSocket")).toBeDisabled();
+  await field("v2ray-plugin (WebSocket)").check();
+  await field("加密算法").selectOption("aes-192-gcm");
+  await expect(field("v2ray-plugin (WebSocket)")).not.toBeChecked();
+  await expect(field("v2ray-plugin (WebSocket)")).toBeDisabled();
   await save();
   const aes = (await all()).find((item) => item.name === "AES192 browser");
   assert.equal(aes.protocol_settings.cipher, "aes-192-gcm");

@@ -103,7 +103,7 @@ try {
       binding: "ASSETS",
       html_handling: "none",
       not_found_handling: "none",
-      run_worker_first: true,
+      run_worker_first: ["/*", "!/assets/*", "!/admin/assets/*"],
     },
     d1_databases: [
       {
@@ -166,11 +166,22 @@ try {
   // Local setup creates a dev override; this runtime deliberately exercises the default production environment.
   await rm(join(fixture, "apps/api/.dev.vars"));
   const runtimeConfig = join(fixture, "apps/api/runtime.json");
+  const routingAudit = join(fixture, "apps/api/routing-audit.mjs");
+  await writeFile(
+    routingAudit,
+    `import app from '../../build/worker/index.js';
+export default { ...app, async fetch(request, env, ctx) {
+  const response = await app.fetch(request, env, ctx);
+  const result = new Response(response.body, response);
+  result.headers.set('x-test-worker-invoked', '1');
+  return result;
+}};\n`,
+  );
   await writeFile(
     runtimeConfig,
     JSON.stringify({
       ...config,
-      main: "../../build/worker/index.js",
+      main: "routing-audit.mjs",
       // Wrangler needs its local middleware bundle to expose --test-scheduled.
       no_bundle: false,
       find_additional_modules: false,
@@ -283,6 +294,12 @@ try {
         /default-src 'self'/,
       );
       assert.equal(response.headers.get("x-frame-options"), "DENY");
+      assert.equal(
+        response.headers.has("x-test-worker-invoked"),
+        !path.includes("/assets/"),
+        path +
+          " must invoke the Worker only for navigation, not bundled assets",
+      );
     }
     const redirect = await fetchLocal("/admin?entry=1");
     assert.equal(redirect.status, 308);
@@ -345,6 +362,7 @@ try {
     await closeWorker();
   }
   await rm(runtimeConfig);
+  await rm(routingAudit);
   const cronRows = JSON.parse(
     await run([
       wrangler,
@@ -357,13 +375,14 @@ try {
       "--config",
       dbConfig,
       "--command",
-      "SELECT COUNT(*) AS n FROM job_runs WHERE status='succeeded';",
+      "SELECT DISTINCT job FROM job_runs WHERE status='succeeded' ORDER BY job;",
       "--json",
     ]),
   );
-  assert.ok(
-    cronRows[0].results[0].n >= 3,
-    "Scheduled Worker completes traffic reset, cleanup and mail jobs",
+  assert.deepEqual(
+    cronRows[0].results.map((row) => row.job),
+    ["cleanup", "traffic_reset"],
+    "Scheduled Worker completes the two supported maintenance jobs",
   );
   await run([
     wrangler,

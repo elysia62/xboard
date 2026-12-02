@@ -99,63 +99,9 @@ export function DynamicRateFields({
         />
       </label>
       {enabled && (
-        <>
-          <h4>时间段规则</h4>
-          {!ranges.length && (
-            <p className="tiny muted">暂无规则，点击下方按钮添加</p>
-          )}
-          {ranges.map((range, index) => (
-            <div className="form-grid" key={index}>
-              <Field label={`时段 ${index + 1} 开始（UTC）`}>
-                <Input
-                  type="time"
-                  value={range.start}
-                  disabled={disabled}
-                  required
-                  onChange={(e) => update(index, { start: e.target.value })}
-                />
-              </Field>
-              <Field
-                label={`时段 ${index + 1} 结束（UTC）`}
-                hint="可填写 24:00 作为当天结束。"
-              >
-                <Input
-                  value={range.end}
-                  placeholder="24:00"
-                  pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]|24:00"
-                  disabled={disabled}
-                  required
-                  onChange={(e) => update(index, { end: e.target.value })}
-                />
-              </Field>
-              <Field label={`时段 ${index + 1} 倍率`}>
-                <Input
-                  type="number"
-                  min={0}
-                  max={100}
-                  step="0.0001"
-                  value={range.rate_bps / 10000}
-                  disabled={disabled}
-                  required
-                  onChange={(e) =>
-                    update(index, {
-                      rate_bps: Math.round(Number(e.target.value) * 10000),
-                    })
-                  }
-                />
-              </Field>
-              <div className="modal-actions">
-                <Button
-                  variant="ghost"
-                  disabled={disabled}
-                  onClick={() => onRanges(ranges.filter((_, i) => i !== index))}
-                >
-                  删除规则
-                </Button>
-              </div>
-            </div>
-          ))}
-          <div>
+        <div className="stack server-dynamic-rules">
+          <div className="row-between">
+            <h4>时间段规则（UTC）</h4>
             <Button
               variant="secondary"
               disabled={disabled || ranges.length >= 24}
@@ -169,7 +115,65 @@ export function DynamicRateFields({
               添加规则
             </Button>
           </div>
-        </>
+          {!ranges.length && (
+            <p className="tiny muted">暂无规则，点击上方按钮添加</p>
+          )}
+          {ranges.map((range, index) => (
+            <section
+              className="stack server-rate-rule"
+              aria-label={`规则 ${index + 1}`}
+              key={index}
+            >
+              <div className="row-between">
+                <h4>规则 {index + 1}</h4>
+                <Button
+                  variant="ghost"
+                  disabled={disabled}
+                  onClick={() => onRanges(ranges.filter((_, i) => i !== index))}
+                >
+                  删除规则
+                </Button>
+              </div>
+              <div className="server-rate-fields">
+                <Field label="开始时间">
+                  <Input
+                    type="time"
+                    value={range.start}
+                    disabled={disabled}
+                    required
+                    onChange={(e) => update(index, { start: e.target.value })}
+                  />
+                </Field>
+                <Field label="结束时间">
+                  <Input
+                    value={range.end}
+                    placeholder="24:00"
+                    pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]|24:00"
+                    disabled={disabled}
+                    required
+                    onChange={(e) => update(index, { end: e.target.value })}
+                  />
+                </Field>
+                <Field label="倍率乘数">
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.0001"
+                    value={range.rate_bps / 10000}
+                    disabled={disabled}
+                    required
+                    onChange={(e) =>
+                      update(index, {
+                        rate_bps: Math.round(Number(e.target.value) * 10000),
+                      })
+                    }
+                  />
+                </Field>
+              </div>
+            </section>
+          ))}
+        </div>
       )}
     </div>
   );

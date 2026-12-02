@@ -502,6 +502,100 @@ try {
     assert.match(detail, /server_id=\? AND group_id=\?/);
   }
   await mkdir(output, { recursive: true });
+  // Measure the requested deployment scale with actual report and pull handlers.
+  // All 120 accounts can access all 30 nodes; "active" counts user/node pairs.
+  await run(
+    "UPDATE v2_user SET group_id=CASE WHEN id<=120 THEN 1 ELSE NULL END",
+  );
+  await run("UPDATE v2_server SET group_ids='[1]' WHERE id=3");
+  for (let node = 4; node <= 30; node++)
+    await run(
+      "INSERT INTO v2_server(id,name,type,host,port,server_port,group_ids) VALUES(?,?,'vless','budget.example.test',443,443,'[1]')",
+      node,
+      `Budget ${node}`,
+    );
+  const deployment = [];
+  for (const activePerNode of [0, 4, 120]) {
+    const full = payload(activePerNode);
+    // Current Xboard-Node omits empty traffic and unchanged alive IP sets.
+    const data = activePerNode
+      ? {
+          traffic: full.traffic,
+          online: full.online,
+          status,
+          metrics: full.metrics,
+        }
+      : { status, metrics: full.metrics };
+    // The middle scenario uses 120 distinct accounts distributed across nodes.
+    const nodePayload = (node) => {
+      if (activePerNode !== 4) return data;
+      const ids = Array.from(
+        { length: 4 },
+        (_, index) => (node - 1) * 4 + index + 1,
+      );
+      return {
+        ...data,
+        traffic: Object.fromEntries(ids.map((id) => [id, [10, 20]])),
+        online: Object.fromEntries(ids.map((id) => [id, 2])),
+      };
+    };
+    for (let node = 1; node <= 30; node++)
+      await report(nodePayload(node), { node });
+    const measurements = [];
+    for (let node = 1; node <= 30; node++) {
+      for (const [kind, result] of [
+        ["report", await report(nodePayload(node), { node })],
+        ["config", await request("/api/v2/server/config", { node })],
+        ["user", await request("/api/v2/server/user", { node })],
+      ])
+        measurements.push({
+          node,
+          kind,
+          read: result.read,
+          written: result.written,
+        });
+    }
+    deployment.push({
+      nodes: 30,
+      users: 120,
+      activePairs: 30 * activePerNode,
+      measurements,
+      read: measurements.reduce((sum, item) => sum + item.read, 0),
+      written: measurements.reduce((sum, item) => sum + item.written, 0),
+    });
+  }
+  // Prime bounded job history so the sample includes steady-state pruning.
+  for (let index = 0; index <= 100; index++) await request("/__test/scheduled");
+  const maintenance = await request("/__test/scheduled");
+  assert.deepEqual(
+    await all(
+      "SELECT job,COUNT(*) AS n FROM job_runs GROUP BY job ORDER BY job",
+    ),
+    [
+      { job: "cleanup", n: 100 },
+      { job: "traffic_reset", n: 100 },
+    ],
+  );
+  await writeFile(
+    join(output, "thirty-node-budget.json"),
+    JSON.stringify(
+      {
+        measuredAt: new Date().toISOString(),
+        note: "Local real Worker/D1 metadata. Each round: V2 report (status + metrics, nonempty traffic/online, unchanged alive omitted as in Xboard-Node 0a29338e), config and users per node. Warm daily rows, one connection row per active pair; exclude IP changes/retries, WebSocket, UI, subscription and expired-detail cleanup. Multiply by 720 for a 120-second daily cycle. Cron sample has full history and no expired rows.",
+        rounds: deployment,
+        maintenance: {
+          read: maintenance.read,
+          written: maintenance.written,
+          statements: maintenance.statements,
+        },
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  console.log(
+    "✓ 30-node / 120-account report, pull and steady-state Cron costs measured",
+  );
   await writeFile(
     join(output, "node-ingestion-budget.json"),
     JSON.stringify(

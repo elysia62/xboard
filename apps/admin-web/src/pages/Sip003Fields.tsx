@@ -13,8 +13,8 @@ export function Sip003Fields({
 }) {
   return (
     <fieldset className="protocol-fields stack" disabled={disabled}>
-      <legend>SIP003 传输</legend>
-      <label className="check">
+      <legend>插件</legend>
+      <label className="check-row">
         <input
           type="checkbox"
           checked={value.enabled}
@@ -26,14 +26,11 @@ export function Sip003Fields({
             )
           }
         />
-        启用 SIP003 WebSocket
+        v2ray-plugin (WebSocket)
       </label>
       {value.enabled && (
         <>
-          <Field
-            label="SIP003 Host"
-            hint="WebSocket Host 与 WSS 证书服务器名称；填写 ASCII 域名或 IP，不含端口。"
-          >
+          <Field label="Host">
             <Input
               value={value.host}
               onChange={(event) =>
@@ -46,10 +43,7 @@ export function Sip003Fields({
               placeholder="ws.example.com"
             />
           </Field>
-          <Field
-            label="SIP003 路径"
-            hint="以 / 开头的普通 ASCII 路径，不支持查询参数、百分号编码或片段。"
-          >
+          <Field label="路径">
             <Input
               value={value.path}
               onChange={(event) =>
@@ -59,9 +53,10 @@ export function Sip003Fields({
               required
               autoComplete="off"
               spellCheck={false}
+              placeholder="/"
             />
           </Field>
-          <label className="check">
+          <label className="check-row">
             <input
               type="checkbox"
               checked={value.tls}
@@ -69,9 +64,9 @@ export function Sip003Fields({
                 onChange({ ...value, tls: event.target.checked })
               }
             />
-            使用 WSS（验证证书）
+            TLS
           </label>
-          <label className="check">
+          <label className="check-row">
             <input
               type="checkbox"
               checked={value.mux}
@@ -79,12 +74,11 @@ export function Sip003Fields({
                 onChange({ ...value, mux: event.target.checked })
               }
             />
-            启用 SIP003 多路复用
+            多路复用
           </label>
           <p className="tiny muted">
-            节点端需安装 v2ray-plugin。使用 WSS 时，在节点上配置证书。
+            节点需安装 v2ray-plugin{value.tls ? "，并配置 TLS 证书" : ""}。
           </p>
-          <p className="tiny muted">UDP 使用相同端口的原生 Shadowsocks。</p>
         </>
       )}
     </fieldset>

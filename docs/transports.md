@@ -47,9 +47,9 @@ H2 支持 VMess、VLESS、Trojan。必须声明 Sing-box 节点内核并启用 T
 
 ## mKCP 边界
 
-本轮仍不开放 `kcp` / `mkcp`。核对的 Xboard-Node Xray `applyStreamSettings` 没有 mKCP 参数分支，直接下发 `networkSettings` 会丢失参数；Sing-box 没有 mKCP transport。Mihomo 1.19.34 的 mKCP 仅实现 VMess，不能用通用 `network` 字段推断 VLESS/Trojan 支持。新 Xray 的 mKCP 又已移除旧 `seed` / `header`，改由 FinalMask 承担，和旧客户端配置不能直接互换。在节点端与客户端的可互通版本和参数转换完成验收前，保存/导入明确拒绝，避免显示为已支持。
+2026-12-02 核对 Xboard-Node `0a29338e1f102a462363ce3527417029f89bab28` 后，仍不开放 `kcp` / `mkcp`。其 Xray `applyStreamSettings` 没有 mKCP 参数分支，直接下发 `networkSettings` 会丢失参数；Sing-box 没有 mKCP transport。Mihomo 1.19.34 的 mKCP 仅实现 VMess，不能用通用 `network` 字段推断 VLESS/Trojan 支持。新 Xray 的 mKCP 又已移除旧 `seed` / `header`，改由 FinalMask 承担，和旧客户端配置不能直接互换。在节点端与客户端的可互通版本和参数转换完成验收前，保存/导入明确拒绝，避免显示为已支持。
 
-参考 [Xboard-Node Xray 构造器](https://github.com/cedar2025/Xboard-Node/blob/dev/internal/kernel/xray/config.go)、[Xray mKCP](https://xtls.github.io/en/config/transports/mkcp.html)、[Mihomo mKCP 字段](https://wiki.metacubex.one/config/proxies/transport/#mkcp-opts)、[Sing-box 传输差异](https://sing-box.sagernet.org/configuration/shared/v2ray-transport/)。
+参考 [Xboard-Node Xray 构造器](https://github.com/cedar2025/Xboard-Node/blob/0a29338e1f102a462363ce3527417029f89bab28/internal/kernel/xray/config.go#L462)、[Xray mKCP](https://xtls.github.io/en/config/transports/mkcp.html)、[Mihomo mKCP 字段](https://wiki.metacubex.one/config/proxies/transport/#mkcp-opts)、[Sing-box 传输差异](https://sing-box.sagernet.org/configuration/shared/v2ray-transport/)。
 
 ## HTTPUpgrade
 

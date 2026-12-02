@@ -102,7 +102,7 @@ const prod = {
     binding: "ASSETS",
     html_handling: "none",
     not_found_handling: "none",
-    run_worker_first: true,
+    run_worker_first: ["/*", "!/assets/*", "!/admin/assets/*"],
   },
   d1_databases: [
     {
@@ -281,14 +281,20 @@ if(args[0]==='d1' && args[1]==='export') fs.writeFileSync(at('--output'),process
     },
   );
   await check(
-    "database-configured routes require all requests to enter the Worker",
+    "database-configured routes enter the Worker while asset directories bypass it",
     async () => {
-      for (const routing of [false, ["/api", "/api/*", "/s", "/s/*"], ["*"]]) {
+      for (const routing of [
+        true,
+        false,
+        ["/api", "/api/*", "/s", "/s/*"],
+        ["*"],
+        ["/*", "!/admin/*"],
+      ]) {
         await put("apps/api/wrangler.jsonc", {
           ...prod,
           assets: { ...prod.assets, run_worker_first: routing },
         });
-        await run("preflight.ts", [], { error: /run_worker_first:true/ });
+        await run("preflight.ts", [], { error: /run_worker_first routes/ });
       }
       await put("apps/api/wrangler.jsonc", prod);
       await run("preflight.ts");
@@ -327,7 +333,11 @@ if(args[0]==='d1' && args[1]==='export') fs.writeFileSync(at('--output'),process
       assert.equal(call.config.main, "worker/index.js");
       assert.equal(call.config.assets.directory, "assets");
       assert.equal(call.config.assets.binding, "ASSETS");
-      assert.equal(call.config.assets.run_worker_first, true);
+      assert.deepEqual(call.config.assets.run_worker_first, [
+        "/*",
+        "!/assets/*",
+        "!/admin/assets/*",
+      ]);
       assert.deepEqual(call.config.vars, {});
       await assert.rejects(
         stat(dirname(call.args[call.args.indexOf("--config") + 1])),

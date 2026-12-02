@@ -794,7 +794,10 @@ try {
       .getByRole("switch", { name: "启用动态倍率", exact: true })
       .check();
     await page.getByRole("button", { name: "添加规则", exact: true }).click();
-    await page.getByLabel("时段 1 倍率", { exact: true }).fill("1.5");
+    await page
+      .getByRole("region", { name: "规则 1", exact: true })
+      .getByLabel("倍率乘数", { exact: true })
+      .fill("1.5");
     await page.getByRole("button", { name: "提交", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     let browserNode = (await list()).find(

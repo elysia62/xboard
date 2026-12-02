@@ -11,11 +11,7 @@ export function TuicClientFields({
 }) {
   return (
     <section className="stack" aria-label="TUIC 客户端参数">
-      <h4>TUIC 客户端参数</h4>
-      <Field
-        label="TUIC 心跳间隔（秒）"
-        hint="客户端定期发送心跳，默认 10 秒。"
-      >
+      <Field label="心跳间隔（秒）">
         <Input
           type="number"
           min={1}
@@ -36,11 +32,11 @@ export function TuicClientFields({
             onChange({ ...value, zero_rtt_handshake: event.target.checked })
           }
         />
-        启用 TUIC 0-RTT 握手
+        0-RTT 握手
       </label>
-      <p className="tiny muted">
-        0-RTT 可减少重连延迟，但存在重放风险；默认关闭。
-      </p>
+      {value.zero_rtt_handshake && (
+        <p className="tiny muted">0-RTT 可减少重连延迟，但存在重放风险。</p>
+      )}
     </section>
   );
 }
@@ -54,7 +50,6 @@ export function AnyTlsClientFields({
 }) {
   return (
     <section className="stack" aria-label="AnyTLS 客户端参数">
-      <h4>AnyTLS 客户端参数</h4>
       <div className="form-grid">
         <Field label="空闲会话检查间隔（秒）">
           <Input
@@ -88,7 +83,7 @@ export function AnyTlsClientFields({
             }
           />
         </Field>
-        <Field label="最少保留空闲会话" hint="默认 0，不保留额外空闲会话。">
+        <Field label="最少保留空闲会话">
           <Input
             type="number"
             min={0}

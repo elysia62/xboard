@@ -28,7 +28,6 @@ import {
   dateUtc,
   messageOf,
   resetPolicyNames,
-  resetPolicyDescriptions,
   useQuery,
   useRequestId,
 } from "@xboard/ui";
@@ -426,9 +425,6 @@ function ServiceForm({
         </div>
       ) : (
         <>
-          <Alert kind="info">
-            手动分配将按本次表单设置套餐、权限组、额度、有效期和使用限制。选中套餐后可载入默认值，也可保留自定义设置；请核对是否清空已用流量。
-          </Alert>
           {catalogError && (
             <div className="stack-sm">
               <Alert>{catalogError}</Alert>
@@ -441,7 +437,7 @@ function ServiceForm({
           {stale && (
             <div className="stack-sm">
               <Alert kind="info">
-                账户状态已发生变化，原草稿已保留。请对照上方最新权益核对后继续；不会自动覆盖其他管理员的修改。
+                账户状态已变化，请核对最新权益后继续。当前草稿已保留。
               </Alert>
               <Button
                 variant="secondary"
@@ -460,7 +456,7 @@ function ServiceForm({
             </div>
           )}
           <form className="stack" onSubmit={prepare}>
-            <Field label="权益所属套餐" hint="选择套餐后可载入默认值。">
+            <Field label="权益所属套餐">
               <select
                 value={draft.planId}
                 onChange={(event) => patch("planId", event.target.value)}
@@ -572,9 +568,11 @@ function ServiceForm({
                   <Field
                     label="权益流量重置策略"
                     hint={
-                      draft.permanent
-                        ? "不限时权益不自动重置。"
-                        : resetPolicyDescriptions[draft.resetPolicy]
+                      !draft.permanent &&
+                      (draft.resetPolicy === "monthly" ||
+                        draft.resetPolicy === "yearly")
+                        ? "按权益生效日期重置（UTC）。"
+                        : undefined
                     }
                   >
                     <select
@@ -616,11 +614,12 @@ function ServiceForm({
                   />
                   同时清空当前上传和下载用量
                 </label>
-                <p className="tiny muted">
-                  {draft.resetUsage
-                    ? "保存后已用流量归零。"
-                    : `保留已用流量 ${bytes(current.u + current.d)}；如新额度低于已用流量，订阅会因流量耗尽而不可用。`}{" "}
-                </p>
+                {!draft.resetUsage && (
+                  <p className="tiny muted">
+                    保留已用流量 {bytes(current.u + current.d)}
+                    ；额度不足时订阅不可用。
+                  </p>
+                )}
               </>
             ) : (
               <Alert>撤销后，用户的套餐权益和已用流量将清空。</Alert>

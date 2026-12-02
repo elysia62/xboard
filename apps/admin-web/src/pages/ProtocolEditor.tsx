@@ -403,15 +403,6 @@ export function ProtocolEditor({
         className="protocol-fields stack"
         disabled={locked || advanced || xhttpEditing}
       >
-        {basicProxy && (
-          <p className="tiny muted">
-            {type === "socks"
-              ? value.node.kernel_type === "singbox"
-                ? "Xboard-node 的 Sing-box SOCKS5 入站使用明文。"
-                : "SOCKS5 可转发 TCP 和 UDP。TLS 需要支持该入站的独立代理或外部终止点。"
-              : "HTTP CONNECT 只代理 TCP。启用 TLS 后使用 HTTPS 代理。"}
-          </p>
-        )}
         {type === "anytls" && (
           <AnyTlsPaddingField
             value={value.anytls.padding_scheme}
@@ -434,10 +425,7 @@ export function ProtocolEditor({
         )}
         {type === "shadowsocks" && (
           <>
-            <Field
-              label="Shadowsocks 加密算法"
-              hint="切换算法会清空服务端密钥。"
-            >
+            <Field label="加密算法">
               <select
                 value={value.cipher}
                 onChange={(event) => {
@@ -456,7 +444,7 @@ export function ProtocolEditor({
                   });
                   setNotice(
                     event.target.value === "aes-192-gcm"
-                      ? "AES-192-GCM 使用 Sing-box 节点内核，已关闭不兼容的 SIP003 传输。"
+                      ? "已切换到 Sing-box 并关闭 SIP003 插件。"
                       : "",
                   );
                 }}
@@ -477,10 +465,7 @@ export function ProtocolEditor({
             </Field>
             {ss2022 && (
               <>
-                <Field
-                  label="SS2022 服务端密钥"
-                  hint={`标准 Base64 编码的 ${value.cipher.includes("128") ? 16 : 32} 字节密钥；切换密钥后需同步节点和订阅。`}
-                >
+                <Field label="SS2022 服务端密钥">
                   <Input
                     type="password"
                     value={value.ss2022.server_key}
@@ -494,7 +479,7 @@ export function ProtocolEditor({
                     spellCheck={false}
                     required
                     maxLength={44}
-                    placeholder="点击下方按钮生成，或粘贴已有密钥"
+                    placeholder={`Base64 编码的 ${value.cipher.includes("128") ? 16 : 32} 字节密钥`}
                   />
                 </Field>
                 <div className="row-wrap">
@@ -637,7 +622,11 @@ export function ProtocolEditor({
             </div>
             {value.tls.enabled && (
               <div className="form-grid">
-                <Field label="服务器名称指示(SNI)">
+                <Field
+                  label={
+                    realityEnabled ? "伪装站点(dest)" : "服务器名称指示(SNI)"
+                  }
+                >
                   <Input
                     value={value.tls.server_name}
                     onChange={(event) =>
@@ -658,10 +647,10 @@ export function ProtocolEditor({
                   type,
                 ) && (
                   <Field
-                    label="TLS 指纹"
+                    label="客户端指纹"
                     hint={
                       value.tls.fingerprint === "qq"
-                        ? "QQ 指纹适用于普通 TLS。启用 ECH 或 Reality 前请选择其他指纹。"
+                        ? "QQ 指纹不支持 ECH 或 Reality。"
                         : undefined
                     }
                   >
@@ -701,12 +690,7 @@ export function ProtocolEditor({
                 {!basicProxy && (
                   <div className="span-2">
                     <div className="field">
-                      <span>ALPN（可选）</span>
-                      {type === "naive" && (
-                        <small>
-                          Naive 由 Chromium 管理 TLS 与 ALPN，证书验证保持开启。
-                        </small>
-                      )}
+                      <span>ALPN</span>
                       <div className="row-wrap">
                         {(["h2", "http/1.1", "h3"] as const).map((alpn) => (
                           <label className="check-row" key={alpn}>
@@ -854,13 +838,13 @@ export function ProtocolEditor({
                       : "HTTP 传输路径"
                   }
                   hint={
-                    value.transport.kind === "httpupgrade"
-                      ? "使用普通路径，不支持查询参数或百分号编码。"
-                      : value.transport.kind === "ws"
-                        ? "含查询参数的线路不会出现在 Sing-box 订阅中；Early Data 请使用下方字段。"
-                        : value.transport.kind === "h2"
-                          ? "使用普通路径，不支持查询参数或百分号编码。"
-                          : "含查询参数的线路仅提供通用 URI，不会出现在 Clash/Mihomo 订阅中。"
+                    value.transport.path.includes("?")
+                      ? value.transport.kind === "ws"
+                        ? "含查询参数时不提供 Sing-box 订阅。"
+                        : value.transport.kind === "xhttp"
+                          ? "含查询参数时仅提供通用 URI。"
+                          : "不支持查询参数。"
+                      : undefined
                   }
                 >
                   <Input
@@ -881,7 +865,7 @@ export function ProtocolEditor({
                 {value.transport.kind === "h2" ? (
                   <Field
                     label="HTTP/2 Host 列表"
-                    hint="每行一个主机名，最多 16 个；留空使用连接地址。"
+                    hint="每行一个，留空使用连接地址。"
                   >
                     <textarea
                       rows={3}
@@ -927,7 +911,7 @@ export function ProtocolEditor({
               </>
             )}
             {value.transport.kind === "ws" && (
-              <Field label="Early Data 字节数" hint="0 表示关闭，最大 4096。">
+              <Field label="Early Data 字节数">
                 <Input
                   type="number"
                   min={0}
@@ -949,18 +933,13 @@ export function ProtocolEditor({
                 />
               </Field>
             )}
-            {value.transport.kind === "h2" && (
-              <p className="tiny muted span-2">
-                节点需使用 Sing-box，启用 TLS 和 h2 ALPN。
-              </p>
-            )}
             {value.transport.kind === "xhttp" && (
               <Field
                 label="XHTTP 模式"
                 hint={
-                  type === "vless"
-                    ? "Reality XHTTP 使用 h2，不支持独立下载或 Vision。"
-                    : "VMess、Trojan 使用 Xray 通用 URI。启用 TLS 时 ALPN 可填 h2 或留空。"
+                  type !== "vless"
+                    ? "VMess、Trojan 仅提供 Xray 通用 URI。"
+                    : undefined
                 }
               >
                 <select
@@ -1046,7 +1025,7 @@ export function ProtocolEditor({
                   });
                 }}
               />
-              启用 VLESS 新加密
+              VLESS Encryption
             </label>
             {value.encryption.enabled && (
               <VlessEncryptionFields
@@ -1064,7 +1043,6 @@ export function ProtocolEditor({
           <div className="stack">
             {realityEnabled && (
               <>
-                <Alert kind="info">私钥和握手目标端口用于节点端。</Alert>
                 <div>
                   <Button
                     loading={generating === "reality"}
@@ -1077,7 +1055,7 @@ export function ProtocolEditor({
                   </Button>
                 </div>
                 <div className="form-grid">
-                  <Field label="Reality 私钥">
+                  <Field label="私钥(Private key)">
                     <Input
                       type="password"
                       value={value.reality_private_key}
@@ -1092,10 +1070,7 @@ export function ProtocolEditor({
                       required
                     />
                   </Field>
-                  <Field
-                    label="Reality 握手目标端口"
-                    hint="握手目标为上方 SNI 域名与此端口，仅下发节点端，默认 443。"
-                  >
+                  <Field label="端口(port)">
                     <Input
                       type="number"
                       min={1}
@@ -1110,7 +1085,7 @@ export function ProtocolEditor({
                       }
                     />
                   </Field>
-                  <Field label="Reality 公钥">
+                  <Field label="公钥(Public key)">
                     <Input
                       value={value.tls.reality_public_key}
                       onChange={(event) =>
@@ -1121,7 +1096,7 @@ export function ProtocolEditor({
                       required
                     />
                   </Field>
-                  <Field label="Reality Short ID">
+                  <Field label="Short ID">
                     <Input
                       value={value.tls.reality_short_id}
                       onChange={(event) =>
@@ -1129,6 +1104,7 @@ export function ProtocolEditor({
                       }
                       maxLength={16}
                       pattern="(?:[0-9a-fA-F]{2}){0,8}"
+                      placeholder="可留空，偶数位十六进制，最长 16 位"
                     />
                   </Field>
                 </div>
@@ -1145,21 +1121,19 @@ export function ProtocolEditor({
         )}
         {type === "hysteria2" && (
           <>
-            {xrayHysteria && (
-              <p className="tiny muted">
-                Xboard-node 的 Xray Hysteria2 入站使用
-                h3，支持基础协议和端口跳跃。
-              </p>
-            )}
             <div className="form-grid">
               <Field
-                label="Hysteria2 公网跳跃端口"
-                hint="留空关闭。所填 UDP 端口需转发到节点监听端口。"
+                label="端口跳跃"
+                hint={
+                  value.hysteria2.ports
+                    ? "UDP 端口需转发到节点监听端口。"
+                    : undefined
+                }
               >
                 <Input
                   value={value.hysteria2.ports}
                   maxLength={383}
-                  placeholder="443,20000-21000"
+                  placeholder="443,20000-21000，留空关闭"
                   onChange={(event) =>
                     onChange({
                       ...value,
@@ -1174,10 +1148,7 @@ export function ProtocolEditor({
                   }
                 />
               </Field>
-              <Field
-                label="Hysteria2 跳跃间隔（秒）"
-                hint="5–86400 秒，默认 30 秒。"
-              >
+              <Field label="跳跃间隔（秒）">
                 <Input
                   type="number"
                   min={5}
@@ -1199,16 +1170,14 @@ export function ProtocolEditor({
               </Field>
             </div>
             <div className="form-grid">
-              <Field
-                label="Hysteria2 上行带宽（Mbps）"
-                hint="0 表示自动估算，可按实际带宽填写。"
-              >
+              <Field label="上行带宽（Mbps）">
                 <Input
                   type="number"
                   min={0}
                   max={100000}
                   step={1}
-                  value={value.hysteria2.up_mbps}
+                  value={value.hysteria2.up_mbps || ""}
+                  placeholder="留空使用 BBR"
                   onChange={(event) =>
                     onChange({
                       ...value,
@@ -1218,19 +1187,16 @@ export function ProtocolEditor({
                       },
                     })
                   }
-                  required
                 />
               </Field>
-              <Field
-                label="Hysteria2 下行带宽（Mbps）"
-                hint="0 表示自适应，不指定固定带宽。"
-              >
+              <Field label="下行带宽（Mbps）">
                 <Input
                   type="number"
                   min={0}
                   max={100000}
                   step={1}
-                  value={value.hysteria2.down_mbps}
+                  value={value.hysteria2.down_mbps || ""}
+                  placeholder="留空使用 BBR"
                   onChange={(event) =>
                     onChange({
                       ...value,
@@ -1240,7 +1206,6 @@ export function ProtocolEditor({
                       },
                     })
                   }
-                  required
                 />
               </Field>
             </div>
@@ -1267,10 +1232,7 @@ export function ProtocolEditor({
               启用 Salamander 混淆
             </label>
             {value.hysteria2.obfs.enabled && (
-              <Field
-                label="Hysteria2 混淆密码"
-                hint="必须与节点端 Salamander 混淆密码保持一致。"
-              >
+              <Field label="混淆密码">
                 <Input
                   type="password"
                   value={value.hysteria2.obfs.password}
@@ -1315,7 +1277,7 @@ export function ProtocolEditor({
                 <option value="new_reno">New Reno</option>
               </select>
             </Field>
-            <Field label="UDP中继模式" hint="Native 使用数据报，QUIC 使用流。">
+            <Field label="UDP中继模式">
               <select
                 value={value.tuic.udp_relay_mode}
                 onChange={(event) =>
@@ -1329,8 +1291,8 @@ export function ProtocolEditor({
                   })
                 }
               >
-                <option value="native">Native · 数据报</option>
-                <option value="quic">QUIC · 流转发</option>
+                <option value="native">Native</option>
+                <option value="quic">QUIC</option>
               </select>
             </Field>
           </div>

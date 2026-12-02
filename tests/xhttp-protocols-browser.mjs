@@ -78,13 +78,13 @@ try {
   await edit(n.name);
   await page.locator('[name="type"]').selectOption("trojan");
   await expect(field("传输协议")).toHaveValue("xhttp");
-  await expect(check("启用 VLESS 新加密")).toHaveCount(0);
+  await expect(check("VLESS Encryption")).toHaveCount(0);
   await field("安全性").selectOption("reality");
   await expect(field("传输协议")).toHaveValue("xhttp");
   await button("生成 Reality 密钥对").click();
-  await expect(field("Reality 公钥")).not.toHaveValue("");
+  await expect(field("公钥(Public key)")).not.toHaveValue("");
   await expect(field("传输协议")).toHaveValue("xhttp");
-  await field("Reality 握手目标端口").fill("9443");
+  await field("端口(port)").fill("9443");
   await save();
   n = await get(n.name);
   assert.equal(n.type, "trojan");
@@ -92,10 +92,10 @@ try {
   assert.equal(n.protocol_settings.transport.kind, "xhttp");
   assert.ok(n.protocol_settings.reality_private_key);
   await edit(n.name);
-  await expect(field("Reality 握手目标端口")).toHaveValue("9443");
+  await expect(field("端口(port)")).toHaveValue("9443");
   await expect(field("安全性")).toHaveValue("reality");
   await page.setViewportSize({ width: 390, height: 844 });
-  await field("Reality 握手目标端口").scrollIntoViewIfNeeded();
+  await field("端口(port)").scrollIntoViewIfNeeded();
   await mkdir("build/xhttp-protocols-browser", { recursive: true });
   await page.screenshot({
     path: "build/xhttp-protocols-browser/reality-mobile.png",
@@ -159,7 +159,7 @@ try {
   await edit(n.name);
   await page.locator('[name="type"]').selectOption("vmess");
   await expect(field("传输协议")).toHaveValue("xhttp");
-  await expect(field("Reality 公钥")).toHaveCount(0);
+  await expect(field("公钥(Public key)")).toHaveCount(0);
   await save();
   n = await get(n.name);
   assert.equal(n.protocol_settings.reality_private_key, "");

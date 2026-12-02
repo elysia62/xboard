@@ -126,21 +126,21 @@ try {
   await expect(field("允许不安全连接")).toBeDisabled();
   await expect(field("允许不安全连接")).not.toBeChecked();
   await field("ECH 公共域名").fill("public.example.test");
-  await button("生成 ECH 密钥对").click();
+  await button("自动生成 ECH 密钥对").click();
   await expect(button("提交")).toBeDisabled();
   await expect(page.locator('[name="type"]')).toBeDisabled();
   await expect(field("父级节点")).toBeDisabled();
   await expect(field("服务器名称指示(SNI)")).toBeDisabled();
   releaseGeneration();
   await expect(page.getByRole("alert")).toContainText("临时生成失败");
-  await expect(button("生成 ECH 密钥对")).toBeEnabled();
-  await expect(field("ECH 客户端配置")).toHaveValue("");
+  await expect(button("自动生成 ECH 密钥对")).toBeEnabled();
+  await expect(field("ECH 配置 (PEM)")).toHaveValue("");
   assert.equal((await all()).length, 0, "Failed generation cannot save a node");
-  await button("生成 ECH 密钥对").click();
-  await expect(field("ECH 客户端配置")).toHaveValue(/BEGIN ECH CONFIGS/);
-  await expect(field("ECH 服务端密钥")).toHaveCount(0);
-  await field("启用 VLESS 新加密").check();
-  const publicConfig = field("VLESS 客户端加密配置");
+  await button("自动生成 ECH 密钥对").click();
+  await expect(field("ECH 配置 (PEM)")).toHaveValue(/BEGIN ECH CONFIGS/);
+  await expect(field("ECH Key")).toHaveCount(0);
+  await field("VLESS Encryption").check();
+  const publicConfig = field("encryption");
   const keyType = (index) => field(`第 ${index + 1} 对认证密钥类型`);
   await expect(field("生成密钥对数")).toHaveValue("1");
   await expect(keyType(0)).toHaveValue("x25519");
@@ -165,7 +165,7 @@ try {
   const single = await publicConfig.inputValue();
   await button("生成 VLESS 加密配置").click();
   await expect(publicConfig).not.toHaveValue(single);
-  await expect(field("VLESS 服务端解密配置")).toHaveCount(0);
+  await expect(field("decryption")).toHaveCount(0);
   const keys = (await publicConfig.inputValue()).split(".");
   assert.deepEqual(
     keys.slice(3).map((key) => Buffer.from(key, "base64url").length),
@@ -176,7 +176,7 @@ try {
     [...keys.slice(0, 3), "100-60-80", ...keys.slice(3)].join("."),
   );
   await button("编辑 VLESS 服务端解密配置").click();
-  const privateConfig = field("VLESS 服务端解密配置");
+  const privateConfig = field("decryption");
   const serverKeys = (await privateConfig.inputValue()).split(".");
   assert.deepEqual(
     serverKeys.slice(3).map((key) => Buffer.from(key, "base64url").length),
@@ -250,14 +250,12 @@ try {
   await page.goto(server.origin + "/admin/servers");
   await page.setViewportSize({ width: 390, height: 844 });
   await edit();
-  await expect(field("ECH 客户端配置")).not.toHaveValue("");
+  await expect(field("ECH 配置 (PEM)")).not.toHaveValue("");
   await expect(field("生成密钥对数")).toHaveValue("8");
   for (const [index, type] of keyTypes.entries())
     await expect(keyType(index)).toHaveValue(type);
-  await expect(field("VLESS 客户端加密配置")).toHaveValue(
-    draft.encryption.encryption,
-  );
-  await field("ECH 客户端配置").scrollIntoViewIfNeeded();
+  await expect(field("encryption")).toHaveValue(draft.encryption.encryption);
+  await field("ECH 配置 (PEM)").scrollIntoViewIfNeeded();
   await mkdir("build/advanced-tls-browser", { recursive: true });
   await page.screenshot({
     path: "build/advanced-tls-browser/ech-mobile.png",
@@ -293,7 +291,7 @@ try {
   await field("启用 ECH").check();
   await expect(field("安全性")).toHaveValue("tls");
   await field("ECH 查询域名").fill("dns.example.test");
-  await field("启用 VLESS 新加密").uncheck();
+  await field("VLESS Encryption").uncheck();
   changed = await inspectDraft();
   assert.deepEqual(changed.encryption, {
     enabled: false,
@@ -310,7 +308,7 @@ try {
   await edit();
   await page.locator('[name="type"]').selectOption("tuic");
   await expect(field("启用 ECH")).toBeChecked();
-  await expect(field("启用 VLESS 新加密")).toHaveCount(0);
+  await expect(field("VLESS Encryption")).toHaveCount(0);
   await save();
   node = await current();
   assert.equal(node.type, "tuic");
@@ -322,7 +320,7 @@ try {
   await page.locator('[name="type"]').selectOption("vless");
   await field("安全性").selectOption("reality");
   await button("生成 Reality 密钥对").click();
-  await expect(field("Reality 公钥")).not.toHaveValue("");
+  await expect(field("公钥(Public key)")).not.toHaveValue("");
   await field("启用 ECH").check();
   await expect(field("安全性")).toHaveValue("tls");
   changed = await inspectDraft();

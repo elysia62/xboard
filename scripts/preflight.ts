@@ -24,7 +24,7 @@ export interface AssetConfiguration {
   binding: "ASSETS";
   html_handling: "none";
   not_found_handling: "none";
-  run_worker_first: true;
+  run_worker_first: ["/*", "!/assets/*", "!/admin/assets/*"];
 }
 function validateAssets(
   value: unknown,
@@ -36,7 +36,8 @@ function validateAssets(
     value["binding"] !== "ASSETS" ||
     value["html_handling"] !== "none" ||
     value["not_found_handling"] !== "none" ||
-    value["run_worker_first"] !== true ||
+    JSON.stringify(value["run_worker_first"]) !==
+      JSON.stringify(["/*", "!/assets/*", "!/admin/assets/*"]) ||
     Object.keys(value).some(
       (key) =>
         ![
@@ -49,7 +50,7 @@ function validateAssets(
     )
   )
     throw new Error(
-      "Worker assets must use the unified static directory, ASSETS binding, explicit none HTML/fallback handling, and run_worker_first:true for database-configured routes",
+      "Worker assets must use the unified static directory, ASSETS binding, explicit none HTML/fallback handling, and run_worker_first routes [/*, !/assets/*, !/admin/assets/*] to preserve database-configured routes and serve assets directly",
     );
 }
 

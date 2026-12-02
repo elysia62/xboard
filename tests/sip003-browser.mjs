@@ -81,36 +81,36 @@ try {
   await page.locator('[name="name"]').fill(name);
   await page.locator('[name="host"]').fill("ss.example.test");
   await page.locator('[name="type"]').selectOption("shadowsocks");
-  await field("Shadowsocks 加密算法").selectOption("aes-256-gcm");
-  await expect(check("启用 SIP003 WebSocket")).not.toBeChecked();
-  await expect(field("SIP003 Host")).toHaveCount(0);
-  await check("启用 SIP003 WebSocket").check();
+  await field("加密算法").selectOption("aes-256-gcm");
+  await expect(check("v2ray-plugin (WebSocket)")).not.toBeChecked();
+  await expect(field("Host")).toHaveCount(0);
+  await check("v2ray-plugin (WebSocket)").check();
   await button("提交").click();
   assert.equal(
-    await field("SIP003 Host").evaluate((input) => input.validity.valid),
+    await field("Host").evaluate((input) => input.validity.valid),
     false,
   );
   assert.equal((await all()).length, 0);
-  await field("SIP003 Host").fill(configured.host);
-  await field("SIP003 路径").fill("/invalid?query=1");
+  await field("Host").fill(configured.host);
+  await field("路径").fill("/invalid?query=1");
   await button("提交").click();
   await expect(page.getByRole("alert")).toContainText("SIP003");
   assert.equal((await all()).length, 0);
-  await field("SIP003 路径").fill(configured.path);
-  await check("使用 WSS（验证证书）").check();
-  await check("启用 SIP003 多路复用").uncheck();
+  await field("路径").fill(configured.path);
+  await check("TLS").check();
+  await check("多路复用").uncheck();
   await save();
   let node = await current();
   assert.deepEqual(node.protocol_settings.sip003, configured);
   assert.equal(node.protocol_settings.tls.enabled, false);
   assert.equal(node.protocol_settings.cipher, "aes-256-gcm");
   await edit();
-  await expect(field("SIP003 Host")).toHaveValue(configured.host);
-  await expect(field("SIP003 路径")).toHaveValue(configured.path);
-  await expect(check("使用 WSS（验证证书）")).toBeChecked();
-  await expect(check("启用 SIP003 多路复用")).not.toBeChecked();
+  await expect(field("Host")).toHaveValue(configured.host);
+  await expect(field("路径")).toHaveValue(configured.path);
+  await expect(check("TLS")).toBeChecked();
+  await expect(check("多路复用")).not.toBeChecked();
   await page.setViewportSize({ width: 390, height: 844 });
-  await field("SIP003 Host").scrollIntoViewIfNeeded();
+  await field("Host").scrollIntoViewIfNeeded();
   await mkdir("build/sip003-browser", { recursive: true });
   await page.screenshot({
     path: "build/sip003-browser/editor-mobile.png",
@@ -208,19 +208,19 @@ try {
   await authenticate(1);
   await page.goto(server.origin + "/admin/servers");
   await edit();
-  await check("启用 SIP003 WebSocket").uncheck();
-  await expect(field("SIP003 Host")).toHaveCount(0);
+  await check("v2ray-plugin (WebSocket)").uncheck();
+  await expect(field("Host")).toHaveCount(0);
   await save();
   node = await current();
   assert.deepEqual(node.protocol_settings.sip003, defaults);
   assert.equal(node.protocol_settings.cipher, "aes-256-gcm");
   assert.equal(node.host, "ss.example.test");
   await edit();
-  await check("启用 SIP003 WebSocket").check();
-  await field("SIP003 Host").fill(configured.host);
-  await field("SIP003 路径").fill(configured.path);
+  await check("v2ray-plugin (WebSocket)").check();
+  await field("Host").fill(configured.host);
+  await field("路径").fill(configured.path);
   await page.locator('[name="type"]').selectOption("trojan");
-  await expect(check("启用 SIP003 WebSocket")).toHaveCount(0);
+  await expect(check("v2ray-plugin (WebSocket)")).toHaveCount(0);
   await save();
   node = await current();
   assert.equal(node.type, "trojan");

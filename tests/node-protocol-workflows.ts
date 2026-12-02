@@ -127,19 +127,17 @@ async function testForms(page: Page, width: number) {
         await field("传输协议").selectOption("h2");
         await expect(field("安全性")).toHaveValue("tls");
         await field("传输协议").selectOption("xhttp");
-        await expect(field("启用 multiplex")).toBeDisabled();
+        await expect(field("多路复用 (Multiplex)")).toBeDisabled();
         await field("HTTP 传输路径").fill("/xdata");
         break;
       case "trojan":
         await field("安全性").selectOption("reality");
-        await field("服务器名称指示(SNI)").fill("cover.example.test");
+        await field("伪装站点(dest)").fill("cover.example.test");
         await button("生成 Reality 密钥对").click();
-        await expect(field("Reality 私钥")).not.toHaveValue("");
+        await expect(field("私钥(Private key)")).not.toHaveValue("");
         break;
       case "shadowsocks":
-        await field("Shadowsocks 加密算法").selectOption(
-          "2022-blake3-aes-256-gcm",
-        );
+        await field("加密算法").selectOption("2022-blake3-aes-256-gcm");
         await button("生成 SS2022 服务端密钥").click();
         await expect(field("SS2022 服务端密钥")).toHaveAttribute(
           "type",
@@ -148,22 +146,27 @@ async function testForms(page: Page, width: number) {
         await expect(field("SS2022 服务端密钥")).not.toHaveValue("");
         break;
       case "hysteria2":
-        await field("Hysteria2 公网跳跃端口").fill("8443,22000-22100");
-        await field("Hysteria2 跳跃间隔（秒）").fill("45");
+        await field("端口跳跃").fill("8443,22000-22100");
+        await field("跳跃间隔（秒）").fill("45");
         await field("启用 Salamander 混淆").check();
-        await field("Hysteria2 混淆密码").fill("temporary-test-only");
+        await field("混淆密码").fill("temporary-test-only");
+        await expect(field("上行带宽（Mbps）")).toHaveValue("");
+        await expect(field("下行带宽（Mbps）")).toHaveValue("");
+        await field("上行带宽（Mbps）").fill("100");
+        await field("下行带宽（Mbps）").fill("200");
+        await field("下行带宽（Mbps）").fill("");
         break;
       case "tuic":
         await field("拥塞控制").selectOption("cubic");
         await field("UDP中继模式").selectOption("quic");
-        await field("TUIC 心跳间隔（秒）").fill("22");
+        await field("心跳间隔（秒）").fill("22");
         break;
       case "anytls":
         await expect(field("填充方案")).toHaveValue("");
         await button("使用默认方案").click();
         await expect(field("填充方案")).toHaveValue(/2=400-500,c,500-1000/);
         await field("最少保留空闲会话").fill("3");
-        await field("TLS 指纹").selectOption("ios");
+        await field("客户端指纹").selectOption("ios");
         await button("高级 JSON").click();
         const jsonField = field("协议配置（JSON）");
         const validJson = await jsonField.inputValue();
@@ -174,7 +177,7 @@ async function testForms(page: Page, width: number) {
         );
         await jsonField.fill(validJson);
         await button("应用 JSON 到表单").click();
-        await expect(field("TLS 指纹")).toHaveValue("ios");
+        await expect(field("客户端指纹")).toHaveValue("ios");
         await field("填充方案").scrollIntoViewIfNeeded();
         assert.ok(
           await dialog.evaluate(
@@ -199,9 +202,9 @@ async function testForms(page: Page, width: number) {
     if (["hysteria2", "tuic", "http"].includes(type)) {
       await field("服务器名称指示(SNI)").fill(type + "-cert.example.test");
       await field("启用 ECH").check();
-      await button("生成 ECH 密钥对").click();
-      await expect(field("ECH 客户端配置")).toHaveValue(/BEGIN ECH CONFIGS/);
-      await expect(field("ECH 服务端密钥")).toHaveCount(0);
+      await button("自动生成 ECH 密钥对").click();
+      await expect(field("ECH 配置 (PEM)")).toHaveValue(/BEGIN ECH CONFIGS/);
+      await expect(field("ECH Key")).toHaveCount(0);
     }
     await save();
     const edited = await readNode(name);
@@ -226,6 +229,8 @@ async function testForms(page: Page, width: number) {
         break;
       case "hysteria2":
         assert.equal(edited.protocol_settings.hysteria2.hop_interval, 45);
+        assert.equal(edited.protocol_settings.hysteria2.up_mbps, 100);
+        assert.equal(edited.protocol_settings.hysteria2.down_mbps, 0);
         break;
       case "tuic":
         assert.equal(edited.protocol_settings.tuic.heartbeat, "22s");

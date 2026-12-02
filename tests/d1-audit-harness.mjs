@@ -50,7 +50,14 @@ export default { async fetch(request, env, ctx) {
     },
     exec(...args) { return env.DB.exec(...args); },
   };
-  const response = await app.fetch(request, { ...env, DB }, ctx);
+  let response;
+  if (new URL(request.url).pathname === '/__test/scheduled') {
+    const pending = [];
+    await app.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() },
+      { ...env, DB }, { ...ctx, waitUntil(value) { pending.push(value); } });
+    await Promise.all(pending);
+    response = Response.json({ completed: true });
+  } else response = await app.fetch(request, { ...env, DB }, ctx);
   const result = new Response(response.body, response);
   result.headers.set('x-test-d1', JSON.stringify(records));
   return result;

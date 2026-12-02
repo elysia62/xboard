@@ -206,7 +206,7 @@ function GenerateCodes({
                   placeholder="例如：春季续费 30 天"
                 />
               </Field>
-              <Field label="适用套餐" hint="用户可用此码续订所选套餐。">
+              <Field label="适用套餐">
                 <select
                   name="plan_id"
                   required
