@@ -22,33 +22,34 @@ bun run db:migrate:local
 
 ## 当前表对应
 
-| 表                                                      | 上游对应或扩展               | 当前职责                                                               |
-| ------------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------- |
-| `v2_user`                                               | Xboard 用户                  | 身份、套餐、权限组、用量、有效期、限速与设备数；运行查询只选择现行字段 |
-| `sessions`                                              | Sanctum 会话                 | 只存随机 token 的 SHA-256 摘要，可逐会话撤销                           |
-| `login_attempts`                                        | 登录限频扩展                 | 原子统计 IP/账户摘要桶                                                 |
-| `account_registration`                                  | 注册事件扩展                 | 配置版本与注册时间，无自动权益授予                                     |
-| `v2_plan`                                               | Xboard 套餐                  | 权限模板、续费开关、容量和重置策略                                     |
-| `plan_capacity_usage`                                   | 容量视图                     | 仅统计有效权益，与管理员分配和兑换事务共用                             |
-| `user_service_change`                                   | 管理员权益扩展               | 不可变请求、前后快照、操作者与原因                                     |
-| `renewal_batch`, `renewal_code`, `renewal_redemption`   | 续费码扩展                   | 只存码摘要，原子消费次数、延长同套餐、记录幂等结果                     |
-| `v2_server`, `v2_server_group`                          | 统一节点与权限组             | 十种协议、节点 token 摘要、协议配置和组授权                            |
-| `server_group_members`                                  | `group_ids` 关系投影         | 节点变更时在同事务同步，支持索引授权                                   |
-| `v2_server_machine`, `v2_server_machine_load_history`   | 机器实体                     | token 摘要、节点绑定、每分钟负载历史槽位                               |
-| `node_status`, `node_metrics`, `node_online_connection` | 节点状态扩展                 | 最近心跳、指标及连接数覆盖快照                                         |
-| `traffic_batch`, `node_report_batch`                    | 报告幂等扩展                 | 报告身份、内容摘要和首次写入所有权                                     |
-| `traffic_event`, `user_traffic_daily`                   | 用户/节点流量统计            | 原始和计入额度的用量、按日合并                                         |
-| `node_traffic`                                          | 节点累计流量                 | 原始上传/下载字节及独立重置版本，不改变用户额度或节点配置版本          |
-| `traffic_reset_log`, `traffic_reset_event`              | 重置记录扩展                 | 自动幂等边界、清零前用量和不可变事件                                   |
-| `online_device`                                         | 在线设备状态                 | 节点/用户/IP 快照，超时失效和跨节点 IP 去重                            |
-| `job_state`, `job_runs`                                 | 任务运维扩展                 | 三类现行任务的租约、状态、固定错误类别和有界历史                       |
-| `v2_subscribe_templates`                                | Xboard 订阅模板              | 六个客户端的模板原文与规范 JSON、单格式启用、revision                  |
-| `v2_settings`, `revisions`                              | 设置与缓存版本               | 非敏感现行设置和同事务递增的缓存版本                                   |
-| `v2_notice`, `v2_knowledge`                             | 公告与知识库                 | 文本内容、可见性；知识库按语言过滤且支持编辑版本                       |
-| `v2_server_route`, `server_route_binding`               | Xboard 服务端路由 / 关系扩展 | 有序规则、版本与引用保护                                               |
-| `node_admin_operation`                                  | 节点变更扩展                 | 请求幂等、事务版本断言与批量全有或全无                                 |
-| `admin_user_operation`, `admin_user_operation_item`     | 用户运营扩展                 | 批量/归档请求摘要、操作者及结果                                        |
-| `audit_log`                                             | 管理审计                     | 操作、目标与安全摘要，不写密码或 token                                 |
+| 表                                                    | 上游对应或扩展               | 当前职责                                                               |
+| ----------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------- |
+| `v2_user`                                             | Xboard 用户                  | 身份、套餐、权限组、用量、有效期、限速与设备数；运行查询只选择现行字段 |
+| `sessions`                                            | Sanctum 会话                 | 只存随机 token 的 SHA-256 摘要，可逐会话撤销                           |
+| `login_attempts`                                      | 登录限频扩展                 | 原子统计 IP/账户摘要桶                                                 |
+| `account_registration`                                | 注册事件扩展                 | 配置版本与注册时间，无自动权益授予                                     |
+| `v2_plan`                                             | Xboard 套餐                  | 权限模板、续费开关、容量和重置策略                                     |
+| `plan_capacity_usage`                                 | 容量视图                     | 仅统计有效权益，与管理员分配和兑换事务共用                             |
+| `user_service_change`                                 | 管理员权益扩展               | 不可变请求、前后快照、操作者与原因                                     |
+| `renewal_batch`, `renewal_code`, `renewal_redemption` | 续费码扩展                   | 只存码摘要，原子消费次数、延长同套餐、记录幂等结果                     |
+| `v2_server`, `v2_server_group`                        | 统一节点与权限组             | 十种协议、节点 token 摘要、协议配置和组授权                            |
+| `server_group_members`                                | `group_ids` 关系投影         | 节点变更时在同事务同步，支持索引授权                                   |
+| `node_user_snapshot`                                  | 节点授权查询缓存             | 每权限组一份有界用户列表，授权变更在同事务失效                         |
+| `v2_server_machine`, `v2_server_machine_load_history` | 机器实体                     | token 摘要、节点绑定、每分钟负载历史槽位                               |
+| `node_status`, `node_online_connection`               | 节点状态扩展                 | 最近心跳、资源和指标的独立采样时间，以及连接数覆盖快照                 |
+| `traffic_batch`, `node_report_batch`                  | 报告幂等扩展                 | 报告身份、内容摘要和首次写入所有权                                     |
+| `traffic_event`, `user_traffic_daily`                 | 用户/节点流量统计            | 原始和计入额度的用量、按日合并                                         |
+| `node_traffic`                                        | 节点累计流量                 | 原始上传/下载字节及独立重置版本，不改变用户额度或节点配置版本          |
+| `traffic_reset_log`, `traffic_reset_event`            | 重置记录扩展                 | 自动幂等边界、清零前用量和不可变事件                                   |
+| `online_device`                                       | 在线设备状态                 | 节点/用户/IP 快照，超时失效和跨节点 IP 去重                            |
+| `job_state`, `job_runs`                               | 任务运维扩展                 | 两类现行任务的租约、状态、固定错误类别和有界历史                       |
+| `v2_subscribe_templates`                              | Xboard 订阅模板              | 六个客户端的模板原文与规范 JSON、单格式启用、revision                  |
+| `v2_settings`, `revisions`                            | 设置与缓存版本               | 非敏感现行设置和同事务递增的缓存版本                                   |
+| `v2_notice`, `v2_knowledge`                           | 公告与知识库                 | 文本内容、可见性；知识库按语言过滤且支持编辑版本                       |
+| `v2_server_route`, `server_route_binding`             | Xboard 服务端路由 / 关系扩展 | 有序规则、版本与引用保护                                               |
+| `node_admin_operation`                                | 节点变更扩展                 | 请求幂等、事务版本断言与批量全有或全无                                 |
+| `admin_user_operation`, `admin_user_operation_item`   | 用户运营扩展                 | 批量/归档请求摘要、操作者及结果                                        |
+| `audit_log`                                           | 管理审计                     | 操作、目标与安全摘要，不写密码或 token                                 |
 
 ## 事务保护
 
@@ -98,7 +99,13 @@ bun run db:migrate:local
 
 `tests/tooling-runtime.mjs` 使用真实 Wrangler 在临时目录新建 D1、导出并恢复到另一个空目录，逐表比对有效权益、续费码和用量、节点累计、机器小数指标、图片/标签/弹窗公告、多语言及复杂引号换行文本，以及所有视图与触发器。恢复后继续验证审计不可改、兑换及流量重试只应用一次；不使用本地开发库，也不访问云端。备份导入时先建表、恢复数据，再安装索引与触发器，避免重复计算权益或流量。
 
-## 上报写入开销（2026-12-02）
+## 节点读取与上报开销（2026-12-03）
+
+同权限组的节点共用一行 `node_user_snapshot`，包含 UUID、限速、设备限制和到期时间。每组最多 5000 人、1 MiB JSON，组删除时级联清理，不按请求或节点累积。一个 SQL 读取节点的全部权限组，缺失时在单条 UPDATE 内查询并生成快照，再整体读取；并发变更后仍未命中则回源实时授权查询，不拼接不同读取时刻的组快照。缓存故障也回源，实时查询失败则拒绝返回授权。
+
+用户新增、删除、分组、封禁、套餐、UUID、到期时间、限速、设备数变化，在同一事务清空受影响组的快照。普通流量只在跨过可用额度边界时失效，未耗尽时不额外写缓存；流量重置恢复可用额度也会失效。自然到期在每次读取时过滤，不依赖定时任务。冷重建实测 246 读、1 写，之后单组授权查询仅 3 读，完整用户拉取为 7 读、0 写。单组和多组合计超过 5000 人均返回 413，不保存截断结果。
+
+资源状态、监控指标和在线连接快照的时间合并保存在 `node_status`，一次上报只有一次状态行 UPSERT，各自时钟独立。连接数量表采用 `WITHOUT ROWID`，只有数量改变或用户进出时写行；完整在线快照到达时只刷新节点级时钟。监控接口仍返回 `seen_at`，独立检查心跳和在线快照的 180 秒窗口，纯心跳或指标消息不会续期旧连接。
 
 两类报告收据使用 `STRICT, WITHOUT ROWID` 复合主键，每次新增收据从主表和唯一索引两行写入降为一行。业务身份、外键和禁止修改/删除约束保留。状态采样时间与状态在同一 UPSERT 更新，纯心跳不刷新资源采样时间，省去触发器的额外写入。
 

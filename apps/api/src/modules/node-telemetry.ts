@@ -199,7 +199,7 @@ const onlineSql = `FROM node_online_connection o
  JOIN v2_server requested ON requested.id=? AND requested.deleted_at IS NULL AND requested.enabled=1
  JOIN v2_user u ON u.id=o.user_id
  JOIN server_group_members g ON g.server_id=s.id AND g.group_id=u.group_id
- WHERE o.node_id=COALESCE(requested.parent_id,requested.id) AND o.seen_at>? AND o.seen_at<=? AND o.connections>0
+ WHERE o.node_id=COALESCE(requested.parent_id,requested.id) AND n.online_updated_at>? AND n.online_updated_at<=? AND o.connections>0
  AND s.enabled=1 AND s.parent_id IS NULL AND s.deleted_at IS NULL AND n.last_seen_at>? AND n.last_seen_at<=?
  AND u.banned=0 AND u.plan_id IS NOT NULL AND (u.expired_at IS NULL OR u.expired_at>?)
  AND u.u<u.transfer_enable-u.d`;
@@ -241,11 +241,11 @@ nodeTelemetryAdminRoutes.get(prefix, async (c) => {
     d = db(c.env);
   const result = await d.batch([
     d.statement(
-      `SELECT ${fields},n.status_json,n.status_updated_at,m.metrics_json,m.updated_at AS metrics_updated_at FROM v2_server s LEFT JOIN v2_server p ON p.id=s.parent_id AND p.deleted_at IS NULL LEFT JOIN node_status n ON n.node_id=COALESCE(s.parent_id,s.id) LEFT JOIN node_metrics m ON m.node_id=COALESCE(s.parent_id,s.id) WHERE s.id=? AND s.deleted_at IS NULL`,
+      `SELECT ${fields},n.status_json,n.status_updated_at,n.metrics_json,n.metrics_updated_at FROM v2_server s LEFT JOIN v2_server p ON p.id=s.parent_id AND p.deleted_at IS NULL LEFT JOIN node_status n ON n.node_id=COALESCE(s.parent_id,s.id) WHERE s.id=? AND s.deleted_at IS NULL`,
       [node_id],
     ),
     d.statement(
-      `SELECT o.connections,o.seen_at ${onlineSql} ORDER BY o.seen_at DESC,o.user_id LIMIT ?`,
+      `SELECT o.connections,n.online_updated_at AS seen_at ${onlineSql} ORDER BY o.user_id LIMIT ?`,
       [...onlineValues(node_id, time), SUMMARY_LIMIT + 1],
     ),
   ]);
@@ -301,7 +301,7 @@ nodeTelemetryAdminRoutes.get(prefix + "/online", async (c) => {
       node_id,
     ]),
     d.statement(
-      `SELECT o.user_id,u.email,o.connections,o.seen_at ${onlineSql} ORDER BY o.seen_at DESC,o.user_id LIMIT 51 OFFSET ?`,
+      `SELECT o.user_id,u.email,o.connections,n.online_updated_at AS seen_at ${onlineSql} ORDER BY o.user_id LIMIT 51 OFFSET ?`,
       [...onlineValues(node_id, time), (page - 1) * 50],
     ),
   ]);

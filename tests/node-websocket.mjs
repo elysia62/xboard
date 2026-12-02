@@ -155,6 +155,59 @@ try {
   assert.deepEqual((await next("sync.devices")).data.users[2], [
     "198.51.100.2",
   ]);
+  const resource = {
+    cpu: 12,
+    mem: { total: 1024, used: 128 },
+    swap: { total: 0, used: 0 },
+    disk: { total: 2048, used: 256 },
+  };
+  const readTelemetry = () =>
+    h.one(
+      "SELECT status_json,status_updated_at,metrics_json,metrics_updated_at,online_updated_at FROM node_status WHERE node_id=?",
+      node.id,
+    );
+  ws.send(JSON.stringify({ event: "node.status", data: resource }));
+  ws.send(JSON.stringify({ event: "request.devices" }));
+  await next("sync.devices");
+  await h.run(
+    "UPDATE node_status SET status_updated_at=unixepoch()-500,online_updated_at=unixepoch()-180 WHERE node_id=?",
+    node.id,
+  );
+  const oldTelemetry = await readTelemetry();
+  ws.send(JSON.stringify({ event: "node.status", data: { uptime: 123 } }));
+  ws.send(JSON.stringify({ event: "request.devices" }));
+  await next("sync.devices");
+  const metricTelemetry = await readTelemetry();
+  assert.deepEqual(JSON.parse(metricTelemetry.metrics_json), { uptime: 123 });
+  assert.equal(metricTelemetry.status_json, oldTelemetry.status_json);
+  assert.equal(
+    metricTelemetry.status_updated_at,
+    oldTelemetry.status_updated_at,
+  );
+  assert.equal(
+    metricTelemetry.online_updated_at,
+    oldTelemetry.online_updated_at,
+  );
+  assert.ok(
+    metricTelemetry.metrics_updated_at >= Math.floor(Date.now() / 1000) - 5,
+  );
+  ws.send(JSON.stringify({ event: "node.status", data: resource }));
+  ws.send(JSON.stringify({ event: "request.devices" }));
+  await next("sync.devices");
+  const updatedTelemetry = await readTelemetry();
+  assert.deepEqual(JSON.parse(updatedTelemetry.status_json), resource);
+  assert.ok(
+    updatedTelemetry.status_updated_at > metricTelemetry.status_updated_at,
+  );
+  assert.equal(updatedTelemetry.metrics_json, metricTelemetry.metrics_json);
+  assert.equal(
+    updatedTelemetry.metrics_updated_at,
+    metricTelemetry.metrics_updated_at,
+  );
+  assert.equal(
+    updatedTelemetry.online_updated_at,
+    metricTelemetry.online_updated_at,
+  );
   await h.api(A + "/user/update", 1, { id: 2, banned: true });
   ws.send(JSON.stringify({ event: "request.sync" }));
   assert.deepEqual((await next("sync.users")).data.users, []);

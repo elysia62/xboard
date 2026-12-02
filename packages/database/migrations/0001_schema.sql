@@ -60,6 +60,16 @@ CREATE TABLE v2_user (
   archived_at INTEGER
 ) STRICT;
 
+-- One bounded, shared authorization snapshot per permission group; no KV copy.
+-- Time-based expiry is filtered at delivery, while SQL changes invalidate here.
+CREATE TABLE node_user_snapshot (
+  group_id INTEGER PRIMARY KEY REFERENCES v2_server_group(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>=1),
+  users_json TEXT CHECK(users_json IS NULL OR (json_valid(users_json) AND json_type(users_json)='array' AND json_array_length(users_json)<=5000 AND length(CAST(users_json AS BLOB))<=1048576)),
+  built_at INTEGER,
+  CHECK(users_json IS NULL OR built_at IS NOT NULL)
+) STRICT;
+
 -- Telegram Bot credentials are read only by the Bot integration.
 CREATE TABLE telegram_config (
   id INTEGER PRIMARY KEY CHECK(id=1),
@@ -240,7 +250,10 @@ CREATE TABLE node_status (
   node_id INTEGER PRIMARY KEY REFERENCES v2_server(id) ON DELETE CASCADE,
   last_seen_at INTEGER NOT NULL,
   status_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(status_json)),
-  status_updated_at INTEGER
+  status_updated_at INTEGER,
+  metrics_json TEXT CHECK(metrics_json IS NULL OR json_valid(metrics_json)),
+  metrics_updated_at INTEGER,
+  online_updated_at INTEGER
 ) STRICT;
 
 CREATE TABLE node_report_batch (
@@ -256,15 +269,8 @@ CREATE TABLE node_online_connection (
   node_id INTEGER NOT NULL REFERENCES v2_server(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES v2_user(id) ON DELETE CASCADE,
   connections INTEGER NOT NULL CHECK(connections BETWEEN 0 AND 9007199254740991),
-  seen_at INTEGER NOT NULL,
   PRIMARY KEY(node_id,user_id)
-) STRICT;
-
-CREATE TABLE node_metrics (
-  node_id INTEGER PRIMARY KEY REFERENCES v2_server(id) ON DELETE CASCADE,
-  metrics_json TEXT NOT NULL CHECK(json_valid(metrics_json)),
-  updated_at INTEGER NOT NULL
-) STRICT;
+) STRICT, WITHOUT ROWID;
 
 CREATE TABLE online_device (
   node_id INTEGER NOT NULL REFERENCES v2_server(id) ON DELETE CASCADE,
@@ -569,8 +575,6 @@ CREATE INDEX idx_knowledge_language_visible_sort ON v2_knowledge(language,show,s
 
 CREATE UNIQUE INDEX idx_subscribe_templates_enabled ON v2_subscribe_templates(format) WHERE enabled=1;
 
-CREATE INDEX node_connection_recent ON node_online_connection(node_id,seen_at DESC,user_id);
-
 CREATE INDEX server_parent_active ON v2_server(parent_id,deleted_at);
 
 CREATE INDEX server_routes_reference ON server_route_binding(route_id,server_id);
@@ -599,6 +603,29 @@ INSERT INTO v2_settings(key,value) VALUES
 
 -- Transactional invariants for the active business model.
 -- Do not remove immutability guards: they protect idempotency, audit and accounting.
+
+CREATE TRIGGER node_user_snapshot_group_insert AFTER INSERT ON v2_server_group BEGIN
+  INSERT INTO node_user_snapshot(group_id) VALUES(NEW.id);
+END;
+
+CREATE TRIGGER node_user_snapshot_insert AFTER INSERT ON v2_user WHEN NEW.group_id IS NOT NULL BEGIN
+  UPDATE node_user_snapshot SET revision=revision+1,users_json=NULL,built_at=NULL WHERE group_id=NEW.group_id;
+END;
+
+CREATE TRIGGER node_user_snapshot_delete AFTER DELETE ON v2_user WHEN OLD.group_id IS NOT NULL BEGIN
+  UPDATE node_user_snapshot SET revision=revision+1,users_json=NULL,built_at=NULL WHERE group_id=OLD.group_id;
+END;
+
+-- Ordinary traffic below the quota boundary changes no authorization data and
+-- must not add a snapshot write to every user's traffic-accounting update.
+CREATE TRIGGER node_user_snapshot_update AFTER UPDATE OF uuid,group_id,banned,plan_id,expired_at,speed_limit,device_limit,transfer_enable,u,d ON v2_user
+WHEN OLD.uuid IS NOT NEW.uuid OR OLD.group_id IS NOT NEW.group_id OR OLD.banned IS NOT NEW.banned
+  OR OLD.plan_id IS NOT NEW.plan_id OR OLD.expired_at IS NOT NEW.expired_at
+  OR OLD.speed_limit IS NOT NEW.speed_limit OR OLD.device_limit IS NOT NEW.device_limit
+  OR (OLD.u<OLD.transfer_enable-OLD.d) IS NOT (NEW.u<NEW.transfer_enable-NEW.d)
+BEGIN
+  UPDATE node_user_snapshot SET revision=revision+1,users_json=NULL,built_at=NULL WHERE group_id IN(OLD.group_id,NEW.group_id);
+END;
 
 CREATE TRIGGER traffic_apply AFTER INSERT ON traffic_event BEGIN
   UPDATE v2_user SET u=u+NEW.billed_u,d=d+NEW.billed_d WHERE id=NEW.user_id;

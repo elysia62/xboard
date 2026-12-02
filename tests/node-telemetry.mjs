@@ -47,7 +47,7 @@ const report = async (payload, id = randomUUID(), expected = 200) => {
 };
 const storedStatus = (id = 1) =>
   one(
-    "SELECT last_seen_at,status_json,status_updated_at FROM node_status WHERE node_id=?",
+    "SELECT last_seen_at,status_json,status_updated_at,metrics_json,metrics_updated_at,online_updated_at FROM node_status WHERE node_id=?",
     id,
   );
 const detail = (id = 1) => api(base + "?node_id=" + id, 1);
@@ -153,7 +153,7 @@ try {
     "UPDATE node_status SET status_updated_at=unixepoch()-500 WHERE node_id=1",
   );
   await run(
-    "UPDATE node_metrics SET updated_at=unixepoch()-500 WHERE node_id=1",
+    "UPDATE node_status SET metrics_updated_at=unixepoch()-500 WHERE node_id=1",
   );
   const oldSample = await storedStatus();
   await report({ traffic: { 2: [1, 2] } });
@@ -253,8 +253,89 @@ try {
       0,
     );
   }
+  const snapshotId = randomUUID();
+  await report({ online: { 2: 3, 3: 4 }, metrics }, snapshotId);
+  await run(
+    "UPDATE node_status SET online_updated_at=unixepoch()-180,metrics_updated_at=unixepoch()-500 WHERE node_id=1",
+  );
+  const expiredOnline = await storedStatus();
+  await report({ metrics });
+  const metricsOnly = await storedStatus();
+  assert.equal(metricsOnly.online_updated_at, expiredOnline.online_updated_at);
+  assert.equal(metricsOnly.status_updated_at, expiredOnline.status_updated_at);
+  assert.equal(metricsOnly.status_json, expiredOnline.status_json);
+  assert.ok(metricsOnly.metrics_updated_at > expiredOnline.metrics_updated_at);
+  assert.equal(metricsOnly.metrics_updated_at, metricsOnly.last_seen_at);
+  assert.equal((await online()).items.length, 0);
+  await report({ online: { 2: 3, 3: 4 }, metrics }, snapshotId);
+  assert.deepEqual(
+    await storedStatus(),
+    metricsOnly,
+    "A replay must not refresh heartbeat, resource, metric or online clocks",
+  );
+  await run(
+    "CREATE TRIGGER fixture_unchanged_connection BEFORE UPDATE ON node_online_connection BEGIN SELECT RAISE(ABORT,'unchanged_connection_was_written'); END",
+  );
+  await run(
+    "CREATE TRIGGER fixture_retained_connection BEFORE DELETE ON node_online_connection BEGIN SELECT RAISE(ABORT,'retained_connection_was_deleted'); END",
+  );
+  await report({ online: { 3: 4, 2: 3 } });
+  await run("DROP TRIGGER fixture_unchanged_connection");
+  await run("DROP TRIGGER fixture_retained_connection");
+  const refreshedOnline = await storedStatus();
+  assert.ok(refreshedOnline.online_updated_at > metricsOnly.online_updated_at);
+  assert.equal(
+    refreshedOnline.metrics_updated_at,
+    metricsOnly.metrics_updated_at,
+  );
+  const stableOnline = await online();
+  assert.deepEqual(
+    stableOnline.items.map((item) => item.user_id),
+    [2, 3],
+  );
+  assert.ok(
+    stableOnline.items.every(
+      (item) =>
+        item.seen_at === refreshedOnline.online_updated_at &&
+        item.expires_at === refreshedOnline.online_updated_at + 180,
+    ),
+  );
+  await report({ online: { 2: 9 } });
+  assert.deepEqual(
+    (await online()).items.map(({ user_id, connections }) => ({
+      user_id,
+      connections,
+    })),
+    [{ user_id: 2, connections: 9 }],
+  );
+  assert.equal(
+    (
+      await one(
+        "SELECT COUNT(*) AS n FROM node_online_connection WHERE node_id=1",
+      )
+    ).n,
+    1,
+  );
+  await run(
+    "UPDATE node_status SET online_updated_at=unixepoch()-180 WHERE node_id=1",
+  );
+  const beforeEmpty = await storedStatus();
+  await report({ online: {} });
+  const emptyOnline = await storedStatus();
+  assert.ok(emptyOnline.online_updated_at > beforeEmpty.online_updated_at);
+  assert.equal(emptyOnline.status_updated_at, beforeEmpty.status_updated_at);
+  assert.equal(emptyOnline.metrics_updated_at, beforeEmpty.metrics_updated_at);
+  assert.equal((await online()).items.length, 0);
+  assert.equal(
+    (
+      await one(
+        "SELECT COUNT(*) AS n FROM node_online_connection WHERE node_id=1",
+      )
+    ).n,
+    0,
+  );
   console.log(
-    "✓ administrator-only safe projections, missing/unknown/stale resources, independent heartbeat/sample clocks, same-value and empty status samples, invalid/replayed reports and exact large totals",
+    "✓ administrator-only projections, independent sample/online clocks, replay and metrics-only expiry, unchanged connection preservation, changed/departed/empty snapshots and exact large totals",
   );
 
   const connections = Object.fromEntries(
@@ -266,28 +347,44 @@ try {
   await run("UPDATE v2_user SET d=transfer_enable WHERE id=7");
   await run("UPDATE v2_user SET group_id=2 WHERE id=8");
   await run("UPDATE v2_user SET plan_id=NULL WHERE id=9");
+  const currentOnline = await storedStatus();
+  for (const value of [
+    null,
+    Math.floor(Date.now() / 1000) - 180,
+    Math.floor(Date.now() / 1000) + 600,
+  ]) {
+    await run(
+      "UPDATE node_status SET online_updated_at=? WHERE node_id=1",
+      value,
+    );
+    assert.equal((await online()).items.length, 0);
+    assert.equal((await detail()).connections.users, 0);
+  }
   await run(
-    "UPDATE node_online_connection SET seen_at=unixepoch()-180 WHERE node_id=1 AND user_id=10",
-  );
-  await run(
-    "UPDATE node_online_connection SET seen_at=unixepoch()+600 WHERE node_id=1 AND user_id=11",
+    "UPDATE node_status SET online_updated_at=? WHERE node_id=1",
+    currentOnline.online_updated_at,
   );
   const first = await online(),
     second = await online(2);
   assert.equal(first.items.length, 50);
   assert.equal(first.has_more, true);
-  assert.equal(second.items.length, 1);
+  assert.equal(second.items.length, 3);
   assert.equal(second.has_more, false);
+  assert.deepEqual(
+    [...first.items, ...second.items].map((item) => item.user_id),
+    [...first.items, ...second.items]
+      .map((item) => item.user_id)
+      .sort((a, b) => a - b),
+    "Online pages share stable user-ID order within one node snapshot",
+  );
   assert.equal(
     new Set([...first.items, ...second.items].map((item) => item.user_id)).size,
-    51,
+    53,
   );
   assert.ok(
-    first.items.every(
-      (item) => ![4, 5, 6, 7, 8, 9, 10, 11].includes(item.user_id),
-    ),
+    first.items.every((item) => ![4, 5, 6, 7, 8, 9].includes(item.user_id)),
   );
-  assert.equal((await detail()).connections.users, 51);
+  assert.equal((await detail()).connections.users, 53);
   await run("UPDATE v2_server SET group_ids='[2]' WHERE id=1");
   assert.deepEqual(
     (await online()).items.map((item) => item.user_id),
@@ -305,7 +402,7 @@ try {
   assert.equal((await detail()).node.heartbeat_state, "invalid");
   assert.equal((await online()).items.length, 0);
   await report({ status, metrics });
-  assert.equal((await detail()).connections.users, 51);
+  assert.equal((await detail()).connections.users, 53);
   await run(
     "UPDATE node_status SET status_json=? WHERE node_id=1",
     JSON.stringify({ cpu: 999, mem: { used: 12, total: 5 } }),
@@ -315,7 +412,7 @@ try {
   assert.ok(anomaly.warnings.includes("invalid_cpu"));
   assert.ok(anomaly.warnings.includes("resource_exceeds_total"));
   await run(
-    "UPDATE node_metrics SET metrics_json='[1,2]',updated_at=unixepoch() WHERE node_id=1",
+    "UPDATE node_status SET metrics_json='[1,2]',metrics_updated_at=unixepoch() WHERE node_id=1",
   );
   assert.equal((await detail()).metrics.state, "invalid");
   await report({ status, metrics });
@@ -327,22 +424,26 @@ try {
     "WITH RECURSIVE seq(id) AS (SELECT 61 UNION ALL SELECT id+1 FROM seq WHERE id<520) INSERT INTO v2_user(id,email,password,uuid,token,plan_id,group_id,transfer_enable,expired_at) SELECT id,'overflow-'||id||'@example.test','fixture',printf('00000000-0000-4000-8000-%012d',id),lower(hex(randomblob(32))),1,1,1000000,unixepoch()+3600 FROM seq",
   );
   await run(
-    "INSERT INTO node_online_connection(node_id,user_id,connections,seen_at) SELECT 1,id,1,unixepoch() FROM v2_user WHERE id>=61",
+    "INSERT INTO node_online_connection(node_id,user_id,connections) SELECT 1,id,1 FROM v2_user WHERE id>=61",
   );
   const capped = await detail();
   assert.equal(capped.connections.users, 500);
   assert.equal(capped.connections.capped, true);
-  assert.equal((await online(11)).items.length, 11);
+  assert.equal((await online(11)).items.length, 13);
   await run("DELETE FROM node_online_connection WHERE user_id>=61");
   // Keep identities/history; the temporary D1 database is disposed after this test.
   const plan = await db
     .prepare(
-      "EXPLAIN QUERY PLAN SELECT user_id FROM node_online_connection WHERE node_id=1 AND seen_at>1 ORDER BY seen_at DESC,user_id LIMIT 51",
+      "EXPLAIN QUERY PLAN SELECT user_id FROM node_online_connection WHERE node_id=1 ORDER BY user_id LIMIT 51",
     )
     .all();
-  assert.ok(JSON.stringify(plan.results).includes("node_connection_recent"));
+  assert.match(
+    JSON.stringify(plan.results),
+    /USING PRIMARY KEY \(node_id=\?\)/,
+  );
+  assert.doesNotMatch(JSON.stringify(plan.results), /TEMP B-TREE/);
   console.log(
-    "✓ 500-account summary cap, paged remainder and indexed per-node freshness ordering",
+    "✓ 500-account summary cap, paged remainder and ordered per-node primary-key lookup",
   );
 
   if (process.argv.includes("--browser")) {

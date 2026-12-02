@@ -147,7 +147,6 @@ try {
     connections: await all(
       "SELECT * FROM node_online_connection ORDER BY node_id,user_id",
     ),
-    metrics: await all("SELECT * FROM node_metrics ORDER BY node_id"),
     status: await all("SELECT * FROM node_status ORDER BY node_id"),
   });
 
@@ -327,7 +326,7 @@ try {
   );
   assert.equal(
     JSON.parse(
-      (await one("SELECT metrics_json FROM node_metrics WHERE node_id=1"))
+      (await one("SELECT metrics_json FROM node_status WHERE node_id=1"))
         .metrics_json,
     ).gc.count,
     2,
@@ -453,7 +452,7 @@ try {
   );
   assert.deepEqual(await snapshot(), previous);
   await run(
-    "CREATE TRIGGER fixture_v2_failure BEFORE UPDATE ON node_metrics WHEN NEW.updated_at>=0 BEGIN SELECT RAISE(ABORT,'fixture_combined_failure'); END",
+    "CREATE TRIGGER fixture_v2_failure BEFORE UPDATE ON node_status WHEN NEW.metrics_updated_at>=0 BEGIN SELECT RAISE(ABORT,'fixture_combined_failure'); END",
   );
   await report(value, "db-failure", nodeQuery(), 422);
   assert.deepEqual(
@@ -554,7 +553,7 @@ try {
   );
   assert.equal(
     JSON.parse(
-      (await one("SELECT metrics_json FROM node_metrics WHERE node_id=1"))
+      (await one("SELECT metrics_json FROM node_status WHERE node_id=1"))
         .metrics_json,
     ).api.requests,
     4,
@@ -614,8 +613,9 @@ try {
     0,
   );
   assert.equal(
-    (await one("SELECT COUNT(*) AS n FROM node_metrics WHERE node_id=1")).n,
-    1,
+    (await one("SELECT metrics_json FROM node_status WHERE node_id=1"))
+      .metrics_json,
+    "{}",
   );
   console.log(
     "✓ Laravel nested form/JSON fields, direct legacy endpoints and bounded telemetry snapshots; prototype/duplicate form inputs rejected",

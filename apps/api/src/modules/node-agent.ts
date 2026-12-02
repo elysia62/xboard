@@ -12,6 +12,7 @@ import { machineGuard } from "./machines";
 import { readProtocolSettings } from "../lib/node-protocol";
 import { nodeIntervals } from "../lib/node-intervals";
 import { prepareTraffic } from "../lib/node-traffic";
+import { authorizedNodeUsers } from "../lib/node-users";
 import {
   ApiError,
   body,
@@ -262,18 +263,7 @@ export async function nodeConfig(c: Context<AppEnv>) {
 }
 nodeRoutes.get("/config", nodeConfig);
 export async function nodeUserList(env: Env, node: NodeContext) {
-  const users = await db(env).all<{
-    id: number;
-    uuid: string;
-    speed_limit: number;
-    device_limit: number;
-  }>(
-    "SELECT u.id,u.uuid,u.speed_limit,u.device_limit FROM v2_user u JOIN server_group_members g ON g.group_id=u.group_id WHERE g.server_id=? AND u.banned=0 AND (u.expired_at IS NULL OR u.expired_at>?) AND u.plan_id IS NOT NULL AND u.u<u.transfer_enable-u.d ORDER BY u.id LIMIT 5001",
-    [node.id, now()],
-  );
-  if (users.length > 5000)
-    throw new ApiError(413, "节点授权用户超过 5000，请拆分权限组");
-  return users;
+  return authorizedNodeUsers(env, node.id);
 }
 export async function nodeUsers(c: Context<AppEnv>) {
   return jsonEtag(c, { users: await nodeUserList(c.env, c.get("node")) });
@@ -509,26 +499,45 @@ export async function ingestNodeUpdate(
     );
     statements.push(
       d.statement(
-        `INSERT INTO node_online_connection(node_id,user_id,connections,seen_at)
-      SELECT ?,u.id,CAST(j.value AS INTEGER),? ${eligible} AND ${gate}
-      ON CONFLICT(node_id,user_id) DO UPDATE SET connections=excluded.connections,seen_at=excluded.seen_at`,
-        [node.id, time, snapshot, node.id, time, ...gateValues],
+        `INSERT INTO node_online_connection(node_id,user_id,connections)
+      SELECT ?,u.id,CAST(j.value AS INTEGER) ${eligible} AND ${gate}
+      ON CONFLICT(node_id,user_id) DO UPDATE SET connections=excluded.connections
+      WHERE node_online_connection.connections<>excluded.connections`,
+        [node.id, snapshot, node.id, time, ...gateValues],
       ),
     );
   }
-  if (value.metrics !== undefined)
-    statements.push(
-      d.statement(
-        `INSERT INTO node_metrics(node_id,metrics_json,updated_at) SELECT ?,?,? WHERE ${gate} ON CONFLICT(node_id) DO UPDATE SET metrics_json=excluded.metrics_json,updated_at=excluded.updated_at`,
-        [node.id, JSON.stringify(value.metrics), time, ...gateValues],
-      ),
-    );
   const status = value.status === undefined ? {} : value.status;
   const statusUpdatedAt = Object.keys(status).length ? time : null;
+  // Resource samples, metrics and the complete connection snapshot share one
+  // row write, but keep independent clocks. Other reports cannot extend leases.
+  const updates = ["last_seen_at=excluded.last_seen_at"];
+  if (value.status !== undefined)
+    updates.push(
+      "status_json=excluded.status_json",
+      "status_updated_at=excluded.status_updated_at",
+    );
+  if (value.metrics !== undefined)
+    updates.push(
+      "metrics_json=excluded.metrics_json",
+      "metrics_updated_at=excluded.metrics_updated_at",
+    );
+  if (value.online !== undefined)
+    updates.push("online_updated_at=excluded.online_updated_at");
   statements.push(
     d.statement(
-      `INSERT INTO node_status(node_id,last_seen_at,status_json,status_updated_at) SELECT ?,?,?,? WHERE ${gate} ON CONFLICT(node_id) DO UPDATE SET last_seen_at=excluded.last_seen_at${value.status === undefined ? "" : ",status_json=excluded.status_json,status_updated_at=excluded.status_updated_at"}`,
-      [node.id, time, JSON.stringify(status), statusUpdatedAt, ...gateValues],
+      `INSERT INTO node_status(node_id,last_seen_at,status_json,status_updated_at,metrics_json,metrics_updated_at,online_updated_at)
+      SELECT ?,?,?,?,?,?,? WHERE ${gate} ON CONFLICT(node_id) DO UPDATE SET ${updates.join(",")}`,
+      [
+        node.id,
+        time,
+        JSON.stringify(status),
+        statusUpdatedAt,
+        value.metrics === undefined ? null : JSON.stringify(value.metrics),
+        value.metrics === undefined ? null : time,
+        value.online === undefined ? null : time,
+        ...gateValues,
+      ],
     ),
   );
   try {

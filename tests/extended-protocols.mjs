@@ -110,7 +110,7 @@ try {
     "INSERT INTO v2_server(id,name,type,host,port,server_port,group_ids,machine_id) VALUES(1,'Historical','vmess','127.0.0.1',443,443,'[1]',1)",
   );
   await run(
-    "INSERT INTO node_status(node_id,last_seen_at,status_json) VALUES(1,unixepoch(),'{\"cpu\":10}')",
+    "INSERT INTO node_status(node_id,last_seen_at,status_json,metrics_json,metrics_updated_at,online_updated_at) VALUES(1,unixepoch(),'{\"cpu\":10}','{\"uptime\":3}',unixepoch(),unixepoch())",
   );
   await run(
     "INSERT INTO traffic_batch(node_id,batch_id,payload_hash,created_at,ingest_owner) VALUES(1,'historical','hash',unixepoch(),'owner')",
@@ -122,10 +122,7 @@ try {
     "INSERT INTO online_device(node_id,user_id,ip,seen_at) VALUES(1,2,'192.0.2.1',unixepoch())",
   );
   await run(
-    "INSERT INTO node_online_connection(node_id,user_id,connections,seen_at) VALUES(1,2,3,unixepoch())",
-  );
-  await run(
-    "INSERT INTO node_metrics(node_id,metrics_json,updated_at) VALUES(1,'{\"uptime\":3}',unixepoch())",
+    "INSERT INTO node_online_connection(node_id,user_id,connections) VALUES(1,2,3)",
   );
   await run(
     "INSERT INTO node_report_batch(node_id,report_id,payload_hash,ingest_owner,created_at) VALUES(1,'historical','hash','owner',unixepoch())",
@@ -139,7 +136,6 @@ try {
     "user_traffic_daily",
     "online_device",
     "node_online_connection",
-    "node_metrics",
     "node_report_batch",
     "v2_server_machine",
     "v2_user",

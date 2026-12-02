@@ -37,6 +37,7 @@ const snapshot = async () =>
         "node_status",
         "online_device",
         "node_online_connection",
+        "node_user_snapshot",
       ].map(async (table) => [
         table,
         await all(
@@ -45,7 +46,9 @@ const snapshot = async () =>
               ? "node_id,batch_id"
               : table === "node_report_batch"
                 ? "node_id,report_id"
-                : "rowid"
+                : table === "node_online_connection"
+                  ? "node_id,user_id"
+                  : "rowid"
           }`,
         ),
       ]),

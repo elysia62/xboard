@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { d1AuditHarness } from "./d1-audit-harness.mjs";
@@ -47,7 +47,7 @@ async function snapshot() {
     "online_device",
     "node_online_connection",
     "node_status",
-    "node_metrics",
+    "node_user_snapshot",
   ];
   return Object.fromEntries(
     await Promise.all(
@@ -59,7 +59,9 @@ async function snapshot() {
               ? "node_id,batch_id"
               : table === "node_report_batch"
                 ? "node_id,report_id"
-                : "rowid"
+                : table === "node_online_connection"
+                  ? "node_id,user_id"
+                  : "rowid"
           }`,
         ),
       ]),
@@ -73,7 +75,7 @@ async function online(node = 1) {
       node,
     ),
     connections: await all(
-      "SELECT rowid,user_id,connections,seen_at FROM node_online_connection WHERE node_id=? ORDER BY user_id",
+      "SELECT c.user_id,c.connections,n.online_updated_at AS seen_at FROM node_online_connection c JOIN node_status n ON n.node_id=c.node_id WHERE c.node_id=? ORDER BY c.user_id",
       node,
     ),
   };
@@ -93,7 +95,7 @@ try {
     index + 1,
     `budget${index + 1}@example.test`,
     randomUUID(),
-    randomUUID(),
+    randomBytes(32).toString("hex"),
   ]);
   await run(
     `INSERT INTO v2_user(id,email,password,uuid,token,plan_id,group_id,transfer_enable,expired_at,device_limit)
@@ -176,12 +178,9 @@ try {
     "UPDATE online_device SET rowid=50000 WHERE node_id=1 AND user_id=1 AND ip=?",
     ip(1),
   );
-  await run(
-    "UPDATE node_online_connection SET rowid=60000 WHERE node_id=1 AND user_id=1",
-  );
   await run("UPDATE online_device SET seen_at=unixepoch()-181 WHERE node_id=1");
   await run(
-    "UPDATE node_online_connection SET seen_at=unixepoch()-181 WHERE node_id=1",
+    "UPDATE node_status SET online_updated_at=unixepoch()-181 WHERE node_id=1",
   );
   const changed = {
     alive: { 1: [ip(1), "2001:db8::1"], 4: [ip(4)], 9999: [ip(9)] },
@@ -204,10 +203,6 @@ try {
   assert.equal(
     retained.alive.find((row) => row.user_id === 1 && row.ip === ip(1)).rowid,
     50000,
-  );
-  assert.equal(
-    retained.connections.find((row) => row.user_id === 1).rowid,
-    60000,
   );
   assert.deepEqual(
     retained.alive.map(({ user_id, ip }) => [user_id, ip]),
@@ -237,6 +232,16 @@ try {
     isolated,
     "One node's snapshot must not delete another node's rows",
   );
+  const stable = await report(changed);
+  assert.equal(
+    stable.statements
+      .filter((s) =>
+        /^(INSERT INTO|DELETE FROM) node_online_connection/.test(s.sql),
+      )
+      .reduce((sum, s) => sum + s.written, 0),
+    0,
+    "An unchanged full connection snapshot must refresh only the node clock",
+  );
   const beforeReplay = await snapshot();
   assert.equal((await report(initial, { id: "snapshot-initial" })).written, 0);
   assert.deepEqual(
@@ -248,7 +253,7 @@ try {
   assert.deepEqual(await online(), { alive: [], connections: [] });
   assert.deepEqual(await online(2), isolated);
   console.log(
-    "✓ Snapshot shrink/expand/empty and canonical IPv6 preserve retained rowids, refresh 180-second leases and isolate nodes/retries",
+    "✓ Snapshot shrink/expand/empty and canonical IPv6 preserve retained IP rows, avoid unchanged connection writes, refresh 180-second leases and isolate nodes/retries",
   );
 
   // The eligibility subquery is evaluated after billing in the same transaction.
@@ -320,7 +325,7 @@ try {
   await report(payload(3), { id: "rollback-baseline" });
   const beforeFailure = await snapshot();
   await run(
-    "CREATE TRIGGER fixture_budget_failure BEFORE UPDATE ON node_metrics BEGIN SELECT RAISE(ABORT,'fixture_budget_failure'); END",
+    "CREATE TRIGGER fixture_budget_failure BEFORE UPDATE ON node_status WHEN NEW.metrics_updated_at IS NOT NULL BEGIN SELECT RAISE(ABORT,'fixture_budget_failure'); END",
   );
   const failedPayload = payload(5);
   await report(failedPayload, { id: "rollback-report", expected: 422 });
@@ -392,7 +397,7 @@ try {
             "Retained snapshots must not delete rows",
           );
           assert.ok(
-            record.written <= 10 * active + 12,
+            record.written <= 8 * active + 4,
             "Stable snapshots must avoid delete-and-insert write amplification",
           );
           assert.ok(
@@ -547,8 +552,11 @@ try {
         online: Object.fromEntries(ids.map((id) => [id, 2])),
       };
     };
-    for (let node = 1; node <= 30; node++)
+    for (let node = 1; node <= 30; node++) {
       await report(nodePayload(node), { node });
+      await request("/api/v2/server/config", { node });
+      await request("/api/v2/server/user", { node });
+    }
     const measurements = [];
     for (let node = 1; node <= 30; node++) {
       for (const [kind, result] of [
@@ -573,7 +581,7 @@ try {
     };
     assert.ok(
       measuredRound.written <=
-        (activePerNode ? 30 * (7 * activePerNode + 5) : 90),
+        (activePerNode ? 30 * (5 * activePerNode + 4) : 60),
       "Report receipts and sampling timestamps must not add redundant table/index writes",
     );
     deployment.push(measuredRound);
@@ -590,25 +598,137 @@ try {
       { job: "traffic_reset", n: 100 },
     ],
   );
+  // Include mature deployments: retained details eventually incur real deletes.
+  // Fixture creation is excluded; only production cleanup metadata is measured.
+  const expiredAt = Math.floor(Date.now() / 1000) - 31 * 86400;
+  const expiredIds = JSON.stringify(
+    Array.from({ length: 1000 }, (_, i) => `budget-expired-${i}`),
+  );
+  await run(
+    "INSERT INTO traffic_batch(node_id,batch_id,payload_hash,created_at,ingest_owner) SELECT 1,value,'fixture',?,'fixture' FROM json_each(?)",
+    expiredAt,
+    expiredIds,
+  );
+  await run(
+    "INSERT INTO traffic_event(node_id,batch_id,user_id,raw_u,raw_d,billed_u,billed_d,created_at) SELECT 1,value,1,1,1,1,1,? FROM json_each(?)",
+    expiredAt,
+    expiredIds,
+  );
+  const beforeCleanup = await one("SELECT u,d FROM v2_user WHERE id=1");
+  const withExpired = await request("/__test/scheduled");
+  const cleanup = withExpired.statements.find((s) =>
+    s.sql.startsWith("DELETE FROM traffic_event"),
+  );
+  assert.equal(cleanup.changes, 1000);
+  assert.deepEqual(
+    await one("SELECT u,d FROM v2_user WHERE id=1"),
+    beforeCleanup,
+  );
+  assert.equal(
+    (
+      await one(
+        "SELECT COUNT(*) AS n FROM traffic_batch WHERE batch_id LIKE 'budget-expired-%'",
+      )
+    ).n,
+    1000,
+    "Detail cleanup must preserve permanent replay protection",
+  );
+  assert.equal(
+    (
+      await one(
+        "SELECT COUNT(*) AS n FROM traffic_event WHERE created_at<?",
+        expiredAt + 1,
+      )
+    ).n,
+    0,
+  );
+  // Isolate one daily connect/disconnect cycle from the warmed report matrix.
+  // These fixture resets are outside the measured production requests.
+  await run("DELETE FROM online_device");
+  await run("DELETE FROM node_online_connection");
+  await run("DELETE FROM user_traffic_daily");
+  const dailyLifecycle = { first: [], stable: [], leave: [] };
+  for (const phase of ["first", "stable", "leave"]) {
+    for (let node = 1; node <= 30; node++) {
+      const ids = Array.from({ length: 4 }, (_, i) => (node - 1) * 4 + i + 1);
+      const leaving = phase === "leave";
+      const data = {
+        status,
+        metrics: { uptime: 100 },
+        online: leaving ? {} : Object.fromEntries(ids.map((id) => [id, 2])),
+        ...(leaving
+          ? {}
+          : { traffic: Object.fromEntries(ids.map((id) => [id, [10, 20]])) }),
+        ...(phase === "stable"
+          ? {}
+          : {
+              alive: leaving
+                ? {}
+                : Object.fromEntries(ids.map((id) => [id, [ip(id)]])),
+            }),
+      };
+      const value = await report(data, { node });
+      dailyLifecycle[phase].push({
+        node,
+        read: value.read,
+        written: value.written,
+      });
+    }
+  }
+  assert.equal(
+    (await one("SELECT COUNT(*) AS n FROM user_traffic_daily")).n,
+    120,
+  );
+  assert.equal(
+    (await one("SELECT COUNT(*) AS n FROM node_online_connection")).n,
+    0,
+  );
+  assert.equal((await one("SELECT COUNT(*) AS n FROM online_device")).n, 0);
+  const subscriptions = [];
+  for (const user of await all(
+    "SELECT id,token FROM v2_user WHERE id<=120 ORDER BY id",
+  )) {
+    const response = await h.mf.dispatchFetch(
+      "https://api.test/api/v1/client/subscribe?" +
+        new URLSearchParams({ token: user.token, flag: "clash" }),
+    );
+    const text = await response.text();
+    assert.equal(response.status, 200, text);
+    assert.equal(JSON.parse(text).proxies.length, 30);
+    const statements = JSON.parse(response.headers.get("x-test-d1"));
+    subscriptions.push({
+      user: user.id,
+      read: statements.reduce((sum, s) => sum + s.read, 0),
+      written: statements.reduce((sum, s) => sum + s.written, 0),
+    });
+  }
   await writeFile(
     join(output, "thirty-node-budget.json"),
     JSON.stringify(
       {
         measuredAt: new Date().toISOString(),
-        note: "Local real Worker/D1 metadata. Each round: V2 report (status + metrics, nonempty traffic/online, unchanged alive omitted as in Xboard-Node 0a29338e), config and users per node. Warm daily rows, one connection row per active pair; exclude IP changes/retries, WebSocket, UI, subscription and expired-detail cleanup. Multiply by 720 for a 120-second daily cycle. Cron sample has full history and no expired rows.",
+        note: "Local real Worker/D1 metadata. Each round: V2 report (status + metrics, nonempty traffic/online, unchanged alive omitted as in Xboard-Node 0a29338e), config and users per node. Warm daily rows, shared authorization snapshot and stable connections; exclude IP changes/retries, WebSocket, UI and subscription. Multiply by 720 for a 120-second daily cycle. Cron sample has full history and no expired rows; separate expiredDetails sample measures deletion of 1000 old events, preserving accounting and receipts.",
         rounds: deployment,
         maintenance: {
           read: maintenance.read,
           written: maintenance.written,
           statements: maintenance.statements,
         },
+        expiredDetails: {
+          events: cleanup.changes,
+          read: cleanup.read,
+          written: cleanup.written,
+          statements: withExpired.statements,
+        },
+        dailyLifecycle,
+        subscriptions,
       },
       null,
       2,
     ) + "\n",
   );
   console.log(
-    "✓ 30-node / 120-account report, pull and steady-state Cron costs measured",
+    "✓ 30-node / 120-account report, pull, steady-state Cron and expired-detail cleanup costs measured",
   );
   await writeFile(
     join(output, "node-ingestion-budget.json"),

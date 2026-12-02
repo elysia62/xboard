@@ -416,8 +416,8 @@ INSERT INTO v2_server(id,name,type,host,port,server_port,group_ids) VALUES(1,'Ba
 INSERT INTO traffic_batch(node_id,batch_id,payload_hash,created_at,ingest_owner) VALUES(1,'backup-batch','fixture',unixepoch(),'fixture');
 INSERT INTO traffic_event(node_id,batch_id,user_id,raw_u,raw_d,billed_u,billed_d,created_at) VALUES(1,'backup-batch',2,100,200,100,200,unixepoch());
 INSERT INTO node_report_batch(node_id,report_id,payload_hash,ingest_owner,created_at) VALUES(1,'backup-report','fixture','fixture',unixepoch());
-INSERT INTO node_online_connection(node_id,user_id,connections,seen_at) VALUES(1,2,2,unixepoch());
-INSERT INTO node_metrics(node_id,metrics_json,updated_at) VALUES(1,'{"active_connections":2}',unixepoch());
+INSERT INTO node_online_connection(node_id,user_id,connections) VALUES(1,2,2);
+INSERT INTO node_status(node_id,last_seen_at,metrics_json,metrics_updated_at,online_updated_at) VALUES(1,unixepoch(),'{"active_connections":2}',unixepoch(),unixepoch());
 INSERT INTO v2_server_machine(id,name,token_hash) VALUES(1,'Backup machine','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
 UPDATE v2_server SET machine_id=1 WHERE id=1;
 INSERT INTO v2_server_machine_load_history(machine_id,slot,cpu,mem_total,mem_used,disk_total,disk_used,net_in_speed,net_out_speed,recorded_at)
@@ -480,7 +480,8 @@ DELETE FROM v2_knowledge WHERE id=9001;
     "user_service_change",
     "node_report_batch",
     "node_online_connection",
-    "node_metrics",
+    "node_status",
+    "node_user_snapshot",
     "v2_server",
     "v2_server_machine",
     "v2_server_machine_load_history",
@@ -499,7 +500,9 @@ DELETE FROM v2_knowledge WHERE id=9001;
               ? "node_id,batch_id"
               : table === "node_report_batch"
                 ? "node_id,report_id"
-                : "rowid"
+                : table === "node_online_connection"
+                  ? "node_id,user_id"
+                  : "rowid"
           }`,
       )
       .join(";") +
