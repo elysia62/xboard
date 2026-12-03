@@ -15,7 +15,7 @@ Rust 主要用于跨端一致的协议装配、订阅过滤与精确流量计算
 可运行本地微基准，结果写入 `build/performance.json`：
 
 ```sh
-node tests/performance.mjs
+node tests/performance.ts
 ```
 
 第 8 轮最终构建在 Linux x64 / Node 26.13.0 的本地测量中，10 / 100 / 1000 节点 Clash 渲染 p50 约为 0.42 / 2.21 / 14.09ms，Argon2id 哈希约 56.16ms、验证约 47.74ms。这些是本机墙钟时间，包含 JS / WASM 边界和 JSON 处理，不含 D1 / KV / 网络；单次本地测量不能用于比较优化幅度、换算 Cloudflare CPU SLA 或作为容量保证。原始数据见 `build/performance.json`，本轮副本保存在 `build/verification-logs/round-8/performance-final.json`。

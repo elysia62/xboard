@@ -2,35 +2,39 @@
 
 业务测试使用编译后的真实 Worker / WASM、Miniflare workerd、D1 和 KV。每套创建临时数据；浏览器测试运行统一 Worker 与实际合并静态产物，使用同一 origin 的 `/` 和 `/admin/`。工具测试使用隔离副本与临时本地状态，不触碰开发数据库。
 
+维护中的测试统一使用 `.ts`。`tests/tsconfig.json` 将公共工具、协议、业务、浏览器和构建测试全部纳入 strict、noUncheckedIndexedAccess、exactOptionalPropertyTypes 检查；`bun run typecheck` 和正式构建都会执行。单独运行 `bun run typecheck:tests` 可检查测试类型。Node 使用仓库 `.node-version` 对应版本直接执行 `.ts`，依赖 Bun API 的测试继续由 Bun 执行；运行器不会代替编译期类型检查。
+
+接口响应通过显式泛型或现有 API 类型读取，SQL 查询声明实际投影，预期存在的 fixture 使用断言收窄可空值。故意构造非法导入数据的测试通过 `raw-fixture.ts` 操作 `unknown`，不把非法输入伪装成已验证的业务类型。运行时生成的 Worker 包装模块仍是 workerd 可执行的 JavaScript。
+
 ```sh
 bun run build
 bun run test:integration
 bun run test:tooling
 bun run test:ui
 bunx playwright install chromium
-node tests/browser.mjs
+node tests/browser.ts
 bun tests/user-ui-alignment.ts
 node tests/admin-ui.ts
-node tests/machines.mjs --browser
+node tests/machines.ts --browser
 bun run test:admin-template-browser
 bun run test:admin-catalog-browser
-node tests/node-telemetry.mjs --browser
-node tests/node-operations.mjs --browser
-node tests/node-traffic.mjs --browser
-node tests/node-quota.mjs --browser
-node tests/node-intervals.mjs --browser
-node tests/notices.mjs --browser
-node tests/sip003-browser.mjs
-node tests/user-operations.mjs --browser
-node tests/client-operations.mjs --browser
-node tests/retired-support.mjs --browser
-node tests/transports.mjs --browser
-node tests/advanced-tls-browser.mjs
-node tests/xhttp-advanced-browser.mjs
-node tests/xhttp-protocols-browser.mjs
-node tests/template-native.mjs --browser
-node tests/apple-templates.mjs --browser
-node tests/short-subscriptions.mjs --browser
+node tests/node-telemetry.ts --browser
+node tests/node-operations.ts --browser
+node tests/node-traffic.ts --browser
+node tests/node-quota.ts --browser
+node tests/node-intervals.ts --browser
+node tests/notices.ts --browser
+node tests/sip003-browser.ts
+node tests/user-operations.ts --browser
+node tests/client-operations.ts --browser
+node tests/retired-support.ts --browser
+node tests/transports.ts --browser
+node tests/advanced-tls-browser.ts
+node tests/xhttp-advanced-browser.ts
+node tests/xhttp-protocols-browser.ts
+node tests/template-native.ts --browser
+node tests/apple-templates.ts --browser
+node tests/short-subscriptions.ts --browser
 bun run preflight --artifacts
 ```
 

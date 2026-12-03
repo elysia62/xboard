@@ -34,7 +34,7 @@ Brutal 需要节点 Linux 内核安装相应模块；面板不安装模块，也
 
 ## 验证
 
-Rust 单元测试覆盖原生字段、非对称速率、格式过滤与严格参数校验。`tests/multiplex-contracts.mjs` 核对 TypeScript 和 WASM 边界；`tests/multiplex.mjs` 核对节点 V1/V2 下发、用户投影、父子继承、缓存与 ETag；导入和客户端配置套件也包含 multiplex 场景。
+Rust 单元测试覆盖原生字段、非对称速率、格式过滤与严格参数校验。`tests/multiplex-contracts.ts` 核对 TypeScript 和 WASM 边界；`tests/multiplex.ts` 核对节点 V1/V2 下发、用户投影、父子继承、缓存与 ETag；导入和客户端配置套件也包含 multiplex 场景。
 
 2026-12-01 当前构建通过 66 项 Rust 测试、Clippy、类型检查、Schema 与产物预检。多路复用的 70 项 TS/WASM 输入、27 个协议/传输组合、上述接口离线回归和 12 组原生客户端配置生成夹具通过；真实客户端二进制解析不包含在这次结果中。导入器在 Wrangler 应用之前的离线用例通过，包含三种协议的参数保留、方向提示和 24 项硬拒绝；没有执行真实 D1 应用验收。Hy2、基本代理、SIP003、XHTTP 参数回归以及共享 WASM 单一产物校验也通过。
 

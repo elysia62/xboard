@@ -1,5 +1,6 @@
+import type { UserNodeStatus } from "@xboard/api-client";
 import assert from "node:assert/strict";
-import { harness, A, U, now } from "./harness.mjs";
+import { harness, A, U, now } from "./harness.ts";
 const h = await harness(3);
 try {
   await h.grant(2);
@@ -15,7 +16,7 @@ try {
     protocol_settings: { tls: { enabled: true } },
   });
   await h.api(U + "/server/status", 0, undefined, 401);
-  const snapshot = () => h.api(U + "/server/status", 2);
+  const snapshot = () => h.api<UserNodeStatus[]>(U + "/server/status", 2);
   const first = await snapshot();
   assert.deepEqual(first, [
     {
@@ -30,9 +31,9 @@ try {
     "INSERT INTO node_status(node_id,last_seen_at) VALUES(1,?)",
     now(),
   );
-  assert.equal((await snapshot())[0].online, true);
+  assert.equal((await snapshot())[0]!.online, true);
   await h.run("UPDATE node_status SET last_seen_at=?", now() - 301);
-  assert.equal((await snapshot())[0].online, false);
+  assert.equal((await snapshot())[0]!.online, false);
   assert.equal(
     (await h.request(U + "/server/status", 2)).headers.get("cache-control"),
     "private, no-store",

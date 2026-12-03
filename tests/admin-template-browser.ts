@@ -3,8 +3,8 @@ import { mkdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium, expect, type Page } from "@playwright/test";
-import { A, harness } from "./harness.mjs";
-import { browserOptions, serveWorker } from "./worker-server.mjs";
+import { A, harness } from "./harness.ts";
+import { browserOptions, serveWorker } from "./worker-server.ts";
 
 const clients = {
   sing_box: "Sing-box",
@@ -87,7 +87,11 @@ export async function runTemplateBrowser(
           tls: { enabled: true, server_name: "node.example.test" },
         },
       });
-    const { token } = await h.one("SELECT token FROM v2_user WHERE id=2");
+    const account = await h.one<{ token: string }>(
+      "SELECT token FROM v2_user WHERE id=2",
+    );
+    assert.ok(account);
+    const { token } = account;
     server = await serveWorker({ worker: () => h.mf });
     const origin = server.origin;
     browser = await chromium.launch(browserOptions);
@@ -100,7 +104,7 @@ export async function runTemplateBrowser(
     await context.addCookies([
       {
         name: "xboard_session",
-        value: h.tokens[0],
+        value: h.tokens[0]!,
         url: origin,
         httpOnly: true,
         sameSite: "Strict",

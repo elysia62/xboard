@@ -34,8 +34,8 @@
 `node_status` 一次写入保存心跳、资源状态、运行指标及各自采样时间，并记录完整在线快照的时间。`node_online_connection` 以 `(node_id,user_id)` 复合主键保存连接数，使用 `STRICT, WITHOUT ROWID`；完整快照中不变的连接行不重复写入，连接变化时更新，离开时删除，显式空快照清空。省略 `online` 保留原快照及时间；重复报告不刷新任何时钟。在线 IP 的 `online_device` 及其 180 秒设备授权规则独立保留。不记录高频指标历史，也不额外写入 KV。
 
 ```sh
-node tests/node-telemetry.mjs
-node tests/node-telemetry.mjs --browser
+node tests/node-telemetry.ts
+node tests/node-telemetry.ts --browser
 ```
 
 测试读取统一构建的 Worker 和静态产物，使用隔离 D1/KV，禁止真实出站调用。覆盖管理员权限、凭据投影、心跳与采样时间隔离、同值/重复报告、空状态与无效上报、过期与权益过滤、分页、摘要上限、大整数、异常数据以及真实生产 CSP 下的移动页面。截图保存在 `build/node-telemetry-browser/`。

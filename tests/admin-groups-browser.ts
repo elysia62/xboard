@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, expect, type Locator } from "@playwright/test";
-import { A, harness } from "./harness.mjs";
-import { browserOptions, serveWorker } from "./worker-server.mjs";
+import { A, harness } from "./harness.ts";
+import { browserOptions, serveWorker } from "./worker-server.ts";
 
 const h = await harness(3, {}, { assets: true });
 const errors: string[] = [];
-let server, browser;
+let server: Awaited<ReturnType<typeof serveWorker>> | undefined;
+let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 try {
   await h.grant(2);
   await h.api(A + "/server/manage/save", 1, {
@@ -37,22 +38,22 @@ try {
     });
     page.on("pageerror", (error) => errors.push(error.message));
     await page.route("**/*", (route) =>
-      new URL(route.request().url()).origin === server.origin
+      new URL(route.request().url()).origin === server!.origin
         ? route.continue()
         : route.abort(),
     );
     await page.context().addCookies([
       {
         name: "xboard_session",
-        value: h.tokens[0],
-        url: server.origin,
+        value: h.tokens[0]!,
+        url: server!.origin,
         httpOnly: true,
         sameSite: "Strict",
       },
     ]);
-    await page.goto(server.origin + "/admin/groups");
+    await page.goto(server!.origin + "/admin/groups");
 
-    const row = (name: string) =>
+    const row = (name: string): Locator =>
       page
         .getByRole("row")
         .filter({ has: page.getByRole("cell", { name, exact: true }) });
@@ -162,7 +163,7 @@ try {
       ["组".repeat(51), "组名不能超过50个字符"],
       ["AB ", "组名只能包含字母、数字、中文、下划线和连字符"],
       ["AB龦", "组名只能包含字母、数字、中文、下划线和连字符"],
-    ]) {
+    ] as const) {
       await nameInput(creation).fill(value);
       await expect(creation.getByRole("alert")).toHaveText(message);
       await expect(
@@ -197,10 +198,11 @@ try {
     await checkDialog(editing, 448);
     await expect(nameInput(editing)).toHaveValue(groupName);
     await nameInput(editing).fill(groupName + "-草稿");
-    const record = await h.one(
+    const record = await h.one<{ id: number }>(
       "SELECT id FROM v2_server_group WHERE name=?",
       groupName,
     );
+    assert.ok(record);
     const changed = groupName + "-另一管理员";
     await h.api(A + "/server/group/save", 1, {
       id: record.id,

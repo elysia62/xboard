@@ -21,4 +21,4 @@ INI 参数含不可安全表达的分隔符时跳过该节点并返回 warning�
 
 提供 `/api/v1/server/ShadowsocksTidalab/{user,submit}` 与 `/api/v1/server/TrojanTidalab/{user,submit,config}`。鉴权使用与 UniProxy 相同的节点 token；用户权限和流量处理复用核心实现。`user` 支持 ETag，`submit` 接受 `[{user_id,u,d}]`，最多 500 人，拒绝重复用户；建议带持久 `X-Report-Id`，没有编号的重试仍无法区分新流量。
 
-仅接受这些旧代理能表示的 TCP/原生协议，SS2022 与 WS/gRPC 明确拒绝。Trojan 配置的证书路径需要节点自己部署，API 监听只绑定 loopback。这里提供协议适配，不安装或运营节点进程。测试见 `tests/client-operations.mjs`，含客户端配置界面回归和旧接口真实 D1 去重验证。
+仅接受这些旧代理能表示的 TCP/原生协议，SS2022 与 WS/gRPC 明确拒绝。Trojan 配置的证书路径需要节点自己部署，API 监听只绑定 loopback。这里提供协议适配，不安装或运营节点进程。测试见 `tests/client-operations.ts`，含客户端配置界面回归和旧接口真实 D1 去重验证。

@@ -16,6 +16,8 @@ flowchart LR
 
 API 实际运行在 workerd，Bun 负责工具链。Rust 编译到 `wasm32-unknown-unknown`，不依赖 WASI、文件系统或线程。TypeScript 开启 strict、noUncheckedIndexedAccess 和 exactOptionalPropertyTypes；Zod 使用 jitless，兼容 Workers 与严格 CSP。
 
+应用、共享包、工具脚本和测试源文件统一使用 TypeScript，纯计算核心使用 Rust。`bun run check:source` 阻止在这些维护目录新增手写 `.js`、`.mjs` 或 `.cjs`，并纳入 `typecheck` 与构建。82 个原 `.mjs` 测试已迁入严格类型检查；生成的前端资源、Worker bundle 和 wasm-bindgen 胶水属于运行产物，不纳入手写源码。测试和脚本迁移不会减少线上 Worker 请求或 D1 读写，容量仍以实际业务计量为准。
+
 | 模块                                             | 职责                                                 |
 | ------------------------------------------------ | ---------------------------------------------------- |
 | auth / registration                              | 注册策略、密码和会话                                 |

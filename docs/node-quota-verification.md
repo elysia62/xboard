@@ -8,7 +8,7 @@
 - `bun run scripts/build.ts`：TypeScript 严格检查、用户端和管理端生产构建、Wrangler dry run、产物摘要生成。
 - `cargo test --workspace --all-features --locked`：49 项 Rust 测试通过。
 - `cargo clippy --workspace --all-features --locked -- -D warnings`。
-- `node tests/build-entry.mjs`：15 个隔离场景。
+- `node tests/build-entry.ts`：15 个隔离场景。
 - `bun run check:schema`、`bun run preflight --artifacts`、SQLite 基线完整性与外键检查、修改文件格式和 JavaScript 语法检查。
 
 本机使用已安装的 Rust 1.100.1 和 WASM target，临时准备 wasm-pack 0.15.1、wasm-bindgen 0.2.130 及独立 Cargo 缓存，没有运行会安装全局工具链的完整 `bun run build` 启动脚本。上面的 Rust、Schema 和构建检查分别执行。
@@ -17,7 +17,7 @@
 
 当前沙箱不允许 Miniflare 监听回环端口，另在 `build/offline-verification/` 创建临时适配器：Node 直接加载已编译 Worker 和真实 WASM，SQL 通过 SQLite 执行，D1 batch 适配为本地事务，KV 适配为内存 Map。未改变生产产物或默认测试入口。
 
-在此适配器下，`tests/node-quota.mjs` 与 `tests/node-traffic.mjs` 的 API 断言通过，覆盖：
+在此适配器下，`tests/node-quota.ts` 与 `tests/node-traffic.ts` 的 API 断言通过，覆盖：
 
 - 达到精确上限、首次报告即耗尽、并发上报的配额边界。
 - 原始计数与用户计费倍率独立；父节点和别名同步隐藏、恢复。
@@ -34,7 +34,7 @@
 
 ## 尚待验收
 
-`node tests/node-quota.mjs --browser` 和原生导入测试在 Miniflare 启动时遇到 `listen EPERM 127.0.0.1`。申请扩展沙箱执行被自动审批拒绝，因为当前策略禁用 `sandbox_approval`。
+`node tests/node-quota.ts --browser` 和原生导入测试在 Miniflare 启动时遇到 `listen EPERM 127.0.0.1`。申请扩展沙箱执行被自动审批拒绝，因为当前策略禁用 `sandbox_approval`。
 
 在允许本地回环端口的环境，使用当前产物执行：
 
@@ -42,7 +42,7 @@
 bun run test:integration
 bun run test:node-quota-browser
 bun run test:node-traffic-browser
-node tests/node-operations.mjs --browser
+node tests/node-operations.ts --browser
 bun run preflight --artifacts
 ```
 

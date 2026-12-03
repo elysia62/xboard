@@ -1,8 +1,9 @@
+import type { AdminNode } from "@xboard/api-client";
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
-import { harness, A } from "./harness.mjs";
-import { serveWorker, browserOptions } from "./worker-server.mjs";
+import { harness, A } from "./harness.ts";
+import { serveWorker, browserOptions } from "./worker-server.ts";
 const h = await harness(4, {}, { assets: true });
 let browser, server;
 const directory = "build/ui-alignment";
@@ -32,19 +33,18 @@ try {
   );
   server = await serveWorker({
     worker: () => h.mf,
-    allowedOrigin: "https://panel.test",
   });
   browser = await chromium.launch(browserOptions);
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1000 },
     timezoneId: "Asia/Shanghai",
   });
-  const errors = [];
+  const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.context().addCookies([
     {
       name: "xboard_session",
-      value: h.tokens[0],
+      value: h.tokens[0]!,
       url: server.origin,
       httpOnly: true,
       sameSite: "Strict",
@@ -82,7 +82,9 @@ try {
       const metrics = await page.evaluate(() => ({
         width: innerWidth,
         scroll: document.documentElement.scrollWidth,
-        header: Array.from(document.querySelectorAll("thead th")).map((e) => ({
+        header: Array.from(
+          document.querySelectorAll<HTMLElement>("thead th"),
+        ).map((e) => ({
           text: e.innerText.trim(),
           size: getComputedStyle(e).fontSize,
           height: e.getBoundingClientRect().height,
@@ -231,9 +233,12 @@ try {
         const original = await toggle.isChecked();
         await toggle.click();
         await expect(toggle).toBeChecked({ checked: !original });
-        const nodes = await h.api(A + "/server/manage/getNodes", 1);
+        const nodes = await h.api<AdminNode[]>(
+          A + "/server/manage/getNodes",
+          1,
+        );
         assert.equal(
-          !!nodes.find((n) => n.name === "香港 · 专线 01").show,
+          !!nodes.find((n) => n.name === "香港 · 专线 01")!.show,
           !original,
         );
       }

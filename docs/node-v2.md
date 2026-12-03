@@ -95,12 +95,12 @@ V1 与 V2 共用 `ingestNodeUpdate`，不维护两份计费逻辑。所有段先
 ## 验证
 
 ```sh
-node tests/machines.mjs
-node tests/node-v2.mjs
-node tests/node-telemetry.mjs
-node tests/worker.mjs
-node tests/protocols.mjs
-node tests/workflows.mjs
+node tests/machines.ts
+node tests/node-v2.ts
+node tests/node-telemetry.ts
+node tests/worker.ts
+node tests/protocols.ts
+node tests/workflows.ts
 ```
 
 V2 测试使用临时 D1 和真实 workerd，禁止外部请求，覆盖全部认证位置、独立 token、禁用节点、ETag 心跳、12 个并发重试、完整报文冲突、旧快照回放、无 ID 增量模式、跨 V1/V2 去重、无效段零写入、注入数据库失败后整批回滚、权限组变化和流量重置后重放。

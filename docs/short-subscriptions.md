@@ -22,6 +22,6 @@
 
 ## 验证
 
-`node tests/short-subscriptions.mjs` 对默认和自定义前缀分别验证：短/长输出及响应头一致、格式别名和 UA、筛选、HEAD/304、CORS、令牌隔离与轮换、即时撤权、四种启用模板、SIP008 实时用量、知识库 URL、前端导航与静态资源分离。`--browser` 追加移动端展示、筛选、WASM 预览和重置流程。
+`node tests/short-subscriptions.ts` 对默认和自定义前缀分别验证：短/长输出及响应头一致、格式别名和 UA、筛选、HEAD/304、CORS、令牌隔离与轮换、即时撤权、四种启用模板、SIP008 实时用量、知识库 URL、前端导航与静态资源分离。`--browser` 追加移动端展示、筛选、WASM 预览和重置流程。
 
 发布工具测试验证页面、API 与订阅请求先进入 Worker，已存在的两套构建资源直接返回且保留安全响应头；真实 Wrangler 运行套件使用 D1 配置的 `feed` 前缀，并包含静态文件与短订阅路径重名的情况。业务回归可使用编译 Worker/WASM 加 Node SQLite/Map/静态文件适配器执行；这不等于 workerd/D1/KV、浏览器或云端运行验收。

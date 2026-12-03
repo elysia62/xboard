@@ -74,9 +74,9 @@
 由主构建命令生成当前 Worker 后运行：
 
 ```sh
-node tests/machines.mjs
-node tests/machines.mjs --browser
-node tests/node-v2.mjs
+node tests/machines.ts
+node tests/machines.ts --browser
+node tests/node-v2.ts
 ```
 
 测试使用临时 D1、真实 workerd 和禁止出站的 provider；浏览器选项使用本机随机端口上的统一 Worker 及编译后的静态资源，覆盖创建、编辑、轮换、详情和删除。不会写开发者已有的 `.wrangler` 数据库，也不会安装节点或调用云端部署。

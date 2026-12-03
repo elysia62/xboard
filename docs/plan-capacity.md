@@ -38,4 +38,4 @@
 
 ## 验证
 
-`node tests/capacity.mjs` 使用真实 workerd/D1，验证十个并发管理员分配、管理员分配与过期用户兑换争抢同一名额、缩容、无限容量、永久权益、续费开关、封禁/耗尽保留名额、转套餐与撤销释放名额。`tests/user-admin.mjs` 验证版本冲突和审计事务，`tests/noncommercial.mjs` 验证新库不包含商业表，且人工分配、续费和授权正常。
+`node tests/capacity.ts` 使用真实 workerd/D1，验证十个并发管理员分配、管理员分配与过期用户兑换争抢同一名额、缩容、无限容量、永久权益、续费开关、封禁/耗尽保留名额、转套餐与撤销释放名额。`tests/user-admin.ts` 验证版本冲突和审计事务，`tests/noncommercial.ts` 验证新库不包含商业表，且人工分配、续费和授权正常。

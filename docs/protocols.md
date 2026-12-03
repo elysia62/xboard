@@ -177,7 +177,7 @@ bun run test:loopback
 
 配置检查使用官方 Sing-box 1.14.6 / Mihomo 1.19.34 解析器。回环测试启动临时 Sing-box 或 Mihomo 服务端、两个客户端和 TCP/UDP 回显服务；两种 SS2022 AES、Salamander 混淆、三种 TUIC 算法 × 两种 UDP 模式各与两个客户端配合，原有 18 组外，加入 AnyTLS 默认/自定义填充 × 两种客户端和 Naive 原生 HTTP2，构成 23 组协议回归；另增加 12 组 HTTPUpgrade / WS Early Data、4 组 TLS XHTTP 与 4 组明文 XHTTP，共 43 组。传输字段与客户端限制见 [传输兼容](transports.md)。AnyTLS 与原有协议验证 32 KiB TCP 和随机 UDP，Naive 验证实际 TCP，并保持证书验证。所有监听与目标限定 `127.0.0.1`，使用随机临时凭据和自签证书，退出时清理进程与目录。测试证书仅在本机使用；生产应配置可信证书并保持验证开启。这些测试不覆盖公网路由、防火墙、证书签发或任意 Xboard-Node/XrayR 版本，部署后仍需按实际节点版本联调。
 
-`node tests/extended-protocols.mjs` 从这份建库文件初始化真实 workerd/D1，验证管理员保存、参数拒绝、V1/V2 配置与用户下发、协议筛选及缓存失效。数据库测试在已有节点、流量、在线、指标和机器绑定的基础上注入非法协议，核对整个 batch 原子回滚、外键、节点分组和缓存版本不变量；不再维护尚未发布项目的历史升级路径。
+`node tests/extended-protocols.ts` 从这份建库文件初始化真实 workerd/D1，验证管理员保存、参数拒绝、V1/V2 配置与用户下发、协议筛选及缓存失效。数据库测试在已有节点、流量、在线、指标和机器绑定的基础上注入非法协议，核对整个 batch 原子回滚、外键、节点分组和缓存版本不变量；不再维护尚未发布项目的历史升级路径。
 
 ## 通用 multiplex / Brutal
 

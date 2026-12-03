@@ -41,4 +41,4 @@ POST /api/v2/admin/user/resetTraffic
 
 重置不会删除节点报告幂等记录。已处理批次在重置后重放仍不重复累计；原生 UniProxy 增量报文没有采样周期，晚到的新批次计入接收时周期。严格区分重置前后用量需要节点端提供采样周期扩展，面板历史只包含已经接收到的用量。
 
-`node tests/traffic.mjs` 验证 UTC 日历、重置资格、幂等、人工授权与历史隐私；`tests/user-admin.mjs` 和 `tests/renewal.mjs` 覆盖权益编辑、续费及实时流量保留。
+`node tests/traffic-reset.ts` 验证 UTC 日历、重置资格、幂等、人工授权与历史隐私；`tests/user-admin.ts` 和 `tests/renewal.ts` 覆盖权益编辑、续费及实时流量保留。

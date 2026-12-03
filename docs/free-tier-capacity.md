@@ -94,10 +94,10 @@
 先 `bun run build`，再运行：
 
 ```sh
-XBOARD_VERIFICATION_DIR=build/verification-logs/node-snapshots node tests/node-ingestion-budget.mjs
-XBOARD_VERIFICATION_DIR=build/verification-logs/node-snapshots node tests/node-users-cache.mjs
-node tests/node-telemetry.mjs
-node tests/tooling-runtime.mjs
+XBOARD_VERIFICATION_DIR=build/verification-logs/node-snapshots node tests/node-ingestion-budget.ts
+XBOARD_VERIFICATION_DIR=build/verification-logs/node-snapshots node tests/node-users-cache.ts
+node tests/node-telemetry.ts
+node tests/tooling-runtime.ts
 ```
 
 证据为该目录下 `thirty-node-budget.json`、`node-ingestion-budget.json`、`node-ingestion-query-plans.json` 和 `node-users-cache.json`。前者同时保存稳定周期、Cron、过期清理、首次上下线和 120 次订阅的计量；缓存测试覆盖并发权限变更、自然过期、配额边界、故障回源和 5000 人限制。静态路由和当前 schema 的备份恢复使用真实 Wrangler 验证。所有计量使用隔离本地数据库，不会部署或修改 Cloudflare 付费计划。

@@ -79,7 +79,7 @@ bun run import:xboard --input /secure/export.json --out /secure/import-apply \
 
 已有早期本地开发目录不自动清空，也不适用于此基线。保留原目录，另用 `--persist-to` 指向新的目录验证；不要把源 Xboard 库或旧开发库当作导入目标。源站完整备份仍应保留，被排除的商业或工单记录只留在源备份，不写入本产品。
 
-`tests/import.mjs` 验证真实 D1 导入、单位/协议/密码预检、文件权限、非空库拒绝和失败原子性；失败不能修改目标已有账户、权益、会话或审计。`tests/noncommercial.mjs` 检查全新基线没有排除业务结构，并验证现行业务正常运作；真实备份恢复见 [数据库说明](database.md)。
+`tests/import.ts` 验证真实 D1 导入、单位/协议/密码预检、文件权限、非空库拒绝和失败原子性；失败不能修改目标已有账户、权益、会话或审计。`tests/noncommercial.ts` 检查全新基线没有排除业务结构，并验证现行业务正常运作；真实备份恢复见 [数据库说明](database.md)。
 
 ## ECH 与 VLESS 新加密
 

@@ -14,7 +14,7 @@
 
 ## 离线逻辑验证
 
-沿用忽略目录 `build/offline-verification/` 内的临时适配器：Node 加载真实已编译 Worker/WASM，SQLite 适配 D1 事务，内存 Map 适配 KV。`tests/sip008.mjs`、`tests/sip003.mjs` 与 `tests/node-quota.mjs` 在该适配器下通过。
+沿用忽略目录 `build/offline-verification/` 内的临时适配器：Node 加载真实已编译 Worker/WASM，SQLite 适配 D1 事务，内存 Map 适配 KV。`tests/sip008.ts`、`tests/sip003.ts` 与 `tests/node-quota.ts` 在该适配器下通过。
 
 SIP008 测试覆盖原名、IPv6、公开端口、经典密码与插件参数、当时两套 WASM 的线路列表一致性（现已合并为单一模块，见 [本轮验证](shared-wasm.md)）、UUID 唯一与不可更改、复制和别名的新身份、修改后的稳定身份、组权限和过滤、无兼容节点的 422、实时用量和 JSON ETag、304、旧 token 与封禁/额度耗尽的 403。特别验证流量上报没有改变节点或用户配置版本时，旧 ETag 仍返回最新用量。KV 中只存无用量的静态 JSON。
 
@@ -22,7 +22,7 @@ SIP008 测试覆盖原名、IPv6、公开端口、经典密码与插件参数、
 
 ## 待真实运行时验收
 
-默认 `node tests/sip008.mjs` 在 Miniflare 初始化时报 `listen EPERM 127.0.0.1`，因此不能把本次离线测试计作 workerd、D1/KV 或浏览器测试通过。前后台浏览器用例已扩展到现有 `tests/sip003-browser.mjs` ，验证格式选择、预览 UUID/插件和 `subscription.json` 下载。
+默认 `node tests/sip008.ts` 在 Miniflare 初始化时报 `listen EPERM 127.0.0.1`，因此不能把本次离线测试计作 workerd、D1/KV 或浏览器测试通过。前后台浏览器用例已扩展到现有 `tests/sip003-browser.ts` ，验证格式选择、预览 UUID/插件和 `subscription.json` 下载。
 
 允许回环端口的环境中执行：
 

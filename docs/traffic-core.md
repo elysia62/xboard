@@ -24,7 +24,7 @@ HTTP/WS 先解析外部 JSON，再向 Rust 传入规范化 JSON；原始 HTTP �
 
 - Rust 全工作区 59 项测试、全部 targets/features 的 Clippy 与格式检查通过。
 - 当时的两套 WASM、严格 TypeScript、前后台生产资源、Worker dry run 和产物预检通过。
-- `node tests/traffic-preparation.mjs` 直接调用真实服务器 WASM，使用独立 BigInt 对照校验不同倍率和 1/10/100/500 用户、UTC 边界、最大整数、输入限制及导出入口。
+- `node tests/traffic-preparation.ts` 直接调用真实服务器 WASM，使用独立 BigInt 对照校验不同倍率和 1/10/100/500 用户、UTC 边界、最大整数、输入限制及导出入口。
 - 临时 Node + SQLite/Map 适配器下，`traffic-ingestion`、`node-quota`、`node-traffic`、`node-operations`、`transports` 通过；前者覆盖计费、仅接纳同组用量、跨倍率重试、全零/零倍率、非法输入无账本写入和累计溢出完整回滚。
 
 默认 Miniflare 测试仍在初始化时报 `listen EPERM 127.0.0.1`。以上适配器结果不能算作真实 workerd/D1/KV 验收；真实 WebSocket、机器、数据库成本与浏览器仍需在允许回环端口的环境运行。新增 WebSocket 非法流量用例为每次拒绝建立独立连接，检查错误关闭且不生成账本收据。
@@ -43,4 +43,4 @@ Node 26.13.1 下，对照改写前的编译产物逐方向调用与当前批量�
 
 小报告有整批 JSON 校验的固定开销，500 用户的中位耗时降低，但尾部耗时仍受本机调度影响。该结果不证明所有负载更快，也不等同 Cloudflare CPU 或费用改善。服务器 Worker bundle 从约 2030.6 KiB 增至 2072.0 KiB，浏览器 WASM 从约 796.6 kB 降至 793.1 kB。
 
-持续测量入口 `node tests/performance.mjs` 已包含 1/100/500 用户的批量准备；本次前后对照产物保存在忽略目录 `build/traffic-rewrite-benchmark.json`。
+持续测量入口 `node tests/performance.ts` 已包含 1/100/500 用户的批量准备；本次前后对照产物保存在忽略目录 `build/traffic-rewrite-benchmark.json`。

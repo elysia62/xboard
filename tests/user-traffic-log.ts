@@ -1,6 +1,7 @@
+import type { AdminNode, UserTrafficLog } from "@xboard/api-client";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { A, U, harness, now } from "./harness.mjs";
+import { A, U, harness, now } from "./harness.ts";
 
 const h = await harness(3);
 try {
@@ -17,14 +18,16 @@ try {
       rate_bps,
       protocol_settings: { tls: { enabled: true } },
     });
-    return (await h.api(A + "/server/manage/getNodes?all=1", 1)).find(
-      (entry: { name: string }) => entry.name === name,
-    );
+    const result = (
+      await h.api<AdminNode[]>(A + "/server/manage/getNodes?all=1", 1)
+    ).find((entry) => entry.name === name);
+    assert.ok(result);
+    return result;
   };
   const report = async (
     id: number,
     traffic: Record<string, number[]>,
-    reportId = randomUUID(),
+    reportId: string = randomUUID(),
   ) => {
     const r = await h.mf.dispatchFetch(
       `https://api.test/api/v2/server/report?token=${h.nodeToken}&node_id=${id}`,
@@ -52,7 +55,7 @@ try {
   );
   await report(paid.id, { 2: [13, 17] });
   const day = Math.floor(now() / 86400) * 86400;
-  const rows = await h.api(U + "/stat/getTrafficLog", 2);
+  const rows = await h.api<UserTrafficLog[]>(U + "/stat/getTrafficLog", 2);
   assert.deepEqual(rows, [
     { record_at: day, server_rate: 0, raw_u: 37, raw_d: 53, u: 0, d: 0 },
     {
@@ -77,7 +80,7 @@ try {
     2,
     "The same node/day retains separate historical multipliers",
   );
-  for (const offset of [-30, -29, 1])
+  for (const offset of [-30, -29, 1] as const)
     await h.run(
       "INSERT INTO user_traffic_daily(user_id,node_id,day,raw_u,raw_d,u,d) VALUES(?,?,?,?,?,?,?)",
       2,
@@ -88,11 +91,11 @@ try {
       1,
       2,
     );
-  const recent = await h.api(U + "/stat/getTrafficLog", 2);
+  const recent = await h.api<UserTrafficLog[]>(U + "/stat/getTrafficLog", 2);
   assert.equal(recent.length, 4);
-  assert.equal(recent.at(-1).record_at, day - 29 * 86400);
+  assert.equal(recent.at(-1)!.record_at, day - 29 * 86400);
   assert.deepEqual(
-    (await h.api(U + "/stat/getTrafficLog", 3)).map(
+    (await h.api<UserTrafficLog[]>(U + "/stat/getTrafficLog", 3)).map(
       ({ raw_u, raw_d }: { raw_u: number; raw_d: number }) => [raw_u, raw_d],
     ),
     [[500, 900]],
@@ -111,7 +114,7 @@ try {
     /SEARCH user_traffic_daily .*user_id=\? AND day>\? AND day<\?/,
   );
   assert.doesNotMatch(steps, /TEMP B-TREE/);
-  await h.api(U + "/stat/getTrafficLog", 0, undefined, 401);
+  await h.api<UserTrafficLog[]>(U + "/stat/getTrafficLog", 0, undefined, 401);
   console.log(
     "Traffic log: historical rates, raw/free usage, idempotency, 30-day bounds and account isolation passed.",
   );

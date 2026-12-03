@@ -1,11 +1,12 @@
+import type { AdminNode, UserProfile, SubscribeInfo } from "@xboard/api-client";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, expect, type Page } from "@playwright/test";
 import jsQR from "jsqr";
-import { harness, A, U, now } from "./harness.mjs";
-import { browserOptions, serveWorker } from "./worker-server.mjs";
+import { harness, A, U, now } from "./harness.ts";
+import { browserOptions, serveWorker } from "./worker-server.ts";
 
 // Real compiled Worker + D1/KV/WASM/assets. Only the optional upstream reference
 // uses mock API data: it renders the unmodified pinned upstream bundle locally.
@@ -302,7 +303,7 @@ async function measureInnerPage(page: Page, kind: string, upstream = false) {
           // across the card while our semantic h2 sizes itself to its text.
           const titleRange = document.createRange();
           titleRange.selectNodeContents(heading);
-          result[title + "标题"].width =
+          result[title + "标题"]!.width =
             titleRange.getBoundingClientRect().width;
         }
         const password = card("修改密码");
@@ -449,7 +450,10 @@ try {
     group_ids: [1],
     protocol_settings: { tls: { enabled: true } },
   });
-  const nodeList = await h.api(A + "/server/manage/getNodes?all=1", 1);
+  const nodeList = await h.api<AdminNode[]>(
+    A + "/server/manage/getNodes?all=1",
+    1,
+  );
   const hkNode = nodeList.find(
     (node: { name: string }) => node.name === "香港 01",
   );
@@ -494,7 +498,7 @@ try {
   await context.addCookies([
     {
       name: "xboard_session",
-      value: h.tokens[1],
+      value: h.tokens[1]!,
       url: server.origin,
       httpOnly: true,
       sameSite: "Strict",
@@ -603,8 +607,11 @@ try {
 
   const issued = await page.evaluate(
     async () =>
-      (await (await fetch("/api/v1/user/getSubscribe")).json()).data
-        .subscribe_url as string,
+      (
+        (await (await fetch("/api/v1/user/getSubscribe")).json()) as {
+          data: { subscribe_url: string };
+        }
+      ).data.subscribe_url as string,
   );
   assert.equal(new URL(issued).pathname.split("/")[1], "feed-custom");
   const quick = () =>
@@ -664,7 +671,7 @@ try {
   for (const [label, type] of [
     ["全部", "all"],
     ["自动", "auto"],
-  ]) {
+  ] as const) {
     await page.getByRole("checkbox", { name: label, exact: true }).click();
     const encoded = new URL(issued);
     encoded.searchParams.set("types", type!);
@@ -860,7 +867,7 @@ try {
   await context.addCookies([
     {
       name: "xboard_session",
-      value: h.tokens[1],
+      value: h.tokens[1]!,
       url: server.origin,
       httpOnly: true,
       sameSite: "Strict",
@@ -992,7 +999,7 @@ try {
     });
     await h.run("UPDATE v2_user SET u=204800,d=0,telegram_id=12345 WHERE id=3");
     await context.addCookies([
-      { name: "xboard_session", value: h.tokens[2], url: server.origin },
+      { name: "xboard_session", value: h.tokens[2]!, url: server.origin },
     ]);
     await page.goto(server.origin);
     await expect(page.getByText("已过期", { exact: true })).toBeVisible();
@@ -1049,8 +1056,8 @@ try {
     const upstream = await browser.newContext({
       viewport: { width: 1440, height: 1100 },
     });
-    const user = await h.api(U + "/info", 2);
-    const subscription = await h.api(U + "/getSubscribe", 2);
+    const user = await h.api<UserProfile>(U + "/info", 2);
+    const subscription = await h.api<SubscribeInfo>(U + "/getSubscribe", 2);
     const upstreamNotices = notices.map((n, i) => ({
       ...n,
       id: i + 1,

@@ -16,7 +16,7 @@ export async function localHysteriaPorts(serverPort: number) {
           assert.equal(sender.address, "127.0.0.1");
           if (sender.port !== serverPort) {
             clientPort = sender.port;
-            seen.add(socket.address().port);
+            seen.add((socket.address() as import("node:net").AddressInfo).port);
             socket.send(data, serverPort, "127.0.0.1");
           } else if (clientPort !== undefined) {
             socket.send(data, clientPort, "127.0.0.1");
@@ -31,7 +31,11 @@ export async function localHysteriaPorts(serverPort: number) {
     throw error;
   }
   return {
-    ports: sockets.map((socket) => socket.address().port).join(","),
+    ports: sockets
+      .map(
+        (socket) => (socket.address() as import("node:net").AddressInfo).port,
+      )
+      .join(","),
     reset() {
       seen.clear();
     },

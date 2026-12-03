@@ -230,11 +230,11 @@ Sing-box TUN 最多一个入站，使用 type: tun、唯一 tag、1–2 个显�
 ```sh
 cargo test --workspace
 cargo clippy --workspace --all-targets --all-features -- -D warnings
-node tests/templates.mjs
-node tests/template-native.mjs
-node tests/apple-templates.mjs
-SING_BOX_BIN=/path/to/sing-box MIHOMO_BIN=/path/to/mihomo node tests/templates.mjs --clients --browser
-SING_BOX_BIN=/path/to/sing-box MIHOMO_BIN=/path/to/mihomo node tests/template-native.mjs --clients --browser
+node tests/templates.ts
+node tests/template-native.ts
+node tests/apple-templates.ts
+SING_BOX_BIN=/path/to/sing-box MIHOMO_BIN=/path/to/mihomo node tests/templates.ts --clients --browser
+SING_BOX_BIN=/path/to/sing-box MIHOMO_BIN=/path/to/mihomo node tests/template-native.ts --clients --browser
 ```
 
 模板测试使用独立 workerd、临时 D1 与 KV，覆盖输入校验、并发修改、缓存失效、授权节点和令牌撤销。安装客户端二进制后可检查生成的 Mihomo、Sing-box 配置。桌面和手机浏览器测试会在六个 Monaco 编辑器中粘贴原生配置、切换页签、重新打开并清空恢复，随后以用户订阅链接核对下发内容。截图保存在 `build/ui-alignment/`。

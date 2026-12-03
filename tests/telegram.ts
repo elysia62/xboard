@@ -1,5 +1,7 @@
+import { required } from "./test-types.ts";
+import type { SubscribeInfo } from "@xboard/api-client";
 import assert from "node:assert/strict";
-import { A, U, harness } from "./harness.mjs";
+import { A, U, harness } from "./harness.ts";
 
 const token = "123456789:example_bot_token_only_for_local_test";
 const link = "https://t.me/example_discussion";
@@ -21,7 +23,14 @@ const h = await harness(
       assert.equal(url.origin, "https://api.telegram.org");
       const method = url.pathname.split("/").pop()!;
       assert.equal(url.pathname, "/bot" + token + "/" + method);
-      const data = (await request.json()) as Record<string, any>;
+      const data = (await request.json()) as {
+        commands?: { command: string; description: string }[];
+        url?: string;
+        secret_token?: string;
+        text?: string;
+        chat_id?: number;
+        user_id?: number;
+      };
       methods.push(method);
       let result: unknown = true;
       switch (method) {
@@ -30,7 +39,7 @@ const h = await harness(
           break;
         case "setMyCommands":
           assert.deepEqual(
-            data.commands.map((x: { command: string }) => x.command),
+            required(data.commands).map((x) => x.command),
             ["start", "bind", "traffic", "getlatesturl", "unbind"],
           );
           break;
@@ -44,16 +53,20 @@ const h = await harness(
             data.url,
             "https://panel.example.test/api/v1/guest/telegram/webhook",
           );
-          assert.match(data.secret_token, /^[a-f0-9]{64}$/);
-          secret = data.secret_token;
+          assert.match(required(data.secret_token), /^[a-f0-9]{64}$/);
+          secret = required(data.secret_token);
           break;
         case "sendMessage":
           if (failReply) return Response.json({ ok: false }, { status: 500 });
-          messages.push(data.text);
+          messages.push(required(data.text));
           break;
         case "approveChatJoinRequest":
         case "declineChatJoinRequest":
-          approvals.push([method, data.chat_id, data.user_id]);
+          approvals.push([
+            method,
+            required(data.chat_id),
+            required(data.user_id),
+          ]);
           break;
         default:
           throw Error("unexpected method");
@@ -68,7 +81,7 @@ const command = (
   message_id: number,
   chat: number,
   text: string,
-  extra = {},
+  extra: Record<string, unknown> = {},
 ) => ({
   update_id: message_id,
   message: {
@@ -95,30 +108,74 @@ try {
     telegram_discuss_link: link,
     revision: 0,
   };
-  await h.api(endpoint, 2, undefined, 403);
-  await h.api(U + "/telegram/getBotInfo", 2, undefined, 404);
-  const blank = await h.api(U + "/comm/config", 2);
+  await h.api<import("@xboard/contracts").TelegramConfig>(
+    endpoint,
+    2,
+    undefined,
+    403,
+  );
+  await h.api<{ username: string }>(
+    U + "/telegram/getBotInfo",
+    2,
+    undefined,
+    404,
+  );
+  const blank = await h.api<import("@xboard/contracts").TelegramUserConfig>(
+    U + "/comm/config",
+    2,
+  );
   assert.equal(blank.is_telegram, 0);
   assert.equal(blank.telegram_discuss_link, "");
-  await h.api(endpoint, 1, { ...args, telegram_bot_enable: true }, 422);
-  await h.api(endpoint, 1, { ...args, telegram_bot_token: "wrong" }, 422);
-  const groupOnly = await h.api(endpoint, 1, args);
+  await h.api<import("@xboard/contracts").TelegramConfig>(
+    endpoint,
+    1,
+    { ...args, telegram_bot_enable: true },
+    422,
+  );
+  await h.api<import("@xboard/contracts").TelegramConfig>(
+    endpoint,
+    1,
+    { ...args, telegram_bot_token: "wrong" },
+    422,
+  );
+  const groupOnly = await h.api<import("@xboard/contracts").TelegramConfig>(
+    endpoint,
+    1,
+    args,
+  );
   assert.equal(groupOnly.revision, 1);
   assert.equal(
-    (await h.api(U + "/comm/config", 2)).telegram_discuss_link,
+    (
+      await h.api<import("@xboard/contracts").TelegramUserConfig>(
+        U + "/comm/config",
+        2,
+      )
+    ).telegram_discuss_link,
     link,
   );
-  const enabled = await h.api(endpoint, 1, {
-    ...args,
-    telegram_bot_enable: true,
-    telegram_bot_token: token,
-    revision: 1,
-  });
+  const enabled = await h.api<import("@xboard/contracts").TelegramConfig>(
+    endpoint,
+    1,
+    {
+      ...args,
+      telegram_bot_enable: true,
+      telegram_bot_token: token,
+      revision: 1,
+    },
+  );
   assert.equal(JSON.stringify(enabled).includes(token), false);
   assert.equal(enabled.has_token, true);
   assert.equal(enabled.username, "examplePanelBot");
-  await h.api(endpoint, 1, args, 409);
-  const botInfo = await h.api(U + "/telegram/getBotInfo", 2);
+  await h.api<import("@xboard/contracts").TelegramConfig>(
+    endpoint,
+    1,
+    args,
+    409,
+  );
+  const botInfo = await h.api<{ username: string }>(
+    U + "/telegram/getBotInfo",
+    2,
+  );
   assert.equal(botInfo.username, "examplePanelBot");
   await callbacks(command(1, chat1, "/start"), 403, "forged");
   failHook = true;
@@ -128,18 +185,28 @@ try {
   assert.equal(failed.status, 502);
   assert.equal((await failed.text()).includes(token), false);
   failHook = false;
-  const registered = await h.api(A + "/config/setTelegramWebhook", 1, {
-    revision: 2,
-  });
+  const registered = await h.api<{ success: boolean; webhook_url: string }>(
+    A + "/config/setTelegramWebhook",
+    1,
+    {
+      revision: 2,
+    },
+  );
   assert.ok(registered.success);
   assert.equal(registered.webhook_url.includes(secret), false);
-  const subscribe = (await h.api(U + "/getSubscribe", 2)).subscribe_url;
-  const third = (await h.api(U + "/getSubscribe", 3)).subscribe_url;
+  const subscribe = (await h.api<SubscribeInfo>(U + "/getSubscribe", 2))
+    .subscribe_url;
+  const third = (await h.api<SubscribeInfo>(U + "/getSubscribe", 3))
+    .subscribe_url;
   const alias = new URL(subscribe);
   alias.hostname = "other-domain-for-the-same-worker.test";
   const message = command(2, chat1, "/bind@examplePanelBot " + alias);
   await callbacks(message, 403, "wrong");
-  assert.equal((await h.api(U + "/info", 2)).telegram_id, null);
+  assert.equal(
+    (await h.api<import("@xboard/api-client").UserProfile>(U + "/info", 2))
+      .telegram_id,
+    null,
+  );
   await callbacks(command(1, chat1, "/start"));
   assert.match(messages.at(-1)!, /请先绑定/);
   await callbacks(
@@ -163,7 +230,11 @@ try {
   failReply = true;
   await callbacks(message, 502);
   failReply = false;
-  assert.equal((await h.api(U + "/info", 2)).telegram_id, chat1);
+  assert.equal(
+    (await h.api<import("@xboard/api-client").UserProfile>(U + "/info", 2))
+      .telegram_id,
+    chat1,
+  );
   await callbacks(message);
   assert.equal(messages.at(-1), "绑定成功");
   const sent = messages.length;
@@ -195,9 +266,17 @@ try {
   assert.equal(approvals.at(-1)![0], "declineChatJoinRequest");
   await callbacks(command(8, chat1, "/unbind"));
   assert.equal(messages.at(-1), "解绑成功");
-  assert.equal((await h.api(U + "/info", 2)).telegram_id, null);
+  assert.equal(
+    (await h.api<import("@xboard/api-client").UserProfile>(U + "/info", 2))
+      .telegram_id,
+    null,
+  );
   await callbacks(message);
-  assert.equal((await h.api(U + "/info", 2)).telegram_id, null);
+  assert.equal(
+    (await h.api<import("@xboard/api-client").UserProfile>(U + "/info", 2))
+      .telegram_id,
+    null,
+  );
   const token3 = new URL(third).pathname.split("/").pop();
   await callbacks(
     command(
@@ -207,22 +286,46 @@ try {
         token3,
     ),
   );
-  assert.equal((await h.api(U + "/info", 3)).telegram_id, chat1);
+  assert.equal(
+    (await h.api<import("@xboard/api-client").UserProfile>(U + "/info", 3))
+      .telegram_id,
+    chat1,
+  );
   await callbacks(command(8, chat1, "/unbind"));
-  assert.equal((await h.api(U + "/info", 3)).telegram_id, chat1);
-  await h.api(endpoint, 1, {
+  assert.equal(
+    (await h.api<import("@xboard/api-client").UserProfile>(U + "/info", 3))
+      .telegram_id,
+    chat1,
+  );
+  await h.api<import("@xboard/contracts").TelegramConfig>(endpoint, 1, {
     ...args,
     revision: 3,
     telegram_bot_token: "",
     telegram_discuss_link: "",
   });
   await callbacks(command(10, chat1, "/unbind"), 403);
-  assert.equal((await h.api(U + "/comm/config", 2)).is_telegram, 0);
-  assert.equal((await h.api(U + "/comm/config", 2)).telegram_discuss_link, "");
+  assert.equal(
+    (
+      await h.api<import("@xboard/contracts").TelegramUserConfig>(
+        U + "/comm/config",
+        2,
+      )
+    ).is_telegram,
+    0,
+  );
+  assert.equal(
+    (
+      await h.api<import("@xboard/contracts").TelegramUserConfig>(
+        U + "/comm/config",
+        2,
+      )
+    ).telegram_discuss_link,
+    "",
+  );
   assert.equal(methods.includes("sendMessage"), true);
   if (withBrowser) {
     const { chromium, expect } = await import("@playwright/test");
-    const { serveWorker, browserOptions } = await import("./worker-server.mjs");
+    const { serveWorker, browserOptions } = await import("./worker-server.ts");
     const server = await serveWorker({ worker: () => h.mf });
     const browser = await chromium.launch(browserOptions);
     try {
@@ -238,7 +341,7 @@ try {
         context.addCookies([
           {
             name: "xboard_session",
-            value: h.tokens[id - 1],
+            value: required(h.tokens[id - 1]),
             url: server.origin,
             httpOnly: true,
           },

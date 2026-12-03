@@ -1,8 +1,9 @@
+import type { AdminPlan, MachineDirectory, Plan } from "@xboard/api-client";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
-import { A, U, harness, now } from "./harness.mjs";
-import { browserOptions, serveWorker } from "./worker-server.mjs";
+import { A, U, harness, now } from "./harness.ts";
+import { browserOptions, serveWorker } from "./worker-server.ts";
 
 const withBrowser = process.argv.includes("--browser");
 const h = await harness(2, {}, { assets: withBrowser });
@@ -41,50 +42,73 @@ try {
   for (const [path, name] of [
     ["/plan/fetch", "name"],
     ["/server/route/fetch", "remarks"],
-  ]) {
+  ] as const) {
     assert.equal(
-      (await h.api(A + path, 1)).some((row) => row[name] === match),
+      (await h.api<Record<string, string>[]>(A + path, 1)).some(
+        (row) => row[name] === match,
+      ),
       false,
     );
     assert.equal(
-      (await h.api(A + path + "?page=2", 1)).some((row) => row[name] === match),
+      (await h.api<Record<string, string>[]>(A + path + "?page=2", 1)).some(
+        (row) => row[name] === match,
+      ),
       true,
     );
     assert.deepEqual(
-      (await h.api(A + path + "?search=" + term, 1)).map((row) => row[name]),
+      (
+        await h.api<Record<string, string>[]>(A + path + "?search=" + term, 1)
+      ).map((row) => row[name]),
       [match],
     );
     assert.deepEqual(
-      (await h.api(A + path + "?search=%25", 1)).map((row) => row[name]),
+      (await h.api<Record<string, string>[]>(A + path + "?search=%25", 1)).map(
+        (row) => row[name],
+      ),
       [match],
     );
-    await h.api(A + path + "?search=" + "x".repeat(101), 1, undefined, 422);
-    await h.api(A + path + "?search=" + term, 2, undefined, 403);
+    await h.api<Record<string, string>[]>(
+      A + path + "?search=" + "x".repeat(101),
+      1,
+      undefined,
+      422,
+    );
+    await h.api<Record<string, string>[]>(
+      A + path + "?search=" + term,
+      2,
+      undefined,
+      403,
+    );
   }
   const plan = { id: 154, name: match, group_id: 1, transfer_enable: 10000 };
   await h.api(A + "/plan/save", 1, { ...plan, tags: ["专线", "测试"] });
   await h.api(A + "/plan/save", 1, plan);
-  assert.deepEqual((await h.api(A + "/plan/fetch?search=" + term, 1))[0].tags, [
-    "专线",
-    "测试",
-  ]);
+  assert.deepEqual(
+    (await h.api<AdminPlan[]>(A + "/plan/fetch?search=" + term, 1))[0]!.tags,
+    ["专线", "测试"],
+  );
   await h.grant(2, { plan_id: 154 });
-  assert.deepEqual((await h.api(U + "/plan/fetch", 2))[0].tags, [
+  assert.deepEqual((await h.api<Plan[]>(U + "/plan/fetch", 2))[0]!.tags, [
     "专线",
     "测试",
   ]);
-  const occupied = (await h.api(A + "/plan/fetch?search=" + term, 1))[0];
+  const occupied = (
+    await h.api<AdminPlan[]>(A + "/plan/fetch?search=" + term, 1)
+  )[0]!;
   assert.equal(occupied.users_count, 1);
   assert.equal(occupied.active_count, 1);
-  assert.equal("users_count" in (await h.api(U + "/plan/fetch", 2))[0], false);
+  assert.equal(
+    "users_count" in (await h.api<Plan[]>(U + "/plan/fetch", 2))[0]!,
+    false,
+  );
   await h.api(A + "/plan/save", 1, { ...plan, tags: [] });
-  assert.deepEqual((await h.api(U + "/plan/fetch", 2))[0].tags, []);
+  assert.deepEqual((await h.api<Plan[]>(U + "/plan/fetch", 2))[0]!.tags, []);
   const stats = { total: 14, online: 2, offline: 11, high_load: 3, nodes: 1 };
-  const machines = await h.api(directory, 1);
+  const machines = await h.api<MachineDirectory>(directory, 1);
   assert.equal(machines.items.length, 10);
   assert.deepEqual(machines.summary, stats);
   const queried = async (query: string, ids: number[]) => {
-    const data = await h.api(directory + "&" + query, 1);
+    const data = await h.api<MachineDirectory>(directory + "&" + query, 1);
     assert.deepEqual(
       data.items.map((row) => row.id),
       ids,
@@ -101,8 +125,13 @@ try {
   );
   await queried("status=online&nodes=with_nodes", [2]);
   await queried("status=inactive&nodes=idle_nodes", [4]);
-  await h.api(directory + "&status=archived", 1, undefined, 422);
-  await h.api(directory, 2, undefined, 403);
+  await h.api<MachineDirectory>(
+    directory + "&status=archived",
+    1,
+    undefined,
+    422,
+  );
+  await h.api<MachineDirectory>(directory, 2, undefined, 403);
   console.log(
     "✓ Catalog search spans pages and treats wildcard characters literally; plan tags and complete machine statistics and multi-filters persist in D1",
   );
@@ -130,7 +159,7 @@ async function browse() {
         await context.addCookies([
           {
             name: "xboard_session",
-            value: h.tokens[0],
+            value: h.tokens[0]!,
             url: server.origin,
             httpOnly: true,
             sameSite: "Strict",

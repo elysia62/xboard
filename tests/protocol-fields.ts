@@ -1,6 +1,19 @@
+import { readJson } from "./protocol-fixtures.ts";
+import type {
+  ClashDocument,
+  SingDocument,
+  NodeConfiguration,
+} from "./protocol-fixtures.ts";
+import type { SubscriptionNode } from "../packages/contracts/src/index.ts";
+import { required } from "./test-types.ts";
+import type {
+  AdminNode,
+  GeneratedKeys,
+  UserCredential,
+} from "./protocol-fixtures.ts";
 import { upstreamAnyTlsPadding } from "./protocol-fixtures.ts";
 import assert from "node:assert/strict";
-import { A, U, harness } from "./harness.mjs";
+import { A, U, harness } from "./harness.ts";
 
 const h = await harness(3);
 const base = A + "/server/manage";
@@ -24,7 +37,7 @@ const save = (
     },
     status,
   );
-const list = () => h.api(base + "/getNodes?all=1", 1);
+const list = () => h.api<AdminNode[]>(base + "/getNodes?all=1", 1);
 const nodeConfig = async (id: number, v2 = false) => {
   const response = await h.mf.dispatchFetch(
     "https://api.test" +
@@ -35,11 +48,13 @@ const nodeConfig = async (id: number, v2 = false) => {
       id,
   );
   assert.equal(response.status, 200);
-  return response.json();
+  return readJson<NodeConfiguration>(response);
 };
 try {
   await h.grant(2);
-  const { token } = await h.one("SELECT token FROM v2_user WHERE id=2");
+  const { token } = required(
+    await h.one<UserCredential>("SELECT token FROM v2_user WHERE id=2"),
+  );
   const subscribe = async (name: string, flag: string, status = 200) => {
     const response = await h.mf.dispatchFetch(
       "https://api.test/api/v1/client/subscribe?token=" +
@@ -73,7 +88,7 @@ try {
   for (const type of ["vmess", "vless", "trojan"]) {
     const name = "H2 " + type;
     await save(name, type, h2);
-    const node = (await list()).find((item) => item.name === name);
+    const node = required((await list()).find((item) => item.name === name));
     const config = await nodeConfig(node.id);
     assert.deepEqual(config, await nodeConfig(node.id, true));
     assert.equal(config.kernel_type, "singbox");
@@ -83,17 +98,24 @@ try {
       host: h2.transport.hosts,
     });
     assert.deepEqual(config.tls_settings.alpn, ["h2"]);
-    const sing = await (await subscribe(name, "sing_box")).json();
+    const sing = await readJson<SingDocument>(
+      await subscribe(name, "sing_box"),
+    );
     const outbound = sing.outbounds.find((item) => item.type === type);
-    assert.deepEqual(outbound.transport, {
+    assert.deepEqual(required(outbound).transport, {
       type: "http",
       host: h2.transport.hosts,
       path: "/multiplex",
     });
-    assert.equal(outbound.tls.utls.fingerprint, "ios");
+    assert.equal(
+      required(required(required(outbound).tls).utls).fingerprint,
+      "ios",
+    );
     if (type === "vmess") {
-      const clash = await (await subscribe(name, "clash")).json();
-      assert.deepEqual(clash.proxies[0]["h2-opts"], {
+      const clash = await readJson<ClashDocument>(
+        await subscribe(name, "clash"),
+      );
+      assert.deepEqual(required(clash.proxies[0])["h2-opts"], {
         host: h2.transport.hosts,
         path: "/multiplex",
       });
@@ -131,11 +153,19 @@ try {
   await save(qqName, "vless", {
     tls: { enabled: true, server_name: "qq.example.test", fingerprint: "qq" },
   });
-  const qqClash = await (await subscribe(qqName, "clash")).json();
-  assert.equal(qqClash.proxies[0]["client-fingerprint"], "qq");
-  const qqSing = await (await subscribe(qqName, "sing_box")).json();
+  const qqClash = await readJson<ClashDocument>(
+    await subscribe(qqName, "clash"),
+  );
+  assert.equal(required(qqClash.proxies[0])["client-fingerprint"], "qq");
+  const qqSing = await readJson<SingDocument>(
+    await subscribe(qqName, "sing_box"),
+  );
   assert.equal(
-    qqSing.outbounds.find((item) => item.type === "vless").tls.utls.fingerprint,
+    required(
+      required(
+        required(qqSing.outbounds.find((item) => item.type === "vless")).tls,
+      ).utls,
+    ).fingerprint,
     "qq",
   );
   const qqUri = Buffer.from(
@@ -164,7 +194,9 @@ try {
     tls: { enabled: true },
     tuic: { heartbeat: "17s", zero_rtt_handshake: true },
   });
-  const tuicNode = (await list()).find((item) => item.name === "Client TUIC");
+  const tuicNode = required(
+    (await list()).find((item) => item.name === "Client TUIC"),
+  );
   const tuicConfig = await nodeConfig(tuicNode.id);
   assert.deepEqual(tuicConfig.tls_settings.alpn, ["h3"]);
   assert.deepEqual(tuicConfig, await nodeConfig(tuicNode.id, true));
@@ -172,15 +204,16 @@ try {
   assert.equal(tuicConfig.heartbeat, "3s");
   assert.equal(tuicConfig.zero_rtt_handshake, false);
   assert.equal(tuicConfig.udp_relay_mode, undefined);
-  const tuicClash = (await (await subscribe("Client TUIC", "clash")).json())
-    .proxies[0];
-  assert.equal(tuicClash["heartbeat-interval"], 17000);
-  assert.equal(tuicClash["reduce-rtt"], true);
+  const tuicClash = (
+    await readJson<ClashDocument>(await subscribe("Client TUIC", "clash"))
+  ).proxies[0];
+  assert.equal(required(tuicClash)["heartbeat-interval"], 17000);
+  assert.equal(required(tuicClash)["reduce-rtt"], true);
   const tuicSing = (
-    await (await subscribe("Client TUIC", "sing_box")).json()
+    await readJson<SingDocument>(await subscribe("Client TUIC", "sing_box"))
   ).outbounds.find((item) => item.type === "tuic");
-  assert.equal(tuicSing.heartbeat, "17s");
-  assert.equal(tuicSing.zero_rtt_handshake, true);
+  assert.equal(required(tuicSing).heartbeat, "17s");
+  assert.equal(required(tuicSing).zero_rtt_handshake, true);
   await subscribe("Client TUIC", "base64", 422);
 
   await save("Client AnyTLS", "anytls", {
@@ -197,20 +230,21 @@ try {
   );
   for (const v2 of [false, true])
     assert.deepEqual(
-      (await nodeConfig(anytlsNode.id, v2)).padding_scheme,
+      (await nodeConfig(required(anytlsNode).id, v2)).padding_scheme,
       upstreamAnyTlsPadding,
     );
-  const anyClash = (await (await subscribe("Client AnyTLS", "clash")).json())
-    .proxies[0];
-  assert.equal(anyClash["idle-session-check-interval"], 12);
-  assert.equal(anyClash["idle-session-timeout"], 45);
-  assert.equal(anyClash["min-idle-session"], 3);
+  const anyClash = (
+    await readJson<ClashDocument>(await subscribe("Client AnyTLS", "clash"))
+  ).proxies[0];
+  assert.equal(required(anyClash)["idle-session-check-interval"], 12);
+  assert.equal(required(anyClash)["idle-session-timeout"], 45);
+  assert.equal(required(anyClash)["min-idle-session"], 3);
   const anySing = (
-    await (await subscribe("Client AnyTLS", "sing_box")).json()
+    await readJson<SingDocument>(await subscribe("Client AnyTLS", "sing_box"))
   ).outbounds.find((item) => item.type === "anytls");
-  assert.equal(anySing.idle_session_check_interval, "12s");
-  assert.equal(anySing.idle_session_timeout, "45s");
-  assert.equal(anySing.min_idle_session, 3);
+  assert.equal(required(anySing).idle_session_check_interval, "12s");
+  assert.equal(required(anySing).idle_session_timeout, "45s");
+  assert.equal(required(anySing).min_idle_session, 3);
   await subscribe("Client AnyTLS", "base64", 422);
 
   for (const protocol_settings of [
@@ -227,7 +261,7 @@ try {
   ])
     await save("Unknown or invalid settings", "vmess", protocol_settings, 422);
 
-  const ech = await h.api(base + "/generateKey", 1, {
+  const ech = await h.api<GeneratedKeys>(base + "/generateKey", 1, {
     kind: "ech",
     public_name: "outer.example.test",
   });
@@ -258,11 +292,13 @@ try {
     node: { kernel_type: "xray" },
   });
   await save("ECH file", "vless", echSettings);
-  const echNode = (await list()).find((item) => item.name === "ECH file");
+  const echNode = required(
+    (await list()).find((item) => item.name === "ECH file"),
+  );
   for (const v2 of [false, true]) {
     const value = (await nodeConfig(echNode.id, v2)).tls_settings.ech;
-    assert.equal(value.key_path, echSettings.ech_key_path);
-    assert.ok(!("key" in value));
+    assert.equal(required(value).key_path, echSettings.ech_key_path);
+    assert.ok(!("key" in required(value)));
   }
   for (const flag of ["clash", "sing_box"])
     assert.ok(
@@ -270,7 +306,7 @@ try {
         echSettings.ech_key_path,
       ),
     );
-  const model = await h.api(U + "/server/fetch", 2);
+  const model = await h.api<SubscriptionNode[]>(U + "/server/fetch", 2);
   assert.ok(!JSON.stringify(model).includes(echSettings.ech_key_path));
   assert.ok(!JSON.stringify(model).includes("padding_scheme"));
   for (const ech_key_path of [

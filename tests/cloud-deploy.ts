@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { ApiConfiguration } from "../scripts/preflight";
 
 const root = resolve(import.meta.dir, "..");
 const temporary = await mkdtemp(join(tmpdir(), "xboard-cloud-test-"));
@@ -85,7 +86,7 @@ function deploy(
 }
 interface Event {
   args: string[];
-  config: any;
+  config: ApiConfiguration;
   path: string;
   worker: string;
   asset: string;
@@ -124,13 +125,13 @@ async function noMigrationOrUpload() {
   );
 }
 async function withConfig(
-  change: (value: any) => void,
+  change: (value: ApiConfiguration) => void,
   fn: () => Promise<void>,
 ) {
   const path = join(fixture, "apps/api/wrangler.jsonc"),
     before = await readFile(path, "utf8");
   const config = Bun.JSONC.parse(before);
-  change(config);
+  change(config as ApiConfiguration);
   try {
     await writeFile(path, JSON.stringify(config));
     await execute(["scripts/record-fixture.ts"]);
@@ -304,11 +305,15 @@ throw new Error('Unexpected Wrangler command');
       );
       const runtime = rows.at(-1)!.config;
       assert.equal(runtime.name, "xboard");
-      assert.equal(runtime.d1_databases[0].database_id, databaseId);
+      assert.equal(runtime.d1_databases[0]!.database_id, databaseId);
       assert.deepEqual(runtime.kv_namespaces, [{ binding: "CACHE" }]);
       assert.equal(runtime.account_id, undefined);
       assert.deepEqual(runtime.vars, {});
-      assert.equal(runtime.assets.run_worker_first, true);
+      assert.deepEqual(runtime.assets.run_worker_first, [
+        "/*",
+        "!/assets/*",
+        "!/admin/assets/*",
+      ]);
       assert.equal(runtime.workers_dev, true);
       assert.match(output, /https:\/\/xboard\.fixture-team\.workers\.dev/);
       assert.equal((await remote()).kv[0].title, "xboard-cache");
@@ -405,7 +410,7 @@ throw new Error('Unexpected Wrangler command');
     async () => {
       await withConfig(
         (config) => {
-          config.d1_databases[0].database_id = databaseId;
+          config.d1_databases[0]!.database_id = databaseId;
         },
         async () => {
           const existing = await remote();
@@ -426,7 +431,7 @@ throw new Error('Unexpected Wrangler command');
       async () => {
         await withConfig(
           (config) => {
-            config.d1_databases[0].database_id = databaseId;
+            config.d1_databases[0]!.database_id = databaseId;
           },
           async () => {
             const existing = await remote();

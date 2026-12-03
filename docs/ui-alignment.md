@@ -64,11 +64,11 @@ bun run test:ui
 bun run test:user-nodes
 bun tests/user-node-status-integration.ts
 bun tests/site-branding.ts
-node tests/user-admin.mjs
-node tests/site-origin.mjs
-node tests/machines.mjs
-node tests/retired-support.mjs
-node tests/browser.mjs
+node tests/user-admin.ts
+node tests/site-origin.ts
+node tests/machines.ts
+node tests/retired-support.ts
+node tests/browser.ts
 bun tests/user-ui-alignment.ts
 node tests/admin-ui.ts
 node tests/auth-shell-ui.ts

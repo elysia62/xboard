@@ -17,19 +17,20 @@ import {
   generate_subscription,
   initSync,
 } from "../packages/wasm/generated/xboard_wasm.js";
-import { waitForSocksListener } from "./native-client-helpers.mjs";
+import { waitForSocksListener } from "./native-client-helpers.ts";
 
-type Config = Record<string, any>;
+import type {
+  ClientDocument,
+  ClientProxy,
+  NativeListener,
+  ProtocolFixture,
+} from "./protocol-fixtures.ts";
+import { required } from "./test-types.ts";
 type Format = "sing_box" | "clash";
-type Fixture = {
-  name: string;
-  protocol: string;
-  transport?: Config;
-  tls?: Config;
-  cipher?: string;
-  anytls?: Config;
-  tuic?: Config;
-};
+type Fixture = Pick<
+  ProtocolFixture,
+  "name" | "protocol" | "transport" | "tls" | "cipher" | "anytls" | "tuic"
+>;
 const sing = process.env.SING_BOX_BIN;
 const mihomo = process.env.MIHOMO_BIN;
 assert.ok(
@@ -76,7 +77,7 @@ async function freePort(udp = false) {
     const socket = createSocket("udp4");
     socket.bind(0, "127.0.0.1");
     await once(socket, "listening");
-    const port = socket.address().port;
+    const port = (socket.address() as import("node:net").AddressInfo).port;
     await new Promise<void>((resolve) => socket.close(() => resolve()));
     return port;
   }
@@ -192,7 +193,11 @@ async function transfer(port: number) {
   await once(udp, "listening");
   let association: Awaited<ReturnType<typeof socks>> | undefined;
   try {
-    association = await socks(port, 3, udp.address().port);
+    association = await socks(
+      port,
+      3,
+      (udp.address() as import("node:net").AddressInfo).port,
+    );
     const bytes = randomBytes(512);
     const reply = Promise.race([
       once(udp, "message"),
@@ -203,7 +208,7 @@ async function transfer(port: number) {
     udp.send(
       Buffer.concat([
         Buffer.from([0, 0, 0]),
-        endpoint(udpEcho.address().port),
+        endpoint((udpEcho.address() as import("node:net").AddressInfo).port),
         bytes,
       ]),
       association.port,
@@ -212,7 +217,10 @@ async function transfer(port: number) {
     const [data, sender] = await reply;
     assert.equal(sender.address, "127.0.0.1");
     assert.equal(data[3], 1);
-    assert.equal(data.readUInt16BE(8), udpEcho.address().port);
+    assert.equal(
+      data.readUInt16BE(8),
+      (udpEcho.address() as import("node:net").AddressInfo).port,
+    );
     assert.deepEqual(data.subarray(10), bytes);
   } finally {
     association?.socket.destroy();
@@ -297,7 +305,7 @@ try {
       transport: { kind: "tcp" },
       ...fixture,
     };
-    const inbound: Config = {
+    const inbound: NativeListener = {
       type: fixture.protocol,
       listen: "127.0.0.1",
       listen_port: serverPort,
@@ -334,8 +342,8 @@ try {
       if (fixture.transport)
         inbound.transport = {
           type: "http",
-          host: fixture.transport.hosts,
-          path: fixture.transport.path,
+          host: required(fixture.transport.hosts).map((host) => required(host)),
+          path: required(fixture.transport.path),
         };
       if (fixture.protocol === "tuic")
         Object.assign(inbound, {
@@ -392,7 +400,7 @@ try {
           continue;
         }
         assert.equal(rendered.count, 1);
-        const config: Config = JSON.parse(rendered.content);
+        const config: ClientDocument = JSON.parse(rendered.content);
         const clientPort = await freePort();
         if (format === "sing_box") {
           config.inbounds = [
@@ -403,22 +411,23 @@ try {
               listen_port: clientPort,
             },
           ];
-          config.log.level = "info";
-          config.route = { final: config.outbounds[2].tag };
+          required(config.log).level = "info";
+          const outbound: ClientProxy = required(required(config.outbounds)[2]);
+          config.route = { final: outbound.tag };
           if (fixture.protocol !== "shadowsocks")
-            config.outbounds[2].tls.certificate = [pem];
+            required(outbound.tls).certificate = [pem];
           if (fixture.protocol === "tuic") {
-            assert.equal(config.outbounds[2].heartbeat, "17s");
-            assert.equal(config.outbounds[2].zero_rtt_handshake, true);
+            assert.equal(outbound.heartbeat, "17s");
+            assert.equal(outbound.zero_rtt_handshake, true);
           }
           if (fixture.tls?.fingerprint)
             assert.equal(
-              config.outbounds[2].tls.utls.fingerprint,
+              required(required(outbound.tls).utls).fingerprint,
               fixture.tls.fingerprint,
             );
           if (fixture.anytls) {
-            assert.equal(config.outbounds[2].idle_session_timeout, "43s");
-            assert.equal(config.outbounds[2].min_idle_session, 7);
+            assert.equal(outbound.idle_session_timeout, "43s");
+            assert.equal(outbound.min_idle_session, 7);
           }
         } else {
           Object.assign(config, {
@@ -428,21 +437,33 @@ try {
             "log-level": "info",
             "find-process-mode": "off",
             dns: { enable: false },
-            rules: [`MATCH,${config.proxies[0].name}`],
+            rules: [`MATCH,${required(required(config.proxies)[0]).name}`],
             tls: { "custom-certifactes": [pem] },
           });
           if (fixture.protocol === "tuic") {
-            assert.equal(config.proxies[0]["heartbeat-interval"], 17000);
-            assert.equal(config.proxies[0]["reduce-rtt"], true);
+            assert.equal(
+              required(required(config.proxies)[0])["heartbeat-interval"],
+              17000,
+            );
+            assert.equal(
+              required(required(config.proxies)[0])["reduce-rtt"],
+              true,
+            );
           }
           if (fixture.tls?.fingerprint)
             assert.equal(
-              config.proxies[0]["client-fingerprint"],
+              required(required(config.proxies)[0])["client-fingerprint"],
               fixture.tls.fingerprint,
             );
           if (fixture.anytls) {
-            assert.equal(config.proxies[0]["idle-session-timeout"], 43);
-            assert.equal(config.proxies[0]["min-idle-session"], 7);
+            assert.equal(
+              required(required(config.proxies)[0])["idle-session-timeout"],
+              43,
+            );
+            assert.equal(
+              required(required(config.proxies)[0])["min-idle-session"],
+              7,
+            );
           }
         }
         const file = join(temporary, `client-${index}-${format}.json`);

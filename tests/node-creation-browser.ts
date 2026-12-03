@@ -1,8 +1,9 @@
+import type { Group } from "@xboard/api-client";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
-import { A, harness } from "./harness.mjs";
-import { browserOptions, serveWorker } from "./worker-server.mjs";
+import { A, harness } from "./harness.ts";
+import { browserOptions, serveWorker } from "./worker-server.ts";
 
 const h = await harness(1, {}, { assets: true });
 await h.run("DELETE FROM v2_plan");
@@ -29,7 +30,7 @@ try {
     await page.context().addCookies([
       {
         name: "xboard_session",
-        value: h.tokens[0],
+        value: h.tokens[0]!,
         url: server.origin,
         httpOnly: true,
         sameSite: "Strict",
@@ -83,7 +84,8 @@ try {
     await nodeDialog.getByRole("button", { name: "提交", exact: true }).click();
     assert.equal(
       await protocol.evaluate(
-        (element) => (element as HTMLSelectElement).validity.valueMissing,
+        (element) =>
+          element instanceof HTMLSelectElement && element.validity.valueMissing,
       ),
       true,
     );
@@ -176,7 +178,7 @@ try {
       "暂时无法加载权限组",
     );
     await nodeDialog.getByRole("button", { name: "重新加载权限组" }).click();
-    const groups = await h.api(A + "/server/group/fetch?all=1", 1);
+    const groups = await h.api<Group[]>(A + "/server/group/fetch?all=1", 1);
     const matches = groups.filter((group) => group.name === `Inline-${width}`);
     assert.equal(matches.length, 1);
     assert.equal(
@@ -235,14 +237,20 @@ try {
     );
     await nodeDialog.getByRole("button", { name: "提交", exact: true }).click();
     await expect(nodeDialog).toHaveCount(0);
-    const node = await h.one(
+    const node = await h.one<{
+      id: number;
+      code: string | null;
+      type: string;
+      group_ids: string;
+    }>(
       "SELECT id,code,type,group_ids FROM v2_server WHERE name=?",
       `New node ${width}`,
     );
+    assert.ok(node);
     assert.ok(Number.isInteger(node.id) && node.id > 0);
     assert.equal(node.code, code);
     assert.equal(node.type, "vless");
-    assert.ok(JSON.parse(node.group_ids).includes(matches[0].id));
+    assert.ok(JSON.parse(node.group_ids).includes(matches[0]!.id));
     const row = page.getByRole("row").filter({ hasText: `New node ${width}` });
     const openEdit = async () => {
       await row
@@ -261,10 +269,10 @@ try {
       await editCode.fill(next);
       await editor.getByRole("button", { name: "提交", exact: true }).click();
       await expect(editor).toHaveCount(0);
-      const saved = await h.one(
-        "SELECT code FROM v2_server WHERE id=?",
-        node.id,
-      );
+      const saved: { code: string | null } | null = await h.one<{
+        code: string | null;
+      }>("SELECT code FROM v2_server WHERE id=?", node.id);
+      assert.ok(saved);
       assert.equal(saved.code, next || null);
       await openEdit();
       await expect(editCode).toHaveValue(next);

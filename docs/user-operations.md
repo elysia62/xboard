@@ -53,8 +53,8 @@
 统一构建产物准备好后执行：
 
 ```sh
-node tests/user-operations.mjs
-node tests/user-operations.mjs --browser
+node tests/user-operations.ts
+node tests/user-operations.ts --browser
 ```
 
 覆盖真实 workerd/D1 的并发一次凭据、整批冲突回滚、管理员保护、token/UUID 轮换、归档历史、CSV 公式防护、排名与浏览器操作。所有测试使用临时数据库。

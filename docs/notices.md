@@ -61,8 +61,8 @@
 接口名称、图片/标签/弹窗字段及显示顺序参考 Xboard 的 `V2/Admin/NoticeController` 和 `V1/User/NoticeController`；本实现增加明确显隐状态、版本检查和有界原子排序。返回值使用项目自身 `{ "data": ... }` 包装及严格布尔 `popup`，前台实现独立的按用户版本确认流程，不宣称可以直接替代任意 Xboard 主题的私有接口。
 
 ```sh
-node tests/notices.mjs
-node tests/notices.mjs --browser
+node tests/notices.ts
+node tests/notices.ts --browser
 ```
 
 回归使用真实本地 Worker、D1、迁移和静态资源，检查新建默认值、鉴权、并发编辑、原子排序、软删除、图片和标签校验、弹窗关闭/版本/账号隔离及撤回，以及 390px 管理操作和用户正文展示；图片由本地浏览器测试拦截模拟。

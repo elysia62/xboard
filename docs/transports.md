@@ -115,9 +115,9 @@ Clash/Mihomo 输出 `ws-opts.max-early-data` 和 `early-data-header-name`；Sing
 export SING_BOX_BIN=/absolute/path/to/sing-box
 export MIHOMO_BIN=/absolute/path/to/mihomo
 bun run test:clients
-node tests/loopback.mjs --transports-only
+node tests/loopback.ts --transports-only
 # 全协议回归：
-node tests/loopback.mjs
+node tests/loopback.ts
 ```
 
 配置检查调用官方 Sing-box 1.14.6 和 Mihomo 1.19.34，读取真实 WASM 生成结果；另检查 URI 参数和不支持格式的过滤。`test:clients` 还会捕获本机 HTTP 握手的真实请求路径，验证 query 限制的依据。配置检查只证明客户端能解析，实际传输由另一套回环测试验证。

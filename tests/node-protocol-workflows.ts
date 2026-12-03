@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, expect, type Page } from "@playwright/test";
-import type { AdminNode } from "@xboard/api-client";
-import { A, harness } from "./harness.mjs";
-import { browserOptions, serveWorker } from "./worker-server.mjs";
+import type { AdminNode } from "../packages/api-client/src/index.ts";
+import { A, harness } from "./harness.ts";
+import { browserOptions, serveWorker } from "./worker-server.ts";
 
 const types = [
   "vmess",
@@ -20,7 +20,9 @@ const types = [
 type Protocol = (typeof types)[number];
 const h = await harness(1, {}, { assets: true });
 const getNodes = () =>
-  h.api(A + "/server/manage/getNodes?all=1", 1) as Promise<AdminNode[]>;
+  h.api<AdminNode[]>(A + "/server/manage/getNodes?all=1", 1) as Promise<
+    AdminNode[]
+  >;
 async function readNode(name: string) {
   const node = (await getNodes()).find((value) => value.name === name);
   assert.ok(node, name);
@@ -44,7 +46,7 @@ try {
       await context.addCookies([
         {
           name: "xboard_session",
-          value: h.tokens[0],
+          value: h.tokens[0]!,
           url: server.origin,
           httpOnly: true,
           sameSite: "Strict",

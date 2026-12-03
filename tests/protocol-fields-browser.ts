@@ -1,25 +1,34 @@
+import type { SubscriptionNode } from "../packages/contracts/src/index.ts";
+import { required } from "./test-types.ts";
+import type { AdminNode, UserCredential } from "./protocol-fixtures.ts";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
-import { A, U, harness } from "./harness.mjs";
-import { serveWorker, browserOptions } from "./worker-server.mjs";
+import { A, U, harness } from "./harness.ts";
+import { serveWorker, browserOptions } from "./worker-server.ts";
 
 const h = await harness(3, {}, { assets: true });
 const manage = A + "/server/manage";
 const name = "Protocol field browser";
-const all = () => h.api(manage + "/getNodes?all=1", 1);
-const current = async () => (await all()).find((node) => node.name === name);
-let browser, server;
+const all = () => h.api<AdminNode[]>(manage + "/getNodes?all=1", 1);
+const current = async () =>
+  required((await all()).find((node) => node.name === name));
+let browser: import("@playwright/test").Browser | undefined;
+let server!: Awaited<ReturnType<typeof serveWorker>>;
 const failures: string[] = [];
 try {
   await h.grant(2);
-  const subscriber = await h.one("SELECT token FROM v2_user WHERE id=2");
+  const subscriber = await h.one<UserCredential>(
+    "SELECT token FROM v2_user WHERE id=2",
+  );
   const subscription = async () => {
     const response = await h.mf.dispatchFetch(
-      `https://api.test/api/v1/client/subscribe?token=${subscriber.token}&flag=sing_box&filter=${encodeURIComponent(name)}`,
+      `https://api.test/api/v1/client/subscribe?token=${required(subscriber).token}&flag=sing_box&filter=${encodeURIComponent(name)}`,
     );
     assert.equal(response.status, 200);
-    return response.json();
+    return response.json() as Promise<
+      import("./protocol-fixtures.ts").SingDocument
+    >;
   };
   server = await serveWorker({
     worker: () => h.mf,
@@ -40,7 +49,7 @@ try {
   await page.context().addCookies([
     {
       name: "xboard_session",
-      value: h.tokens[0],
+      value: h.tokens[0]!,
       url: server.origin,
       httpOnly: true,
       sameSite: "Strict",
@@ -158,12 +167,15 @@ try {
   let outbound = (await subscription()).outbounds.find(
     (item) => item.type === "vless",
   );
-  assert.deepEqual(outbound.transport, {
+  assert.deepEqual(required(outbound).transport, {
     type: "http",
     path: "/h2-browser",
     host: ["one.example.test", "two.example.test"],
   });
-  assert.equal(outbound.tls.utls.fingerprint, "ios");
+  assert.equal(
+    required(required(required(outbound).tls).utls).fingerprint,
+    "ios",
+  );
   await edit();
   await expect(button("删除标签 高速")).toBeVisible();
   await expect(button("删除标签 专线")).toBeVisible();
@@ -184,8 +196,8 @@ try {
   outbound = (await subscription()).outbounds.find(
     (item) => item.type === "tuic",
   );
-  assert.equal(outbound.heartbeat, "23s");
-  assert.equal(outbound.zero_rtt_handshake, true);
+  assert.equal(required(outbound).heartbeat, "23s");
+  assert.equal(required(outbound).zero_rtt_handshake, true);
   await edit();
   await expect(field("心跳间隔（秒）")).toHaveValue("23");
   await expect(field("0-RTT 握手")).toBeChecked();
@@ -226,10 +238,13 @@ try {
   outbound = (await subscription()).outbounds.find(
     (item) => item.type === "anytls",
   );
-  assert.equal(outbound.idle_session_check_interval, "17s");
-  assert.equal(outbound.idle_session_timeout, "41s");
-  assert.equal(outbound.min_idle_session, 3);
-  assert.equal(outbound.tls.utls.fingerprint, "qq");
+  assert.equal(required(outbound).idle_session_check_interval, "17s");
+  assert.equal(required(outbound).idle_session_timeout, "41s");
+  assert.equal(required(outbound).min_idle_session, 3);
+  assert.equal(
+    required(required(required(outbound).tls).utls).fingerprint,
+    "qq",
+  );
   await edit();
   await expect(field("客户端指纹")).toHaveValue("qq");
   await expect(field("空闲会话检查间隔（秒）")).toHaveValue("17");
@@ -263,9 +278,15 @@ try {
     `https://api.test/api/v1/server/UniProxy/config?node_id=${node.id}&token=${h.nodeToken}`,
   );
   assert.equal(configResponse.status, 200);
-  const config = await configResponse.json();
-  assert.equal(config.tls_settings.ech.key_path, "/etc/xboard/browser-ech.pem");
-  const publicNodes = JSON.stringify(await h.api(U + "/server/fetch", 2));
+  const config =
+    (await configResponse.json()) as import("./protocol-fixtures.ts").NodeConfiguration;
+  assert.equal(
+    required(config.tls_settings.ech).key_path,
+    "/etc/xboard/browser-ech.pem",
+  );
+  const publicNodes = JSON.stringify(
+    await h.api<SubscriptionNode[]>(U + "/server/fetch", 2),
+  );
   assert.ok(!publicNodes.includes("ech_key_path"));
   assert.ok(!publicNodes.includes("browser-ech.pem"));
   assert.ok(!JSON.stringify(await subscription()).includes("browser-ech.pem"));
@@ -291,7 +312,9 @@ try {
   await expect(field("v2ray-plugin (WebSocket)")).not.toBeChecked();
   await expect(field("v2ray-plugin (WebSocket)")).toBeDisabled();
   await save();
-  const aes = (await all()).find((item) => item.name === "AES192 browser");
+  const aes = required(
+    (await all()).find((item) => item.name === "AES192 browser"),
+  );
   assert.equal(aes.protocol_settings.cipher, "aes-192-gcm");
   assert.equal(aes.protocol_settings.node.kernel_type, "singbox");
   assert.equal(aes.protocol_settings.sip003.enabled, false);

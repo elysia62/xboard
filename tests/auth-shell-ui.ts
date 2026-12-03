@@ -7,8 +7,8 @@ import {
   hash_password,
   initSync,
 } from "../packages/wasm/generated/xboard_wasm.js";
-import { harness } from "./harness.mjs";
-import { browserOptions, serveWorker } from "./worker-server.mjs";
+import { harness } from "./harness.ts";
+import { browserOptions, serveWorker } from "./worker-server.ts";
 
 const artifacts = join(import.meta.dirname, "../build/ui-alignment");
 await mkdir(artifacts, { recursive: true });
